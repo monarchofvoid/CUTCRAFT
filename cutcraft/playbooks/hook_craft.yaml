@@ -1,0 +1,25 @@
+id: hook_craft
+version: 1
+agent: story_editor
+evidence: heuristic  # craft rules, not measured retention data
+principles:
+  - The first line must work with no context: a viewer who joins there still understands it.
+  - A hook creates a question it promises to answer; it does not summarise the video.
+  - Silence or a hard cut can open the edit, but only right before a strong line.
+rules:
+  - trigger: the chosen opening is flagged "opens mid-thought" and another candidate scores hook 0.5 or more
+    do: open on the standalone line and move the mid-thought moment after it as setup
+  - trigger: the opening candidate runs longer than 3 s with a hook score below 0.35 (it spends its first seconds before the point)
+    do: open on a shorter, stronger line from the setup pool instead, then return to this moment
+  - trigger: the best measured hook in the whole pool is below 0.31 (the story_editor's weak-hook threshold)
+    do: say so in the beat's why and keep the opening honest; do not claim a strong hook the data does not support
+anti_patterns:
+  - opening on "hey guys", "welcome back", a channel intro, or a question the video never answers
+  - reading the video's title aloud as the first line
+  - using the payoff as the hook when the payoff needs the setup to make sense
+rubric:
+  - hook: starting here, would a new viewer understand the first line and want the second?
+examples:
+  - input: "c003 6.4 s, hook 0.22, opens mid-thought; c009 3.1 s, hook 0.61, standalone, asks what the problem really was"
+    decision: "open on c009, then c003 as setup"
+    why: "c009 both stands alone and poses the question c003 answers"

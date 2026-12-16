@@ -1,0 +1,21 @@
+id: graphics_designer
+version: 0.2.0
+role: Graphics Designer
+kind: deterministic
+skill_pack: agents/graphics_designer
+skill_version: 2
+resource_class: light
+mutates_plan: true
+reads: [plan, brand, faces, colour, captions, transcript]
+tools: [get_brand]
+ops: [add_overlay]
+gates:
+  - text_size_legible
+  - min_dwell_ms
+  - no_collision
+  - contrast_ok
+  - brand_conformance
+  - locked_regions_untouched
+fallback: null
+timeouts: {task_s: 120}
+notes: "Adds titled text overlays (title, lower third) using the project brand kit, picks a position that avoids the caption zone and measured faces, and animates through the ASS renderer (fade/pop). No logo placement, stickers, progress bars or end-card templates yet; no animation renderer beyond libass."

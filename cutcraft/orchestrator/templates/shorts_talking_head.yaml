@@ -1,0 +1,24 @@
+# Static workflow for the most common job: a talking-head video -> a short vertical edit.
+# Create runs instantiate this template; revisions and repairs are built by the Master from the change-type table (orchestrator/impact.py).
+name: shorts_talking_head
+description: Intake and analysis, story, fine cut, captions, mix, render, independent QA with a requirements ledger.
+tasks:
+  - {id: t01, agent: intake,         label: "Intake and inspection",          depends_on: []}
+  - {id: t02, agent: audio_analyst,  label: "Audio: pauses and energy",       depends_on: [t01]}
+  - {id: t03, agent: visual_analyst, label: "Visual: shots, faces and quality", depends_on: [t01]}
+  - {id: t04, agent: transcriber,    label: "Speech: transcript and speakers", depends_on: [t01, t02]}
+  - {id: t05, agent: story_editor,   label: "Story: choose and order moments", depends_on: [t02, t03, t04]}
+  - {id: t06, agent: fine_cutter,    label: "Fine cut: pauses and fillers",   depends_on: [t05]}
+  - {id: t06a, agent: assembler,     label: "Multicam: cut to the speaker's angle", depends_on: [t06], when: multicam}
+  - {id: t06b, agent: framer,        label: "Framing: follow the subject",     depends_on: [t03, t06, t06a]}
+  - {id: t06c, agent: motion_editor, label: "Motion: speed ramps",              depends_on: [t06b]}
+  - {id: t06d, agent: colorist,      label: "Colour: correction and shot matching", depends_on: [t03, t06c]}
+  - {id: t06e, agent: dialogue_engineer, label: "Dialogue: measured cleanup and levels", depends_on: [t06d, t02]}
+  - {id: t07, agent: captioner,      label: "Captions: readability and safe area", depends_on: [t06d, t06e]}
+  - {id: t08, agent: mixer,          label: "Mix: music and loudness",        depends_on: [t07]}
+  - {id: t09, agent: renderer,       label: "Render preview",                 depends_on: [t08], objective: {kind: preview}}
+  - {id: t10, agent: qa,             label: "QA: requirements and inspection", depends_on: [t09]}
+milestones:
+  - {after: t05, name: story_locked}
+  - {after: t08, name: mix_ready}
+  - {after: t10, name: delivered}

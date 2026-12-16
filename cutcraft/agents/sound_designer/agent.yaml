@@ -1,0 +1,20 @@
+id: sound_designer
+version: 0.1.0
+role: Sound Designer
+kind: deterministic
+skill_pack: agents/sound_designer
+skill_version: 1
+resource_class: light
+mutates_plan: true
+reads: [plan, beats, audio]
+tools: [make_sfx, detect_beats]
+ops: [add_sound, update_sound, remove_sound, set_audio_mix]
+gates:
+  - music_fits_duration
+  - sfx_density_ok
+  - license_ok
+  - {name: beat_aligned_hits, severity: SHOULD}
+  - locked_regions_untouched
+fallback: null
+timeouts: {task_s: 180}
+notes: "Opt-in sound design: built-in synthesised hits (never fetched, so licensing is unambiguous) placed on hard cuts and the payoff, snapped to the music's measured beat grid. The music bed's section start (skip a quiet lead-in) and fade-in are set when the track covers the edit. There is no crossfade at a loop point and no ambience layer; ducking stays with the mixer."

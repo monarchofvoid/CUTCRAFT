@@ -1,0 +1,20 @@
+id: transcriber
+version: 0.2.0
+role: Speech & Language Analyst
+kind: hybrid
+skill_pack: agents/transcriber
+skill_version: 2
+resource_class: gpu
+mutates_plan: false
+reads: [assets, audio, silences, speakers]
+tools: [transcribe, diarize, get_transcript, get_silences, get_speakers]
+ops: []
+gates:
+  - coverage
+  - word_timing_sane
+  - language_assigned
+  - speaker_labels_consistent
+  - {name: confidence_report, severity: SHOULD}
+fallback: placeholder_transcript
+timeouts: {task_s: 3600}
+notes: "Word-timed ASR + imported transcripts, with measured speaker turns and per-word speaker labels. Forced alignment, filler/repeat flags and language ID per segment are still open Phase 2 items."

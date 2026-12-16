@@ -1,0 +1,4 @@
+min_sync_confidence: 0.6      # log-energy correlation needed to trust two angles as the same recording
+switch_tolerance_ms: 700      # an angle change may sit this far from a measured turn boundary
+speaker_cover: 0.6            # a face track belongs to a speaker if this much of it sits in their turns
+speaker_exclude_cover: 0.4    # ...and no more than this in the other speakers' turns

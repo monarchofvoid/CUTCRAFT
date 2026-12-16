@@ -1,0 +1,15 @@
+id: framer
+version: 0.3.0
+role: Framer
+kind: deterministic
+skill_pack: agents/framer
+skill_version: 3
+resource_class: light
+mutates_plan: true
+reads: [plan, faces, speakers, shots]
+tools: [get_faces, get_speakers, estimate_shake]
+ops: [set_crop_path, set_crop]
+gates: [subject_in_frame, active_speaker_framed, framing_smooth, locked_regions_untouched]
+fallback: null
+timeouts: {task_s: 180}
+notes: "Follows the clip's measured speaker when one face track can be tied to that speaker, else the largest subject. A static two-shot where both faces are always visible needs visual speaker detection (not built): the framer keeps the dominant subject and says the mapping was ambiguous. When the measured shot motion is high, the virtual camera is stabilised by widening the crop-path smoothing and ignoring sub-threshold moves (crop only: no pixel warping)."

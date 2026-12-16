@@ -1,0 +1,15 @@
+id: assembler
+version: 0.1.0
+role: Assembler
+kind: deterministic
+skill_pack: agents/assembler
+skill_version: 1
+resource_class: light
+mutates_plan: true
+reads: [plan, faces, speakers, multicam]
+tools: [get_faces, get_speakers, get_multicam]
+ops: [set_clip_source]
+gates: [multicam_synced, angle_switches_on_turns]
+fallback: null
+timeouts: {task_s: 300}
+notes: "Cuts between synced camera angles on the speaker's turn. Audio is aligned by log-energy cross-correlation; the camera that shows a speaker is read from one face track covering that speaker's turns. A wide two-shot that always shows both faces cannot be assigned (needs visual speaker detection, not built), so the current angle is held."

@@ -1,0 +1,14 @@
+hum_prominence_db: 8      # 50/60 Hz band above the low-frequency median
+hiss_db: -15              # >5 kHz energy relative to 200-4000 Hz in quiet frames
+rumble_db: 6              # <80 Hz energy relative to the voice band
+click_count: 8            # sample-difference spikes in a clip
+clean_floor_db: -55       # below this the noise floor is already clean
+min_improvement_db: 2.0   # required floor drop when a noise/rumble step was added
+tolerance_db: 0.5         # allowed change when no cleanup step was added
+max_steps: 5
+max_intelligibility_drop_db: 1.5
+max_speech_drop_db: 6.0
+max_gain_db: 6.0
+min_gain_step_db: 1.0
+level_spread_db: 3.0
+peak_ceiling_db: -0.5

@@ -1,0 +1,14 @@
+id: intake
+version: 0.1.0
+role: Intake & Technical Inspector
+kind: deterministic
+skill_pack: agents/intake
+skill_version: 1
+resource_class: cpu_heavy
+mutates_plan: false
+reads: [assets]
+tools: [probe_asset, verify_integrity, derive_media]
+ops: []
+gates: [probe_complete, proxy_ok, integrity_ok, vfr_handled, orientation_ok]
+fallback: null
+timeouts: {task_s: 1800}

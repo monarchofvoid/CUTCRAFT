@@ -1,0 +1,24 @@
+id: fine_cutter
+version: 0.2.0
+role: Fine Cutter
+kind: deterministic
+skill_pack: agents/fine_cutter
+skill_version: 2
+resource_class: light
+mutates_plan: true
+reads: [plan, transcript, silences, brief, beats, speakers]
+tools: []
+ops: [tighten_silences, edit_transcript_range, trim_clip, delete_clip, set_transition]
+gates:
+  - no_cut_inside_word
+  - min_clip_length
+  - dead_air_bounded
+  - meaning_preserved
+  - not_over_trimmed
+  - hook_clip_kept
+  - locked_regions_untouched
+  - beat_aligned_cuts
+  - {name: turn_pauses_natural, severity: SHOULD}
+fallback: null
+timeouts: {task_s: 180}
+notes: "Pacing and cleanliness: removes dead air and clear filler words, fits a duration, applies transitions, moves hard cuts onto the measured beat inside silence, and keeps a natural pause at a measured speaker change. Every edit is simulated first; edges never land inside a word; locked clips are skipped. Not in this version: J/L audio-lead cuts, beat-synced transitions, SFX placement."

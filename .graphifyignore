@@ -1,0 +1,16 @@
+# Nested duplicate checkout merged into the package folder (see AGENTS.md).
+# Graph only the canonical repo-root copy so nodes/communities are not doubled.
+cutcraft/cutcraft/
+cutcraft/tests/
+cutcraft/docs/
+cutcraft/notebooks/
+cutcraft/workspace/
+cutcraft/.venv/
+cutcraft/cutcraft.egg-info/
+cutcraft/pyproject.toml
+cutcraft/README.md
+cutcraft/REUSE_AUDIT.md
+cutcraft/THIRD_PARTY_NOTICES.md
+cutcraft/run.sh
+cutcraft/run_windows.bat
+cutcraft/.gitignore

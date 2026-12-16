@@ -1,0 +1,28 @@
+id: story_structure
+version: 1
+agent: story_editor
+evidence: heuristic
+principles:
+  - A short is one argument, not a summary of the source: every beat must earn its seconds.
+  - Structure comes from the material (question then answer, claim then proof, before then after), not from a fixed template.
+  - The payoff must resolve the question the hook asked; the close may stand alone or carry the action the brief asked for.
+rules:
+  - trigger: the picked total is more than 15% over the target length
+    do: drop the lowest-scoring repeating or supporting beat, never the payoff; keep the total within the target
+  - trigger: two picks make the same point (repeated words or the same claim twice)
+    do: keep the stronger measured moment and replace the repeat; name that choice in why
+  - trigger: only two or three moments can carry a role without repeating a point
+    do: use two or three beats; five roles are not required when the material has three
+  - trigger: the strongest moments all come from one tight run of speech
+    do: keep source playback order so the argument still flows; do not reshuffle for rhythm
+anti_patterns:
+  - five beats where three carry the same point
+  - ending on a mid-sentence moment because it scored well
+  - writing template beat names in why instead of naming what the moment does
+rubric:
+  - clarity: does each beat advance the one argument?
+  - fit: is the total within the target and is each role honest?
+examples:
+  - input: "6 picks, 38 s for a 30 s target; two picks repeat the pricing point"
+    decision: "drop the weaker pricing pick and the weakest support, end on the result"
+    why: "the repeat adds nothing and the total is 27% over"

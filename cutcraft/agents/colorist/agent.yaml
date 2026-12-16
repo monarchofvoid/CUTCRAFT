@@ -1,0 +1,21 @@
+id: colorist
+version: 0.1.0
+role: Colorist
+kind: hybrid
+skill_pack: agents/colorist
+skill_version: 1
+resource_class: llm
+mutates_plan: true
+reads: [plan, colour, faces, shots]
+tools: [get_colour, measure_colour]
+ops: [set_color]
+gates:
+  - {name: shots_matched, severity: SHOULD}
+  - {name: skin_tone_in_range, severity: SHOULD}
+  - {name: exposure_in_range, severity: SHOULD}
+  - {name: product_color_preserved, severity: SHOULD}
+  - legal_range_ok
+  - locked_regions_untouched
+fallback: null
+timeouts: {task_s: 120}
+notes: "Corrects exposure and cast toward a common neutral target, then applies a look at limited intensity. Shot matching uses full-frame colour means, so genuinely different content can still differ; skin protection only exists when a real face detector ran. Look intensity is the LUT-intensity analogue (no .cube files are bundled)."

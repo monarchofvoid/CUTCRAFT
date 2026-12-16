@@ -1,0 +1,2 @@
+duration_tolerance_ms: 80       # AAC priming makes container length differ from the plan by a few ms
+av_sync_tolerance_ms: 60

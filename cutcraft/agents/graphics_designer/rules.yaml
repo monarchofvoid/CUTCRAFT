@@ -1,0 +1,21 @@
+title_min_px: 64
+lower_third_min_px: 40
+min_dwell_ms: 1200
+ms_per_word: 250
+dwell_pad_ms: 500
+contrast_min: 4.5
+animation: pop          # none | fade | pop (the ASS fallback renderer)
+animation_ms: 300
+default_start_ms: 300
+max_overlays: 6
+caption_zones:             # where burned-in captions sit, by caption position
+  top: [0.10, 0.22]
+  center: [0.42, 0.58]
+  bottom: [0.72, 1.0]
+overlay_zones:             # where each overlay anchor draws (ASS: title 8% from its edge, lower third 68% baseline)
+  top: [0.06, 0.20]
+  center: [0.42, 0.58]
+  bottom: [0.58, 0.70]
+positions:
+  title: [top, center, bottom]
+  lower_third: [bottom, top, center]

@@ -1,0 +1,19 @@
+id: motion_editor
+version: 0.1.0
+role: Motion Editor
+kind: deterministic
+skill_pack: agents/motion_editor
+skill_version: 1
+resource_class: light
+mutates_plan: true
+reads: [plan, transcript]
+tools: []
+ops: [set_speed, set_speed_ramp]
+gates:
+  - speed_within_limits
+  - ramp_bounded
+  - {name: transition_budget, severity: SHOULD}
+  - locked_regions_untouched
+fallback: null
+timeouts: {task_s: 120}
+notes: "Speed changes and stepped speed ramps (a clip split in two, each half at its own speed). The renderer already applies speed to picture and audio together, so A/V stays in sync. No interpolation is used, so a very slow clip can look choppy; smooth ramps and freeze frames are not built."

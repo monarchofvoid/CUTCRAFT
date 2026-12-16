@@ -1,0 +1,11 @@
+max_cps: 20                    # characters per second on screen (reading speed)
+min_group_ms: 500
+safe_bottom_portrait: 0.22
+safe_top_portrait: 0.12
+safe_bottom_landscape: 0.08
+safe_top_landscape: 0.06
+safe_side: 0.08
+text_block_lines: 2
+min_px: 40                     # readable on a phone; the QA requirement uses the same floor
+default_max_words: 6
+size_step_factor: 1.2          # one "bigger" = +20%

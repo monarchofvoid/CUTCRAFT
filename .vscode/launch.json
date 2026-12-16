@@ -1,0 +1,25 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "CUTCRAFT: serve",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "cutcraft",
+            "args": ["serve"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
+            "name": "CUTCRAFT: doctor",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "cutcraft",
+            "args": ["doctor"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ]
+}

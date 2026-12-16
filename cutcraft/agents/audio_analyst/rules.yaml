@@ -1,0 +1,5 @@
+energy_hop_ms: 100
+energy_length_slack: 3          # energy track may differ from duration/hop by this many hops
+quiet_source_db: -45            # median energy below this is reported as 'very quiet'
+bpm_min: 40                     # a beat grid outside this range is not trusted
+bpm_max: 220

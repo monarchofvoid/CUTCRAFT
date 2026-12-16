@@ -1,0 +1,5 @@
+hook_start_max_ms: 1500        # the first spoken word of the opening clip must start within this
+duration_tolerance_floor_ms: 5000
+duration_tolerance_share: 0.35
+sentence_pause_ms: 700
+weak_hook_score: 0.31

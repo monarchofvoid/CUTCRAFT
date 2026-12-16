@@ -1,0 +1,14 @@
+smooth_window: 5
+motion_smooth_window: 11
+key_interval_ms: 400
+max_pan_per_s: 0.45
+max_jerk_per_s2: 5.0           # change of pan speed between keys: smooth, not snappy
+min_subject_share: 0.98
+zoom_step: 1.15
+max_zoom: 2.5
+min_track_boxes: 2
+speaker_cover: 0.6            # a track belongs to the speaker if this much of it sits inside their turns
+speaker_exclude_cover: 0.4    # ...and no more than this inside the other speakers' turns
+shake_threshold: 0.02         # measured shot motion that counts as shaky (see estimate_shake)
+stable_smooth_window: 11      # wider smoothing when shaking: the virtual camera glides instead of following jitter
+stable_dead_zone: 0.01        # ignore focus moves smaller than this while stabilising

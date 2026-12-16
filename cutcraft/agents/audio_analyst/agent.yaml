@@ -1,0 +1,17 @@
+id: audio_analyst
+version: 0.2.0
+role: Audio Analyst
+kind: deterministic
+skill_pack: agents/audio_analyst
+skill_version: 2
+resource_class: light
+mutates_plan: false
+reads: [assets, audio, beats]
+tools: [analyse_audio, get_silences, detect_beats, get_beat_grid]
+ops: []
+gates:
+  - silence_map_ok
+  - energy_track_ok
+  - {name: beat_grid_valid, severity: SHOULD}
+fallback: null
+timeouts: {task_s: 900}

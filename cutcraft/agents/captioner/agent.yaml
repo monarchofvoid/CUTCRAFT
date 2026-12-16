@@ -1,0 +1,21 @@
+id: captioner
+version: 0.2.0
+role: Caption & Typography Editor
+kind: deterministic
+skill_pack: agents/captioner
+skill_version: 2
+resource_class: light
+mutates_plan: true
+reads: [transcript, plan, brief]
+tools: [get_transcript]
+ops: [set_caption_style, edit_caption_word]
+gates:
+  - placeholder_handled
+  - caption_coverage
+  - {name: readability_ok, severity: SHOULD}
+  - safe_area_ok
+  - {name: font_glyph_coverage_ok, severity: SHOULD}
+  - locked_regions_untouched
+fallback: null
+timeouts: {task_s: 120}
+notes: "Decides on/off, applies style directives (size steps, colours, preset, position, words per caption), corrects caption text without touching audio, and repairs readability. Style by content tone and translation arrive later."

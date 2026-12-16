@@ -1,0 +1,15 @@
+id: visual_analyst
+version: 0.3.0
+role: Visual & Scene Analyst
+kind: deterministic
+skill_pack: agents/visual_analyst
+skill_version: 3
+resource_class: cpu_heavy
+mutates_plan: false
+reads: [assets, proxies, shots]
+tools: [detect_scenes, get_scenes, detect_faces, get_faces, measure_shots, get_shots]
+ops: []
+gates: [scene_index_ok, face_index_ok, shot_labels_assigned, quality_scores_present]
+fallback: null
+timeouts: {task_s: 1800}
+notes: "Shot boundaries, subject/face tracks (YuNet when CUTCRAFT_FACE_MODEL is set, else a coarse motion fallback), and per-shot label + quality scores (sharpness, exposure, motion, noise) measured from grey frames. Shot types need a real face detector; the motion fallback reports 'unknown' instead of guessing. VLM keyframe descriptions are still open (no VLM provider)."

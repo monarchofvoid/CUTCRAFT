@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CUTCRAFT - the AI editing studio</title>
+<meta name="description" content="Turn one talking-head recording into an editable vertical short: transcript, cuts, captions, music, and a render you can check.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#D6D9D0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5 14.5 8 8 14.5 1.5 8Z' fill='%23D2402B'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="booting">
+<a class="skip" href="#stageWrap">Skip to the preview</a>
+<header id="top">
+  <button id="homeBtn" class="brandbtn" title="All projects"><span class="mark" aria-hidden="true"></span><h1>CUTCRAFT</h1></button>
+  <div class="proj"><button id="homeBtn2" class="ghost sm">Projects</button><span class="crumb">/</span><button id="projName" class="pname-btn" title="Rename project">No project open</button><span id="saved" class="small muted" aria-live="polite"></span></div>
+  <div class="seg" role="group" aria-label="History"><button id="undo" class="ghost sm" title="Undo (Ctrl+Z)">Undo</button><button id="redo" class="ghost sm" title="Redo (Ctrl+Y)">Redo</button></div>
+  <div class="grow"></div>
+  <div id="sys" class="sys" aria-live="polite"></div>
+  <button id="rPrev" class="ghost sm">Render preview</button>
+  <button id="rFinal" class="mark sm">Export final MP4</button>
+  <a id="dl" class="ghostbtn" href="#" download hidden>Download MP4</a>
+  <div id="topjob" class="topjob" hidden><span id="topjobTxt"></span><div class="bar"><i id="topjobBar"></i></div></div>
+</header>
+<section id="home" hidden aria-label="Projects">
+  <div class="home-head"><div><h2 class="home-title">Projects</h2><div id="homeMeta" class="small muted"></div></div>
+    <div id="homeTools" class="home-tools"><input id="homeSearch" type="search" placeholder="Search projects" aria-label="Search projects"><select id="homeSort" aria-label="Sort projects"><option value="updated">Recently edited</option><option value="created">Newest created</option><option value="name">Name</option><option value="size">Largest</option></select></div>
+    <div class="home-actions"><input id="homeFile" type="file" accept=".zip,application/zip" hidden><button id="homeImport" class="ghost">Import project (.zip)</button><button id="homeNew" class="mark">New project</button></div></div>
+  <div id="homeGrid" class="home-grid"></div>
+</section>
+<dialog id="dlg" aria-modal="true"></dialog>
+<main id="shell">
+  <aside id="left" aria-label="Library"><div id="tabs" role="tablist"></div><div id="tabBody"></div></aside>
+  <section id="center" aria-label="Monitor">
+    <div id="viewbar"><div class="seg" role="group" aria-label="Preview type"><button id="vLive" class="on">Live preview</button><button id="vRend">Rendered preview</button></div><span id="viewNote" class="small muted"></span></div>
+    <div id="stageWrap"><div id="stage" title="Click to play or pause">
+      <video id="vA" class="on" tabindex="-1"></video><video id="vB" tabindex="-1"></video><video id="vR" tabindex="-1"></video>
+      <div id="capLayer" class="cap" aria-hidden="true"></div><div id="ovLayer" aria-hidden="true"></div>
+      <div id="stageEmpty">Your preview appears here</div>
+    </div></div>
+    <div id="transport">
+      <button id="tStart" class="ghost sm" title="Go to start (Home)" aria-label="Go to start">|&lt;</button>
+      <button id="tBack" class="ghost sm" title="Back one frame" aria-label="Back one frame">&lt;</button>
+      <button id="tPlay" class="play" title="Play / pause (Space)" aria-label="Play">Play</button>
+      <button id="tFwd" class="ghost sm" title="Forward one frame" aria-label="Forward one frame">&gt;</button>
+      <button id="tEnd" class="ghost sm" title="Go to end (End)" aria-label="Go to end">&gt;|</button>
+      <span class="tc mono"><b id="tcNow">00:00.00</b> / <span id="tcTotal">00:00.00</span></span>
+    </div>
+  </section>
+  <aside id="right" aria-label="Inspector and agents"><div id="rtabs" role="tablist"><button role="tab" data-rt="inspector" class="on" aria-selected="true">Inspector</button><button role="tab" data-rt="direct" aria-selected="false">Direct &amp; QA</button><button role="tab" data-rt="queue" aria-selected="false">Queue &amp; agents <i id="qdot" class="qdot" hidden></i></button></div><div id="inspBody"></div><div id="directBody" hidden></div><div id="queueBody" hidden></div></aside>
+  <div id="splitter" title="Drag to resize the timeline" role="separator" aria-orientation="horizontal"></div>
+  <section id="timeline" aria-label="Timeline">
+    <div id="tlBar">
+      <button class="ghost sm" id="bSplit" title="Split at playhead (S)">Split</button><button class="ghost sm" id="bDup" title="Duplicate (Ctrl+D)">Duplicate</button><button class="ghost sm" id="bMute" title="Mute (M)">Mute</button><button class="ghost sm danger" id="bDel" title="Delete (Del)">Delete</button>
+      <span class="sep"></span><label class="chk" style="margin:0"><input type="checkbox" id="snap" checked> Snap</label>
+      <span class="grow"></span>
+      <button class="ghost sm" id="zOut" aria-label="Zoom out">-</button><input type="range" id="zoom" min="6" max="260" step="1" value="36" aria-label="Timeline zoom"><button class="ghost sm" id="zIn" aria-label="Zoom in">+</button><button class="ghost sm" id="zFit">Fit</button>
+    </div>
+    <div id="tlScroll"><div id="tlInner"></div></div>
+  </section>
+</main>
+<div id="dragTip"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/js/util.js"></script>
+<script src="/static/js/state.js"></script>
+<script src="/static/js/player.js"></script>
+<script src="/static/js/timeline.js"></script>
+<script src="/static/js/queue.js"></script>
+<script src="/static/js/direct.js"></script>
+<script src="/static/js/panels.js"></script>
+<script src="/static/js/projects.js"></script>
+<script src="/static/js/main.js"></script>
+</body>
+</html>

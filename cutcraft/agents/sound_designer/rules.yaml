@@ -1,0 +1,10 @@
+sfx_min_gap_ms: 2000        # density limit: at most one new sound start per 2 s
+sfx_max_count: 8
+sfx_gain_db: -8.0
+beat_tolerance_ms: 40       # plan 7.11: beat-synced hits within 40 ms
+bpm_min: 40                 # a grid outside this band is not trusted (same bounds as the audio analyst)
+bpm_max: 220
+riser_lead_ms: 1600         # the built-in riser is 1.6 s long and ends on the hit
+beat_snap_max_ms: 400       # only move a hit this far to reach a measured beat
+music_fade_in_ms: 400
+min_fade_out_ms: 100

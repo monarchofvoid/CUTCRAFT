@@ -1,0 +1,15 @@
+id: qa
+version: 0.2.0
+role: Quality Inspector
+kind: deterministic
+skill_pack: agents/qa
+skill_version: 2
+resource_class: light
+mutates_plan: false
+reads: [render, requirements_ledger, plan, baseline_version]
+tools: [run_qa_suite]
+ops: []
+gates: [qa_completed, qa_requirements_evaluated, qa_verdict_consistent]
+fallback: null
+timeouts: {task_s: 1200}
+notes: "Independent of every editing agent. Verifies the Requirements Ledger, runs objective technical QC, and (for re-edits) guards against regressions outside the changed scope. The verdict is computed by code."

@@ -1,0 +1,21 @@
+id: mixer
+version: 0.2.0
+role: Mixer & Mastering
+kind: deterministic
+skill_pack: agents/mixer
+skill_version: 2
+resource_class: light
+mutates_plan: true
+reads: [plan, assets, brief]
+tools: []
+ops: [set_audio_mix]
+gates:
+  - loudness_target_in_range
+  - music_asset_valid
+  - {name: ducking_when_music, severity: SHOULD}
+  - dialogue_priority
+  - correction_bounded
+  - locked_regions_untouched
+fallback: null
+timeouts: {task_s: 120}
+notes: "Sets the music bed and loudness target, applies music/voice level requests, and corrects loudness from what QA actually measured on the render (target compensation within +/-3 dB, true-peak aware). Voice cleanup (noise, de-ess) arrives with the Dialogue Engineer."

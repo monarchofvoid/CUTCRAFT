@@ -1,0 +1,18 @@
+profiles:                      # pacing by brief style: the longest pause kept inside speech, and how much room is left at each cut
+  punchy:   {max_gap_ms: 300, keep_ms: 80}
+  balanced: {max_gap_ms: 450, keep_ms: 120}
+  calm:     {max_gap_ms: 700, keep_ms: 200}
+snappy_override: {max_gap_ms: 280, keep_ms: 70}
+filler_words: [um, umm, uh, uhh, uhm, er, erm, hmm, mm, mmm, ah, aah, eh, "अं", "उम"]   # exact tokens only; real words are never "fillers"
+filler_max_ms: 900             # a "filler" longer than this is probably real speech: leave it
+filler_max_share: 0.15         # never remove more than this share of all words as filler
+min_clip_ms: 300
+dead_air_gate_ms: 1500         # no changed clip may keep a pause longer than this
+max_shrink_share: 0.6          # a pacing task may not remove more than this share of the video
+loosen_tail_ms: 300
+loosen_head_ms: 180
+fit_floor_share: 0.6           # when fitting a duration, never cut below this share of the target
+beat_snap_ms: 80               # only move a cut if a beat is this close (in silence) to where the speech ends
+beat_alignment_ms: 40          # the plan's criterion: a beat-synced cut must land within this of the beat
+turn_keep_ms: 220              # at a measured speaker change keep this much natural pause each side (never butt a reply)
+min_turn_pause_ms: 300         # the gate's floor for the pause left on the timeline at a speaker switch

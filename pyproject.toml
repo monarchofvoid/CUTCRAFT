@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cutcraft"
+version = "0.8.0"
+description = "CUTCRAFT - the AI editing studio. An AI editor that thinks in stories, not just cuts."
+requires-python = ">=3.10"
+dependencies = [
+  "pyyaml>=6.0",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "pydantic>=2.6",
+  "httpx>=0.27",
+  "python-multipart>=0.0.9",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# Local ASR / analysis. On Kaggle these are pre-installed or pip-installed by the notebook.
+asr = ["faster-whisper>=1.0", "av>=11"]
+scenes = ["scenedetect[opencv-headless]>=0.6.4"]
+dev = ["pytest>=8"]
+uitest = ["playwright>=1.40"]   # optional: tests/test_phase1_ui.py (then: playwright install chromium)
+
+[project.scripts]
+cutcraft = "cutcraft.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cutcraft*"]
+
+[tool.setuptools.package-data]
+cutcraft = ["ui/*", "ui/**/*", "agents/*/*.yaml", "agents/*/*.md", "orchestrator/templates/*.yaml", "intent/*.yaml", "playbooks/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+markers = ["determinism: byte-identical render checks; rarely flaky for an unidentified reason (see docs/STATUS.md). Deselect with -m \"not determinism\""]

@@ -1,0 +1,9 @@
+platform_lufs: -14
+lufs_min: -23
+lufs_max: -9
+max_music_gain_db: -12
+music_step_db: 3               # one "louder/quieter" music request
+dialogue_step_db: 2
+max_correction_db: 3           # measure-then-correct never moves the loudness target further than this from the platform value
+true_peak_margin_db: 0.3
+min_correction_db: 0.2

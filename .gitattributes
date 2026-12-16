@@ -1,0 +1,5 @@
+# Store text with LF so run.sh and the Python sources behave the same on Windows, Linux and Kaggle.
+* text=auto eol=lf
+# Windows entrypoints need CRLF.
+*.bat text eol=crlf
+*.ps1 text eol=crlf

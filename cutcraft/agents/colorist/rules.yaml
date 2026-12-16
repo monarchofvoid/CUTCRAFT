@@ -1,0 +1,18 @@
+match_delta_e: 18.0          # adjacent clips' predicted CIE76 difference (full-frame means: loose by design)
+product_delta_e: 10.0        # a declared product reference must not move further than this under the grade
+exposure_min: 0.12           # predicted mean luma below this is crushed
+exposure_max: 0.88           # ...above this is blown
+skin_hue: [5, 50]            # degrees: natural skin band
+skin_sat_max: 0.65
+skin_value: [0.15, 0.98]
+target_luma: 0.5             # only clips outside the tolerance are pulled toward this
+target_tolerance: 0.10
+brightness_step: 0.5         # share of the luma error corrected in one pass
+max_brightness_step: 0.18
+temperature_step: 0.5
+max_temperature_step: 0.25
+flat_saturation: 0.10        # below this the shot is lifted a little
+saturated_cap: 0.60          # above this it is eased a little
+saturation_step: 0.12
+min_change: 0.02             # smaller corrections are not worth an op
+look_intensity: 0.8          # default look strength (LUT intensity analogue, never above 80%)

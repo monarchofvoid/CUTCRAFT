@@ -1,0 +1,20 @@
+id: story_editor
+version: 0.2.0
+role: Story Editor
+kind: hybrid
+skill_pack: agents/story_editor
+skill_version: 2
+resource_class: llm
+mutates_plan: true
+reads: [candidates, transcript, brief, asset_health]
+tools: [plan_story, list_candidates, get_transcript]
+ops: [init_plan, add_clip, delete_clip, move_clip, set_title]
+gates:
+  - hook_present
+  - duration_within_budget
+  - no_mid_sentence_start_or_end
+  - all_selected_ids_valid
+  - locked_regions_untouched
+fallback: deterministic_selection
+timeouts: {task_s: 900}
+notes: "The model only chooses candidate ids and roles. Every timestamp comes from measured analysis; code builds the clips."

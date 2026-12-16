@@ -1,0 +1,4 @@
+proxy_tolerance_ms: 80          # proxy duration must match the source within this (about 2 frames)
+orientation_aspect_tolerance: 0.02
+warn_short_side_px: 540
+common_sample_rates: [44100, 48000, 32000, 22050, 16000]

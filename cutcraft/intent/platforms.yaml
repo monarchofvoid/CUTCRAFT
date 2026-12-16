@@ -1,0 +1,32 @@
+# Platform defaults are DATA, not code, and are applied as editable assumptions (shown to the user, never silent).
+# Values are deliberately conservative. Platform rules change: verify against the platform's current documentation.
+generic:
+  label: "Generic"
+youtube_shorts:
+  label: "YouTube Shorts"
+  aliases: ["youtube shorts", "yt shorts", "shorts"]
+  aspect: "9:16"
+  max_duration_s: 60
+  lufs: -14
+instagram_reels:
+  label: "Instagram Reels"
+  aliases: ["instagram reels", "reels", "reel", "instagram"]
+  aspect: "9:16"
+  max_duration_s: 90
+  lufs: -14
+tiktok:
+  label: "TikTok"
+  aliases: ["tiktok", "tik tok"]
+  aspect: "9:16"
+  max_duration_s: 60
+  lufs: -14
+youtube:
+  label: "YouTube"
+  aliases: ["youtube video", "youtube"]
+  aspect: "16:9"
+  lufs: -14
+linkedin:
+  label: "LinkedIn"
+  aliases: ["linkedin"]
+  aspect: "16:9"
+  lufs: -14

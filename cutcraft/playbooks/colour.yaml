@@ -1,0 +1,28 @@
+id: colour
+version: 1
+agent: colorist
+evidence: heuristic
+principles:
+  - Correct first, grade second: white stays neutral and skin stays skin before any taste is applied.
+  - A look is a decision with a cost: use the lowest intensity that reads, and never to rescue a bad exposure.
+  - Shots in one sequence must feel like one scene; the cut should not flash in brightness or colour temperature.
+rules:
+  - trigger: an exposure flag says crushed or blown, or the correction pushed toward the legal-range limit
+    do: choose neutral (no look) and let the measured correction do the work
+  - trigger: the brief names a mood and the rules list a look for it
+    do: choose the closest named look at limited intensity, not a custom grade or invented values
+  - trigger: skin was not measured because no real face detector ran
+    do: stay conservative; do not add saturation or warmth to compensate for the missing measurement
+  - trigger: shots in the sequence disagree by more than the shot-match tolerance
+    do: match them toward the neutral target before applying any look
+anti_patterns:
+  - orange-and-teal on talking heads "because social"
+  - grading each shot separately instead of the sequence
+  - rescuing an underexposed shot with contrast
+rubric:
+  - shot match: do adjacent shots agree in brightness and colour?
+  - skin: does the speaker still look like a person rather than a preset?
+examples:
+  - input: "three shots, one 1.5 stops under, brief: warm and premium"
+    decision: "neutral correction on all three, then the warm look at limited intensity"
+    why: "the under shot would clip if the look were applied first"

@@ -1,0 +1,71 @@
+# CUTCRAFT - local runtime, secrets and tool caches stay out of the repo.
+
+# --- secrets and local config -------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- runtime workspace --------------------------------------------------------
+# Projects, originals, proxies, renders, analysis caches, job DB and profile.json.
+workspace/
+research/
+shots/
+.playwright-mcp/
+
+# --- Python -------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+pip-wheel-metadata/
+.venv/
+venv/
+
+# --- tests, coverage, tools ---------------------------------------------------
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.pyright/
+graphify-out/
+
+# --- notebooks ----------------------------------------------------------------
+.ipynb_checkpoints/
+
+# --- editors and OS -----------------------------------------------------------
+.idea/
+.vscode/*
+!.vscode/launch.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# --- media and archives dropped at the repo root ------------------------------
+/*.mp4
+/*.mov
+/*.m4v
+/*.mkv
+/*.webm
+/*.wav
+/*.mp3
+/*.m4a
+/*.zip
+/*.tar.gz
+
+# --- logs and scratch ---------------------------------------------------------
+*.log
+*.tmp
+node_modules/
+playwright-report/
+test-results/

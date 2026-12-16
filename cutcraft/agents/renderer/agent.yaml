@@ -1,0 +1,19 @@
+id: renderer
+version: 0.1.0
+role: Render Engineer
+kind: deterministic
+skill_pack: agents/renderer
+skill_version: 1
+resource_class: cpu_heavy
+mutates_plan: false
+reads: [plan]
+tools: [render_video, probe_output, decode_check]
+ops: []
+gates:
+  - output_probe_matches_profile
+  - duration_matches_plan
+  - av_sync_ok
+  - {name: deterministic_hash, severity: SHOULD}
+  - playback_complete
+fallback: null
+timeouts: {task_s: 7200}

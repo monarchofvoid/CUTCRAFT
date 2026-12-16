@@ -1,0 +1,7 @@
+coverage_min: 0.98            # share (by duration) of speech regions that contain at least one word
+min_speech_region_ms: 500
+max_word_ms: 3000
+max_overlap_ms: 40
+low_confidence: 0.5
+max_low_confidence_share: 0.15
+max_speakers: 4               # more clusters than this is a sign the audio, not the conversation, is being clustered

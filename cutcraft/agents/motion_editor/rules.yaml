@@ -1,0 +1,7 @@
+min_speed: 0.5
+max_speed: 2.0
+slow_factor: 0.5
+fast_factor: 2.0
+max_ramp_ratio: 2.0        # slowest / fastest half of a ramp
+min_segment_ms: 250        # timeline length of each ramp half
+transitions_per_30s: 3     # non-cut transitions allowed before the budget gate warns
