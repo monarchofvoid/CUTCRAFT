@@ -7,16 +7,28 @@ on:
 
 jobs:
   nightly:
-    name: Nightly evals (stub until R2.10)
+    name: Nightly evals
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install FFmpeg and fonts
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
       - name: Install CUTCRAFT
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,asr,scenes]"
       - name: Smoke-check the agent registry
         run: python -m cutcraft agents
+      - name: Offline golden-set metrics baseline (R0.3/R0.5)
+        run: python -m cutcraft eval-golden --kind preview --out nightly_reports/golden_report.json
+      - name: Offline intent-phrase suite baseline (R0.4)
+        run: python -m cutcraft eval-intent --out nightly_reports/intent_report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-reports
+          path: nightly_reports/
+          if-no-files-found: ignore
       - name: Real-LLM eval stub
         run: echo "Real-LLM evals are not wired yet; this job is wired in roadmap R2.10."

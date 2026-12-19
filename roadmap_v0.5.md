@@ -55,7 +55,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** suite runs in seconds offline; baseline pass rate recorded; duration parser has unit tests for all plan cases.
 
 ### R0.5 — Record v0.8 baseline + Reviewer calibration bar
-**Size:** M · **Depends on:** R0.3, R0.4
+**Size:** M · **Depends on:** R0.3, R0.4 · **Status (19 Dec 2026): DONE** — golden preview baseline **40/40 passed, 626 checks passed / 0 failed / 6 skipped** (40 clips, preview, offline mock planner) recorded in `docs/BASELINE.md`; blind pairwise and human ratings waived per R0.1 decision 6; Reviewer calibration bar written as `CALIBRATION_BAR` / `calibration_cleared()` in `cutcraft/brain/reviewer.py` (`CALIBRATION_STATUS = "waived"`, auto-improve off); nightly workflow runs `eval-golden` preview and `eval-intent` and uploads artifacts; `tests/test_r05_baseline.py` (2) covers the calibration bar and nightly harness. Full suite: 642 passed, 1 known-flaky real-browser timeout (passed isolated), 4 xfailed, 2 deselected.
 - Render current v0.8 edits on golden set; record baseline report: blind pairwise reference, tuning-effort proxy, mid-word cuts, sync, loudness/true peak, caption/face results, render time, cost/latency.
 - Collect human ratings (3 raters/edit on the Reviewer rubric, blind to version) and set the agreement threshold at which the Reviewer may drive auto-improve (`R2.8`).
 - Add `docs/BASELINE.md` (or report file in repo) with numbers and the targets from plan §1.

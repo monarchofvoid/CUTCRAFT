@@ -67,6 +67,36 @@ locally); the Host allowlist accepts IP literals by design (non-local binds rema
 with no face expected, 2 caption checks on clips authored with captions off); new tests 23 passed; full suite
 `pytest -m "not determinism"` = **564 passed, 2 deselected** (10 warnings, 542 s); `pytest -m determinism` =
 **2 passed, 564 deselected** (59 s).
+**R0.5 v0.8 baseline + Reviewer calibration bar:**
+- **Baseline (`docs/BASELINE.md`):** rendered the 40-clip synthetic golden set with the current offline planner
+  (`mock:rules-v1`, `kind=preview`): **40/40 passed, 626 checks passed / 0 failed / 6 skipped**. Metrics: mid-word
+  cuts 0, cut clicks 0, A/V sync error 0 ms, loudness −14.1..−13.9 LUFS, true peak max −8.7 dBTP, caption min font
+  84 px / max CPS 19.3 / contrast 21.0:1 / 0 safe-zone violations / 0 missing glyphs (38 caption-on clips), face-in-
+  frame share 1.0 on 36 clips (4 skipped no face), 0 undisguised jump cuts, longest silence max 350 ms, preview
+  render RTF 0.051–0.198 (28.5 s for 40 clips), LLM cost/latency 0 for the mock planner, human tuning effort proxy 0
+  (fresh projects). Blind pairwise (≥65% target) and human ratings/reference edits are honestly waived per R0.1
+  decision 6; real-LLM cost/latency awaits `R2.10`.
+- **Reviewer calibration bar (`cutcraft/brain/reviewer.py`):** `CALIBRATION_BAR = {min_kappa: 0.70, min_raters: 3,
+  min_edits: 30}`, `CALIBRATION_STATUS = "waived"` (auto-improve off per R0.1 decision 6), and
+  `calibration_cleared(agreement, raters=, edits=)` which only clears the bar at quadratic weighted kappa ≥ 0.70
+  with ≥3 blind raters over ≥30 edits. `R2.8` consumes it; while uncalibrated the Reviewer stays advisory.
+- **Nightly harness (`.github/workflows/nightly.yml`):** runs `cutcraft eval-golden --kind preview` and `cutcraft
+  eval-intent` offline and uploads both JSON reports as artifacts (real-LLM evals remain the `R2.10` stub).
+- **Tests:** new `tests/test_r05_baseline.py` (2): calibration bar boundaries (None, 0.69, low raters/edits reject;
+  0.70 and 0.95 with 3 raters/30 edits pass; status waived) and nightly workflow contains both suite commands and
+  artifact upload.
+**Verified (R0.5):** Windows 11, Python 3.14.2, FFmpeg 9.1, CPU only; `cutcraft eval-golden --kind preview` =
+40/40 passed (626/0/6 checks, deterministic report); targeted `tests/test_r05_baseline.py` = 2 passed,
+`tests/test_reviewer.py` = 5 passed; full suite `pytest -m "not determinism"` = **642 passed, 1 failed, 4 xfailed,
+2 deselected** (502.62 s) — the one failure was the known intermittent 15 s `.dnote` timeout in the existing
+real-browser `test_direct_tab_instruct_qa_and_versions_in_a_real_browser`, which passed on isolated rerun (30.83 s);
+`pytest -m determinism` = 2 passed (unchanged).
+**Not verified / limits (R0.5):** golden clips are synthetic `lavfi` patterns/tones with authored transcripts and
+synthetic face tracks, not real footage or real speech; preview renders are half-size 540p; offline mock planner
+has zero LLM calls so real-model cost/latency is unmeasured; blind pairwise, human reference edits and human
+ratings are waived (no editor panel), so the ≥65% pairwise target and automatic-improve calibration are not met;
+the nightly workflow has not run on GitHub from this machine.
+
 **R0.4 intent suite (500+ phrases) + duration-parser test suite:**
 - **Dataset (`eval/intent_suite/phrases.jsonl`, `eval/intent_suite/README.md`):** 685 unique authored CC0-1.0 phrases
   (176 `create`, 509 `revise`; 612 `en`, 38 `hi`, 35 `hinglish`) across 12 categories covering negations, vague taste,

@@ -16,6 +16,10 @@ from ..core.schemas import EditPlan, Strict
 from ..core.store import Project, atomic_write_json
 from ..core.timebase import clip_length_ms, plan_duration_ms
 
+# R0.5 calibration bar (docs/BASELINE.md): auto-improve stays advisory until independent human agreement clears it.
+CALIBRATION_BAR = {"min_kappa": 0.70, "min_raters": 3, "min_edits": 30}
+CALIBRATION_STATUS = "waived"   # R0.1 decision 6: no human editor panel available; auto-improve off
+
 DIMENSIONS = ("hook", "clarity", "pacing", "visuals", "audio", "captions", "fit", "brand_safety")
 _CHECKS = {
     "hook": {"hook_early", "opens_with"},
@@ -60,6 +64,12 @@ class Review(Strict):
     note: str = ""
     cycle: int = 0
     generated: float = Field(default_factory=time.time)
+
+
+def calibration_cleared(agreement: float | None, *, raters: int = 0, edits: int = 0) -> bool:
+    """R0.5 bar for R2.8: Reviewer may drive auto-improve only with >=3 blind raters, >=30 edits and kappa >= 0.70."""
+    return (agreement is not None and raters >= CALIBRATION_BAR["min_raters"]
+            and edits >= CALIBRATION_BAR["min_edits"] and float(agreement) >= CALIBRATION_BAR["min_kappa"])
 
 
 def no_gain(prev: float | None, score: float | None, *, epsilon: float = 0.01) -> bool:
