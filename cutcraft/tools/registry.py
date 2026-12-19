@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..core.contracts import ToolManifest
 from ..core.ops import OpError, ToolBeltViolation
@@ -77,12 +77,26 @@ class Empty(In):
 class TranscribeIn(In):
     asset_id: str
     force_fallback: bool = False
+    vocabulary: list[str] = Field(default_factory=list, max_length=32)  # ASR hotword hint; changing it re-runs a cached transcript
 
 
 class StoryIn(In):
     brief: str = Field(default="", max_length=4000)
     target_duration_s: int | None = Field(default=None, ge=5, le=180)
     aspect: str | None = None
+
+
+class EmbedIn(In):
+    texts: list[str] = Field(min_length=1, max_length=64)
+
+    @field_validator("texts")
+    @classmethod
+    def _texts(cls, v: list[str]) -> list[str]:
+        if any(not isinstance(t, str) or not t.strip() for t in v):
+            raise ValueError("texts must be non-empty strings")
+        if any(len(t) > 2000 for t in v):
+            raise ValueError("text longer than 2000 characters")
+        return v
 
 
 class RenderIn(In):
@@ -128,7 +142,9 @@ def _probe(project, p: AssetIn, ctx):
         r, avg = fr(v.get("r_frame_rate")), fr(v.get("avg_frame_rate"))
         vfr = bool(r and avg and abs(r - avg) / max(r, avg) > 0.02)
     return {"vfr": vfr, "fps": a.fps, "sample_rate": a.sample_rate, "channels": a.channels, "video_codec": a.video_codec, "audio_codec": a.audio_codec, "width": a.width, "height": a.height,
-            "rotation": a.rotation, "has_audio": a.has_audio, "duration_ms": a.duration_ms, "audio_stream_ok": bool(au) == a.has_audio}
+            "rotation": a.rotation, "has_audio": a.has_audio, "duration_ms": a.duration_ms, "audio_stream_ok": bool(au) == a.has_audio,
+            "hdr": a.is_hdr, "colour_primaries": a.colour_primaries, "colour_transfer": a.colour_transfer, "colour_space": a.colour_space,
+            "bit_depth": a.bit_depth, "av_offset_ms": a.av_offset_ms}
 
 
 @tool("verify_integrity", "media", AssetIn, "Decode the first and last seconds of the source and report errors.", cpu="medium", io="high", timeout_s=120)
@@ -148,13 +164,19 @@ def _integrity(project, p: AssetIn, ctx):
     return {"ok": not errs, "errors": errs, "checked_s": min(checked, a.duration_ms / 1000)}
 
 
-@tool("analyse_audio", "media", AssetIn, "Silence map, energy track and waveform for one asset.", cpu="medium", timeout_s=300)
+@tool("analyse_audio", "media", AssetIn, "Silence map, energy track, waveform, speech/music/noise/silence classification and breath/lip-smack/laughter/emphasis candidates for one asset.", cpu="medium", timeout_s=300)
 def _audio(project, p: AssetIn, ctx):
-    from ..analysis.pipeline import stage_audio
+    from ..analysis.pipeline import stage_audio, stage_audio_events, stage_classify
 
     a = project.asset(p.asset_id)
     cached = stage_audio(project, a)
-    return {"cached": cached, "silences": len(project.load_silences(a.asset_id))}
+    report, cls_cached = stage_classify(project, a)
+    events, ev_cached = stage_audio_events(project, a)
+    return {"cached": cached and cls_cached and ev_cached, "silences": len(project.load_silences(a.asset_id)),
+            "audio_classes": report["shares"], "class_segments": len(report["segments"]),
+            "class_confidence": report["mean_confidence"], "class_provider": report["provider"],
+            "breaths": events["counts"]["breath"], "lip_smacks": events["counts"]["lip_smack"],
+            "laughter": events["counts"]["laughter"], "emphases": events["counts"]["emphasis"]}
 
 
 class DialogueIn(In):
@@ -186,13 +208,24 @@ def _msfx(project, p: SfxIn, ctx):
     return {"asset_id": a.asset_id, "filename": a.original_filename, "duration_ms": a.duration_ms}
 
 
-@tool("detect_beats", "media", AssetIn, "Beat grid (BPM + beat times) for a music asset, cached.", cpu="medium", timeout_s=300)
+@tool("loudness_measure", "analysis", AssetIn, "Measured EBU R128 loudness for an asset: integrated LUFS, true peak dBTP and loudness range, cached (provider 'none' with a note when there is no audio).", cpu="light", timeout_s=120, idempotent=True)
+def _loudness(project, p: AssetIn, ctx):
+    from ..analysis.pipeline import stage_loudness
+
+    r, cached = stage_loudness(project, project.asset(p.asset_id))
+    return {"cached": cached, "provider": r.get("provider", "none"), "lufs": r.get("lufs"),
+            "true_peak": r.get("true_peak"), "lra": r.get("lra"), "error": r.get("error", "")}
+
+
+@tool("detect_beats", "media", AssetIn, "Beat grid (BPM, beat times, meter, downbeats, energy sections) for a music asset, cached.", cpu="medium", timeout_s=300)
 def _beats(project, p: AssetIn, ctx):
     from ..analysis.pipeline import stage_beats
 
     bpm, cached = stage_beats(project, project.asset(p.asset_id))
     g = project.load_beats(p.asset_id)
-    return {"cached": cached, "bpm": bpm, "beats": len(g.beats_ms) if g else 0, "provider": g.provider if g else "none"}
+    return {"cached": cached, "bpm": bpm, "beats": len(g.beats_ms) if g else 0,
+            "meter": g.meter if g else 0, "downbeats": len(g.downbeats_ms) if g else 0,
+            "sections": [s.kind for s in g.sections] if g else [], "provider": g.provider if g else "none"}
 
 
 @tool("detect_scenes", "media", AssetIn, "Shot boundaries and keyframes for one asset.", cpu="high", timeout_s=600)
@@ -204,13 +237,16 @@ def _scenes(project, p: AssetIn, ctx):
     return {"cached": cached, "scenes": len([s for s in project.load_scenes() if s.asset_id == a.asset_id])}
 
 
-@tool("detect_faces", "media", AssetIn, "Face/subject tracks for one asset (YuNet when configured, else a motion-centroid fallback).", cpu="high", timeout_s=900)
+@tool("detect_faces", "media", AssetIn, "Face/subject tracks for one asset (YuNet from CUTCRAFT_FACE_MODEL path, or auto-fetched/verified with 'auto', else a motion-centroid fallback); reports the model resolution.", cpu="high", timeout_s=900)
 def _faces(project, p: AssetIn, ctx):
     from ..analysis.pipeline import stage_faces
+    from ..core.store import read_json
 
     a = project.asset(p.asset_id)
     provider, cached = stage_faces(project, a)
-    return {"cached": cached, "provider": provider, "tracks": len(project.load_faces(a.asset_id)[1])}
+    raw = read_json(project.analysis_path(f"faces_{a.asset_id}.json"), {})
+    return {"cached": cached, "provider": provider, "tracks": len(project.load_faces(a.asset_id)[1]),
+            "model": raw.get("model") or {}}
 
 
 @tool("measure_shots", "media", AssetIn, "Per-shot label (close_up/medium/wide/b_roll) and quality scores (sharpness, exposure, motion, noise), cached.", cpu="medium", timeout_s=600, idempotent=True)
@@ -222,7 +258,38 @@ def _shots(project, p: AssetIn, ctx):
     return {"cached": cached, "provider": provider, "shots": len(project.load_shots(a.asset_id)[1])}
 
 
-@tool("measure_colour", "media", AssetIn, "Per-shot colour means (sRGB, luma, saturation) and a skin sample when a face detector ran; cached.", cpu="medium", timeout_s=600, idempotent=True)
+@tool("vlm_describe", "model", AssetIn, "Vision-model caption per shot from its keyframe (cached by provider and keyframe hash; provider 'none' when no vision model is configured).", cpu="low", timeout_s=600, idempotent=True)
+def _vlm(project, p: AssetIn, ctx):
+    from ..analysis.pipeline import stage_vlm
+
+    a = project.asset(p.asset_id)
+    report, cached = stage_vlm(project, a)
+    shots = report.get("shots", [])
+    return {"cached": cached, "provider": report.get("provider", "none"), "requested": report.get("requested", "none"),
+            "note": report.get("note", ""), "shots": len(shots), "captioned": sum(1 for s in shots if s.get("caption")),
+            "captions": [{"shot_id": s["shot_id"], "caption": s["caption"]} for s in shots if s.get("caption")]}
+
+
+@tool("ocr_frames", "model", AssetIn, "On-screen text per shot read by the vision provider from its keyframe (cached by provider and keyframe hash; empty text = none seen; provider 'none' offline).", cpu="low", timeout_s=600, idempotent=True)
+def _ocr(project, p: AssetIn, ctx):
+    from ..analysis.pipeline import stage_ocr
+
+    a = project.asset(p.asset_id)
+    report, cached = stage_ocr(project, a)
+    shots = report.get("shots", [])
+    return {"cached": cached, "provider": report.get("provider", "none"), "requested": report.get("requested", "none"),
+            "note": report.get("note", ""), "shots": len(shots), "with_text": sum(1 for s in shots if s.get("text")),
+            "texts": [{"shot_id": s["shot_id"], "text": s["text"]} for s in shots if s.get("text")]}
+
+
+@tool("embed_text", "model", EmbedIn, "Embed text with an OpenAI-compatible embedding model; L2-normalised vectors cached by provider, model and text (provider 'none' with a note offline).", cpu="low", timeout_s=120, idempotent=True)
+def _embed_text(project, p: EmbedIn, ctx):
+    from ..brain.embeddings import embed_texts
+
+    return embed_texts(project, p.texts)
+
+
+@tool("measure_colour", "media", AssetIn, "Per-shot colour means (sRGB, luma, saturation), a skin sample when a face detector ran and cached scopes.", cpu="medium", timeout_s=600, idempotent=True)
 def _colour(project, p: AssetIn, ctx):
     from ..analysis.pipeline import stage_colour
 
@@ -231,19 +298,65 @@ def _colour(project, p: AssetIn, ctx):
     return {"cached": cached, "provider": provider, "shots": len(project.load_colour(a.asset_id)[1])}
 
 
+@tool("color_scopes", "analysis", AssetIn, "Per-shot luma histogram (16 bins), vectorscope chroma mean/radius/spread, hue histogram (12 bins) and clipped highlight/shadow shares, cached.", cpu="medium", timeout_s=600, idempotent=True)
+def _color_scopes(project, p: AssetIn, ctx):
+    from ..analysis.pipeline import stage_colour
+
+    a = project.asset(p.asset_id)
+    provider, cached = stage_colour(project, a)
+    _provider, shots = project.load_colour(a.asset_id)
+    return {"cached": cached, "provider": provider, "shots": [
+        {"shot_id": s.shot_id, "asset_id": s.asset_id, "start_ms": s.start_ms, "end_ms": s.end_ms,
+         "luma_hist": s.luma_hist, "chroma_u": s.chroma_u, "chroma_v": s.chroma_v, "chroma_radius": s.chroma_radius,
+         "chroma_spread": s.chroma_spread, "hue_hist": s.hue_hist, "clipped_highlights": s.clipped_highlights,
+         "crushed_shadows": s.crushed_shadows} for s in shots]}
+
+
+@tool("active_speaker", "media", AssetIn, "Visual active speaker per diarised turn: mouth-region motion correlated with the audio envelope and matched to YuNet face tracks (provider 'none' when no face model or no turns).", cpu="high", timeout_s=600, idempotent=True)
+def _active_speaker(project, p: AssetIn, ctx):
+    from ..analysis.pipeline import stage_active_speaker
+
+    a = project.asset(p.asset_id)
+    report, cached = stage_active_speaker(project, a)
+    return {"cached": cached, "provider": report.get("provider", "none"), "face_provider": report.get("face_provider", "none"),
+            "note": report.get("note", ""), "tracks": len(report.get("tracks", [])), "turns": len(report.get("turns", [])),
+            "assigned": report.get("assigned", 0), "ambiguous": report.get("ambiguous", 0),
+            "speaker_tracks": report.get("speaker_tracks", {})}
+
+
 # ---- model
-@tool("transcribe", "model", TranscribeIn, "Word-timed transcript (faster-whisper, imported sidecar, or placeholder fallback).", cpu="high", gpu="optional", timeout_s=3600, idempotent=True)
+@tool("transcribe", "model", TranscribeIn, "Word-timed transcript (faster-whisper, imported sidecar, or placeholder fallback) with an optional custom vocabulary hotword hint and a measured language mix.", cpu="high", gpu="optional", timeout_s=3600, idempotent=True)
 def _asr(project, p: TranscribeIn, ctx):
-    from ..analysis.pipeline import stage_asr
+    from ..analysis.pipeline import stage_asr, stage_align, stage_langid
+    from ..asr import vocabulary as vocab_mod
     from ..asr.base import get_asr
     from ..asr.mock import SidecarASR
     from ..config import get_settings
+    from ..core.store import read_json
 
     a = project.asset(p.asset_id)
     asr = SidecarASR() if p.force_fallback else get_asr(get_settings())
-    cached = stage_asr(project, a, asr, force=False)
+    terms = vocab_mod.sanitize(p.vocabulary)
+    cached = stage_asr(project, a, asr, force=False, vocabulary=terms)
+    report, aligned_cached = stage_align(project, a)
+    lm, lang_cached = stage_langid(project, a)
     t = project.load_transcript(a.asset_id)
-    return {"cached": cached, "provider": asr.name, "model": t.model if t else None, "words": len(t.words) if t else 0, "placeholder": bool(t and t.is_placeholder)}
+    rep = read_json(project.analysis_path(f"asr_vocab_{a.asset_id}.json"), {})
+    return {"cached": cached and aligned_cached and lang_cached, "provider": asr.name, "model": t.model if t else None, "words": len(t.words) if t else 0,
+            "placeholder": bool(t and t.is_placeholder), "aligned_edges": report["edges_snapped"],
+            "vocabulary_terms": rep.get("terms", []), "vocabulary_matched": rep.get("matched", []),
+            "vocabulary_near_misses": rep.get("near_misses", []),
+            "languages": lm.get("languages", []), "dominant_language": lm.get("dominant", "und"),
+            "language_share": lm.get("share", {}), "language_switches": lm.get("switch_count", 0),
+            "code_switched": bool(lm.get("code_switched"))}
+
+
+@tool("align_words", "analysis", AssetIn, "Snap word edges to measured speech activity (energy VAD) and report the boundary error; cached.", cpu="medium", timeout_s=120, idempotent=True)
+def _align(project, p: AssetIn, ctx):
+    from ..analysis.pipeline import stage_align
+
+    report, cached = stage_align(project, project.asset(p.asset_id))
+    return {"cached": cached, **report}
 
 
 @tool("diarize", "model", AssetIn, "Speaker turns and per-word speaker labels for an asset, measured from the audio and cached.", cpu="medium", timeout_s=300, idempotent=True)
@@ -308,7 +421,7 @@ def _gbrand(project, p: Empty, ctx):
     return project.brand().model_dump()
 
 
-@tool("get_beat_grid", "analysis", AssetIn, "Read the beat grid of an asset (BPM, beat times, provider).")
+@tool("get_beat_grid", "analysis", AssetIn, "Read the beat grid of an asset (BPM, beat times, provider, meter, downbeats, sections).")
 def _gb(project, p: AssetIn, ctx):
     g = project.load_beats(p.asset_id)
     return g.model_dump() if g else None
@@ -349,12 +462,17 @@ def _lc(project, p: Empty, ctx):
 # ---- render / QA media tools
 @tool("render_video", "media", RenderIn, "Render the current plan to MP4 (preview = half-size proxy render, final = full quality).", cpu="high", io="high", timeout_s=3600, idempotent=False)
 def _render(project, p: RenderIn, ctx):
+    from ..config import get_settings
+    from ..core.timebase import plan_duration_ms
     from ..render.ffmpeg_renderer import render
 
     plan = project.plan()
-    if plan is None or not plan.clips:
+    if plan is None:
         raise OpError("there is nothing to render yet")
-    return render(project, plan, p.kind, (lambda f: ctx.progress("render", f * 0.95, f"encoding {p.kind}")) if ctx else None, cancel=ctx.cancel if ctx else None)
+    render_plan = project.plan_v3() if get_settings().plan_v3 else plan
+    if plan_duration_ms(render_plan) <= 0:
+        raise OpError("there is nothing to render yet")
+    return render(project, render_plan, p.kind, (lambda f: ctx.progress("render", f * 0.95, f"encoding {p.kind}")) if ctx else None, cancel=ctx.cancel if ctx else None)
 
 
 @tool("probe_output", "media", RenderRefIn, "ffprobe the rendered file: size, codecs, stream durations.", io="low")
@@ -378,6 +496,20 @@ def _dc(project, p: RenderRefIn, ctx):
     man = _manifest(project, p.render_id)
     r = run([get_settings().ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-i", str(project.resolve(man["path"])), "-f", "null", "-"], timeout=600)
     return {"ok": r.returncode == 0, "error": (r.stderr.strip().splitlines() or [""])[-1][:160]}
+
+
+@tool("thumbnail_pick", "media", RenderRefIn, "Pick the best cover frame of a rendered video from measured sharpness, exposure, contrast, colour and saliency; writes a JPEG cover and report (provider 'none' if undecodable).", cpu="low", io="high", timeout_s=120, idempotent=True)
+def _thumbnail_pick(project, p: RenderRefIn, ctx):
+    from ..media.thumbnail import pick_thumbnail
+
+    return pick_thumbnail(project, _manifest(project, p.render_id))
+
+
+@tool("export_timeline", "media", RenderRefIn, "Export the main story cut beside a render as CMX3600 EDL, FCPXML and OTIO JSON with a report (transitions flattened to cuts; captions, overlays and the audio mix are omitted; provider 'none' on failure).", cpu="low", io="low", timeout_s=60, idempotent=True)
+def _export_timeline(project, p: RenderRefIn, ctx):
+    from ..render.timeline_export import export_timeline
+
+    return export_timeline(project, _manifest(project, p.render_id))
 
 
 @tool("run_technical_qc", "media", RenderRefIn, "Objective QC of a render (black/frozen frames, audio holes, peaks, duration, profile, captions, word cuts).", cpu="medium", io="high", timeout_s=900)

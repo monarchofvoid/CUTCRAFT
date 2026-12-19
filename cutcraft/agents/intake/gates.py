@@ -53,3 +53,19 @@ def orientation_ok(c: GateContext):
             if abs(a.proxy_width / a.proxy_height - a.width / a.height) > tol * (a.width / a.height):
                 return bad("orientation_ok", f"{a.proxy_width}x{a.proxy_height} vs {a.width}x{a.height}", f"within {tol:.0%}", "proxy orientation differs from the display size")
     return ok("orientation_ok", "proxy matches display orientation")
+
+
+@gate("hdr_handled")
+def hdr_handled(c: GateContext):
+    hdr = [aid for aid, h in _health(c).items() if h["probe"].get("hdr")]
+    if not hdr:
+        return ok("hdr_handled", "no HDR sources")
+    for aid in hdr:  # the proxy must be tone-mapped to BT.709 SDR, never left in PQ/HLG or 10-bit
+        a = c.project.asset(aid)
+        if not a.proxy_path:
+            return bad("hdr_handled", "missing", "proxy present", f"no proxy for {a.original_filename}")
+        v = next(s for s in ffprobe_json(c.project.resolve(a.proxy_path))["streams"] if s["codec_type"] == "video")
+        got = (v.get("color_transfer"), v.get("color_primaries"), v.get("pix_fmt"))
+        if got != ("bt709", "bt709", "yuv420p"):
+            return bad("hdr_handled", "/".join(str(x) for x in got), "bt709/bt709/yuv420p", "HDR proxy is not tone-mapped to SDR")
+    return ok("hdr_handled", f"{len(hdr)} HDR source(s) tone-mapped to SDR")

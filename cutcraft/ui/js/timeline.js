@@ -1,7 +1,7 @@
 "use strict";
 /* Multi-track timeline. Items are plain absolutely-positioned divs; one set of delegated pointer handlers does all the dragging.
    Every committed change is a server operation (through op()), so undo/redo and the AI see exactly what the human did. */
-const TL = { LABEL: 98, H: { ruler: 28, titles: 28, video: 60, dialog: 46, caps: 26, lane: 30 }, lanes: 1 };
+const TL = { LABEL: 98, H: { ruler: 28, conf: 24, titles: 28, video: 60, dialog: 46, caps: 26, lane: 30 }, lanes: 1 };
 const xOf = (ms) => (ms * S.pps) / 1000;
 const msOf = (px) => (px * 1000) / S.pps;
 let tlPlaced = [];
@@ -49,6 +49,8 @@ function renderTimeline() {
   const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => xOf(s * 1000) >= 74) || 120;
   let ticks = "";
   for (let s = 0; s * 1000 <= total + 2500; s += step) ticks += `<i class="tick" style="left:${xOf(s * 1000)}px"><b>${fmtT(s * 1000, 0)}</b></i>`;
+  const lowConf = S.analysis?.low_confidence ?? 0.5;
+  const conf = TranscriptView.markers(tlPlaced, S.analysis?.transcripts, lowConf).map((m) => `<span class="confmark" data-cid="${esc(m.clip_id)}" data-t="${m.start_ms}" style="left:${xOf(m.start_ms)}px;width:${Math.max(2, xOf(Math.max(1, m.end_ms - m.start_ms)))}px" title="${esc(`Low confidence ${m.prob.toFixed(2)}: ${m.word}${m.speaker ? " (" + m.speaker + ")" : ""} - source ${fmtT(m.src_start_ms, 1)}`)}"></span>`).join("");
   const lk = new Set(); const NAME = { titles: "titles", video: "video", dialogue: "dialog", captions: "caps", music: "bed", sfx: "sfx" };
   for (const l of p.locks || []) { if (l.scope.kind === "whole") Object.values(NAME).forEach((n) => lk.add(n)); else if (l.scope.kind === "track") lk.add(NAME[l.scope.track]); }
   const row = (cls, label, h, content, extra = "") => `<div class="track ${cls}" style="height:${h}px" ${extra}><div class="tlabel">${label}${lk.has(cls) ? ` <span class="lk" title="Locked: agents cannot change this track">locked</span>` : ""}</div><div class="lane" style="width:${W}px" data-lane="${cls}">${content}</div></div>`;
@@ -78,6 +80,7 @@ function renderTimeline() {
   root.style.width = `${W + TL.LABEL}px`;
   root.innerHTML =
     row("ruler", "", TL.H.ruler, ticks) +
+    row("conf", "Confidence", TL.H.conf, conf) +
     row("titles", "Titles", TL.H.titles, titles) +
     row("video", "Video", TL.H.video, video) +
     row("dialog", "Dialogue", TL.H.dialog, dlg) +
@@ -247,6 +250,8 @@ function initTimeline() {
   const root = $("tlInner"), sc = $("tlScroll");
   root.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
+    const cm = e.target.closest(".confmark");
+    if (cm) { select({ type: "clip", id: cm.dataset.cid }); Player.seek(+cm.dataset.t); return; }
     const it = e.target.closest(".it"), edge = e.target.closest(".edge");
     const lab = e.target.closest(".tlabel");
     if (lab) { const tr = lab.parentElement; if (tr.classList.contains("caps")) select({ type: "captions", id: "cap" }); else if (tr.classList.contains("bed")) select({ type: "bed", id: "bed" }); else select(null); return; }

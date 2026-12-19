@@ -185,7 +185,7 @@ def test_beat_sync_never_cuts_into_a_word_and_says_so():
     out, after, rules = _run_cutter(plan, project)
     cut3 = layout(after)[2].tl_end_ms
     assert cut3 == 6060 and next(c for c in after.clips if c.id == "c3").src_out_ms == 8060
-    assert not any(m["clip_id"] == "c3" for m in out.data["beat_sync"]) and "left where speech needed them" in out.decision_notes[-1]
+    assert not any(m["clip_id"] == "c3" for m in out.data["beat_sync"]) and "left where speech needed them" in " ".join(out.decision_notes)
     qa = CHECKS["beat_aligned_cuts"](CheckContext(project=project, plan=after, manifest={}, qc={}, probe={}, transcripts={}), {"tolerance_ms": 40})
     assert qa.status == "failed"
 

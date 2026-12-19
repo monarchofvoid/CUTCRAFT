@@ -6,11 +6,41 @@ It checks the behaviours the platform depends on: strict JSON, choosing only giv
 parameters, and latency. A model that fails is not unusable - the planner falls back to the rule-based path - but you should know."""
 from __future__ import annotations
 
+import base64
 import json
+import struct
 import time
+import zlib
+
+from pydantic import BaseModel
 
 from ...core import ops
 from .base import StorySelection
+
+
+class _Probe(BaseModel):
+    ok: bool
+
+
+def _probe_image() -> str:
+    """A 64x64 PNG data URL: a yellow circle on a dark blue field, for the vision probe (stdlib only)."""
+    w = h = 64
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)  # PNG filter type: none
+        for x in range(w):
+            inside = (x - 31.5) ** 2 + (y - 31.5) ** 2 <= 16 ** 2
+            raw += bytes((255, 220, 0) if inside else (20, 40, 120))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
+    return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+
+
+_PROBE_IMAGE = _probe_image()
 
 CANDS = [{"candidate_id": f"c{i:03d}", "asset_id": "a", "source_start_ms": i * 20000, "source_end_ms": i * 20000 + 9000, "transcript_text": t, "scores": {"hook": h, "energy": 0.5, "relevance": 0.4, "standalone": 1.0},
           "reason_codes": ["complete_thought"], "warnings": [], "total": 0.6 - i * 0.05, "first_word": 0, "last_word": 1}
@@ -42,6 +72,34 @@ def run_conformance(provider) -> list[dict]:
         except Exception as e:  # noqa: BLE001
             add("strict_json", "failed", f"{type(e).__name__}: {str(e)[:120]}")
         add("latency_simple", "passed" if time.time() - t0 < 60 else "warning", f"{time.time() - t0:.1f}s for a one-line JSON answer")
+    if hasattr(provider, "chat_structured"):
+        t0 = time.time()
+        try:
+            ans = provider.chat_structured("Reply with JSON only.", 'Reply with exactly this JSON: {"ok": true}', _Probe)
+            add("structured_output", "passed" if ans.ok is True else "failed", json.dumps(ans.model_dump())[:100])
+        except Exception as e:  # noqa: BLE001
+            add("structured_output", "failed", f"{type(e).__name__}: {str(e)[:120]}")
+        add("latency_structured", "passed" if time.time() - t0 < 60 else "warning", f"{time.time() - t0:.1f}s")
+    if hasattr(provider, "chat_tools"):
+        t0 = time.time()
+        probe_tools = [{"name": "probe_tool", "description": "Capability probe", "parameters": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}}]
+        try:
+            turn = provider.chat_tools("You are testing tool calling.", "Call probe_tool with ok=true.", probe_tools)
+            hit = [c for c in turn.tool_calls if c.name == "probe_tool" and c.arguments.get("ok") is True]
+            add("native_tool_calls", "passed" if hit else "failed",
+                ", ".join(f"{c.name}({json.dumps(c.arguments)[:60]})" for c in turn.tool_calls)[:140] or f"no tool call (content: {turn.content[:60]!r})")
+        except Exception as e:  # noqa: BLE001
+            add("native_tool_calls", "failed", f"{type(e).__name__}: {str(e)[:120]}")
+        add("latency_tools", "passed" if time.time() - t0 < 60 else "warning", f"{time.time() - t0:.1f}s")
+    if hasattr(provider, "describe_frames"):
+        t0 = time.time()
+        try:
+            ans = provider.describe_frames([_PROBE_IMAGE], "What color is the object in this image and what shape is it? Reply with exactly two words: color then shape.")
+            low = (ans or "").lower()
+            add("vision", "passed" if "yellow" in low and "circle" in low else "failed", (ans or "").strip()[:100] or "empty answer")
+        except Exception as e:  # noqa: BLE001
+            add("vision", "failed", f"{type(e).__name__}: {str(e)[:120]}")
+        add("latency_vision", "passed" if time.time() - t0 < 60 else "warning", f"{time.time() - t0:.1f}s")
     t0 = time.time()
     try:
         sel: StorySelection = provider.select_story(BRIEF, CANDS, 30_000)
@@ -88,3 +146,28 @@ def run_conformance(provider) -> list[dict]:
     except Exception as e:  # noqa: BLE001
         add("run_plan_uses_known_agents", "failed", f"{type(e).__name__}: {str(e)[:140]}")
     return out
+
+
+def capabilities(rows: list[dict]) -> dict:
+    """Turn conformance check results into feature flags and one tier. The app can gate features on this instead of
+    trusting every model with every job: basic = grounded JSON choices; agent = + structured output, native tools and
+    valid ops; director = + revision intent and run planning. `vision` is independent of that text tier."""
+    st = {r["check"]: r["status"] for r in rows}
+    caps = {
+        "json_choices": all(st.get(k) == "passed" for k in ("strict_json", "select_story_schema", "uses_only_given_ids")),
+        "structured_output": st.get("structured_output") == "passed",
+        "native_tools": st.get("native_tool_calls") == "passed",
+        "vision": st.get("vision") == "passed",
+        "valid_ops": st.get("proposes_only_real_tools") == "passed",
+        "revision": st.get("revision_intent_uses_known_changes") == "passed",
+        "run_plan": st.get("run_plan_uses_known_agents") == "passed",
+    }
+    if caps["json_choices"] and caps["structured_output"] and caps["native_tools"] and caps["valid_ops"] and caps["revision"] and caps["run_plan"]:
+        tier = "director"
+    elif caps["json_choices"] and caps["structured_output"] and caps["native_tools"] and caps["valid_ops"]:
+        tier = "agent"
+    elif caps["json_choices"]:
+        tier = "basic"
+    else:
+        tier = "unusable"
+    return {"tier": tier, "capabilities": caps}

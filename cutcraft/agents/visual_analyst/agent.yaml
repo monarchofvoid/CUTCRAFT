@@ -1,15 +1,15 @@
 id: visual_analyst
-version: 0.3.0
+version: 0.8.0
 role: Visual & Scene Analyst
-kind: deterministic
+kind: hybrid
 skill_pack: agents/visual_analyst
-skill_version: 3
+skill_version: 8
 resource_class: cpu_heavy
 mutates_plan: false
 reads: [assets, proxies, shots]
-tools: [detect_scenes, get_scenes, detect_faces, get_faces, measure_shots, get_shots]
+tools: [detect_scenes, get_scenes, detect_faces, get_faces, measure_shots, get_shots, vlm_describe, ocr_frames, active_speaker]
 ops: []
-gates: [scene_index_ok, face_index_ok, shot_labels_assigned, quality_scores_present]
+gates: [scene_index_ok, face_index_ok, shot_labels_assigned, quality_scores_present, saliency_scores_present, shot_captions_valid, ocr_frames_valid, active_speaker_valid]
 fallback: null
 timeouts: {task_s: 1800}
-notes: "Shot boundaries, subject/face tracks (YuNet when CUTCRAFT_FACE_MODEL is set, else a coarse motion fallback), and per-shot label + quality scores (sharpness, exposure, motion, noise) measured from grey frames. Shot types need a real face detector; the motion fallback reports 'unknown' instead of guessing. VLM keyframe descriptions are still open (no VLM provider)."
+notes: "Shot boundaries, subject/face tracks (YuNet from CUTCRAFT_FACE_MODEL or auto-fetched and checksum-verified when set to 'auto', else a coarse motion fallback), per-shot label + quality and spectral-residual saliency scores (sharpness, exposure, motion, noise, salient centre/strength/area) measured from grey frames, a cached vision-model caption and on-screen text read per shot keyframe when a vision provider is configured (provider 'none' with a note offline), and visual active-speaker detection (mouth-region motion correlated with audio per diarised turn, needs YuNet face tracks; provider 'none' with a note otherwise). Shot types need a real face detector; the motion fallback reports 'unknown' instead of guessing. Landmarks and blink flags are still open Phase 3 items."

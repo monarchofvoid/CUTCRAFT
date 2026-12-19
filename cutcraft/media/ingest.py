@@ -2,15 +2,36 @@
 from __future__ import annotations
 
 import math
+import re
 import shutil
 from pathlib import Path
 
 from ..core.schemas import MediaAsset
 from ..core.store import Project, new_id, safe_filename, sha256_file
 from .ffmpeg import FFmpegError, ffmpeg, ffprobe_json
+from .hdr import SDR_TAGS, TONE_MAP
 
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".mts", ".ts"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
+
+
+def _bit_depth(pix_fmt: str | None) -> int:
+    if not pix_fmt:
+        return 0
+    m = re.search(r"(?:p|gray)(?:0)?(\d{2})(?:le|be)?$", pix_fmt)
+    return int(m.group(1)) if m else 8
+
+
+def _media_fields(v: dict | None, a: dict | None) -> dict:
+    """Colour metadata and A/V stream start offset from ffprobe streams (probe_version 2)."""
+    v, a = v or {}, a or {}
+    try:
+        av_offset = int(round((float(a.get("start_time") or 0) - float(v.get("start_time") or 0)) * 1000)) if v and a else 0
+    except (TypeError, ValueError):
+        av_offset = 0
+    return {"probe_version": "2", "colour_primaries": v.get("color_primaries") or None,
+            "colour_transfer": v.get("color_transfer") or None, "colour_space": v.get("color_space") or None,
+            "bit_depth": _bit_depth(v.get("pix_fmt")), "av_offset_ms": av_offset}
 
 
 def probe_asset(path: Path, *, role: str, rel: str, original_name: str, sha: str, asset_id: str | None = None) -> MediaAsset:
@@ -44,6 +65,7 @@ def probe_asset(path: Path, *, role: str, rel: str, original_name: str, sha: str
         video_codec=v.get("codec_name") if v else None, audio_codec=a.get("codec_name") if a else None,
         sample_rate=int(a["sample_rate"]) if a and a.get("sample_rate") else None, channels=int(a["channels"]) if a and a.get("channels") else None,
         rotation=rot, pixel_format=v.get("pix_fmt") if v else None, has_audio=a is not None, has_video=v is not None,
+        **_media_fields(v, a),
     )
 
 
@@ -69,29 +91,49 @@ def ingest_file(project: Project, src: Path, original_name: str, role: str = "fo
     return asset
 
 
-def build_derivatives(project: Project, asset: MediaAsset, *, force: bool = False) -> MediaAsset:
+def ensure_audio(project: Project, asset: MediaAsset, *, force: bool = False) -> MediaAsset:
+    """Extract the 16 kHz mono WAV only; fast enough to start ASR while the proxy is encoded."""
+    if not asset.has_audio:
+        return asset
+    wav = project.resolve(f"assets/audio/{asset.asset_id}.wav")
+    if force or not wav.exists():
+        ffmpeg(["-y", "-i", str(project.resolve(asset.relative_path)), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+    rel = project.rel(wav)
+    if asset.audio_path != rel:
+        asset = asset.model_copy(update={"audio_path": rel})
+        project.put_asset(asset)
+    return asset
+
+
+def build_derivatives(project: Project, asset: MediaAsset, *, force: bool = False, audio: bool = True) -> MediaAsset:
     """720p editing proxy, poster thumbnail, 16 kHz mono ASR audio. Each is skipped if already present (resumable)."""
     src = project.resolve(asset.relative_path)
     upd: dict = {}
+    if asset.probe_version != "2":  # legacy project.json: fill colour/clock metadata before deriving
+        info = ffprobe_json(src)
+        streams = info.get("streams", [])
+        v = next((s for s in streams if s.get("codec_type") == "video" and s.get("disposition", {}).get("attached_pic", 0) == 0), None)
+        a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+        upd.update(_media_fields(v, a))
+        asset = asset.model_copy(update=upd)
     if asset.role == "footage" and asset.has_video:
+        tm = f"{TONE_MAP}," if asset.is_hdr else ""
         proxy = project.resolve(f"assets/proxies/{asset.asset_id}.mp4")
         if force or not proxy.exists():
             tmp = proxy.with_suffix(".part.mp4")
-            ffmpeg(["-y", "-i", str(src), "-vf", "scale=-2:'min(720,ih)',fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
-                    "-g", "30", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(tmp)])
+            ffmpeg(["-y", "-i", str(src), "-vf", f"{tm}scale=-2:'min(720,ih)',fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+                    "-g", "30", "-c:a", "aac", "-b:a", "128k", *SDR_TAGS, "-movflags", "+faststart", str(tmp)])
             tmp.replace(proxy)
         pi = ffprobe_json(proxy)
         pv = next(s for s in pi["streams"] if s["codec_type"] == "video")
         upd.update(proxy_path=project.rel(proxy), proxy_width=int(pv["width"]), proxy_height=int(pv["height"]))
         thumb = project.resolve(f"assets/thumbnails/{asset.asset_id}.jpg")
         if force or not thumb.exists():
-            ffmpeg(["-y", "-ss", f"{min(1.0, asset.duration_ms / 2000):.2f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)])
+            ffmpeg(["-y", "-ss", f"{min(1.0, asset.duration_ms / 2000):.2f}", "-i", str(src), "-frames:v", "1", "-vf", f"{tm}scale=480:-2", str(thumb)])
         upd["thumb_path"] = project.rel(thumb)
-    if asset.has_audio:
-        wav = project.resolve(f"assets/audio/{asset.asset_id}.wav")
-        if force or not wav.exists():
-            ffmpeg(["-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
-        upd["audio_path"] = project.rel(wav)
+    if audio and asset.has_audio:
+        asset = ensure_audio(project, asset, force=force)
+        upd["audio_path"] = asset.audio_path
     new = asset.model_copy(update=upd)
     project.put_asset(new)
     return new

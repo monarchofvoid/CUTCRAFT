@@ -2,3 +2,6 @@ contiguity_slack_ms: 50
 min_keyframe_share: 0.9
 min_track_samples: 2
 min_shot_label_share: 0.95   # share of shots that must get a close_up/medium/wide/b_roll label (needs a face model)
+max_caption_chars: 280       # per-shot vision-model caption cap
+max_ocr_chars: 300           # per-shot on-screen text cap
+min_active_speaker_corr: 0.25  # assigned turn must correlate mouth motion with audio at least this much

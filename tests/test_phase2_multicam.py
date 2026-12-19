@@ -21,7 +21,8 @@ from cutcraft.media.ffmpeg import ffmpeg
 from cutcraft.media.multicam import active_speaker, align, camera_speaker, map_speakers
 from cutcraft.orchestrator.master import build_run
 
-RULES = {"min_sync_confidence": 0.6, "switch_tolerance_ms": 700, "speaker_cover": 0.6, "speaker_exclude_cover": 0.4}
+RULES = {"min_sync_confidence": 0.6, "switch_tolerance_ms": 300, "min_shot_ms": 1200, "wide_shot_every_ms": 15000, "wide_shot_ms": 1200,
+         "breath_snap_ms": 150, "speaker_cover": 0.6, "speaker_exclude_cover": 0.4}
 
 
 def _delayed(src, out, ms):
@@ -175,6 +176,93 @@ def test_weak_sync_fails_the_sync_gate(tmp_path, env):
 
 
 # ------------------------------------------------------------------------------------------------ scheduling
+def _mc_file(p, ref, cams):
+    p.analysis_path("multicam.json").write_text(json.dumps({"signature": "", "groups": [{
+        "group_id": f"mc_{ref.asset_id}", "reference_asset_id": ref.asset_id, "cameras": cams}]}), encoding="utf-8")
+
+
+def test_assembler_splits_inside_a_long_clip_and_switches_on_turns(tmp_path, env):
+    p, ref, cam = _two_cameras(tmp_path, "mc5")
+    _write_diar(p, ref.asset_id, [("S1", 0, 2000), ("S2", 2000, 4000), ("S1", 4000, 6000), ("S2", 6000, 8000)])
+    _write_diar(p, cam.asset_id, [("B", 0, 2000), ("A", 2000, 4000), ("B", 4000, 6000), ("A", 6000, 8000)])
+    _write_faces(p, ref.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (500, 1500, 4500, 5500)])
+    _write_faces(p, cam.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (2500, 3500, 6500, 7500)])
+    _mc_file(p, ref, [{"asset_id": ref.asset_id, "start_ms": 0, "sync_confidence": 0.0},
+                      {"asset_id": cam.asset_id, "start_ms": 0, "sync_confidence": 0.9}])
+    plan = EditPlan(project_id=p.id, clips=[Clip(id="c1", asset_id=ref.asset_id, src_in_ms=0, src_out_ms=8000)])
+    out = Assembler().run(_ctx(plan, p))
+    assert out.data["splits"] == 3 and out.data["switches"] == 2
+    new = _apply(plan, [ref, cam], out)
+    assert [c.asset_id for c in new.clips] == [ref.asset_id, cam.asset_id, ref.asset_id, cam.asset_id]
+    assert [(c.src_in_ms, c.src_out_ms) for c in new.clips] == [(0, 2000), (2000, 4000), (4000, 6000), (6000, 8000)]
+    assert _gate("angle_switches_on_turns", new, p).status == "passed"
+    g = GATES["min_shot_length"](GateContext(project=p, task={}, plan_before=plan, plan_after=new, output=out, rules=RULES, assets={}, transcripts={}))
+    assert g.status == "passed" and "2000 ms" in (g.measured or "")
+
+
+def test_short_turns_hold_the_angle_and_the_min_shot_gate_catches_a_seeded_short_shot(tmp_path, env):
+    p, ref, cam = _two_cameras(tmp_path, "mc6")
+    _write_diar(p, ref.asset_id, [("S1", 0, 3000), ("S2", 3000, 3800), ("S1", 3800, 8000)])
+    _write_diar(p, cam.asset_id, [("A", 0, 3000), ("B", 3000, 3800), ("A", 3800, 8000)])
+    _write_faces(p, ref.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (500, 1500, 2500, 5000, 6500, 7500)])
+    _write_faces(p, cam.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (3200, 3600)])
+    _mc_file(p, ref, [{"asset_id": ref.asset_id, "start_ms": 0, "sync_confidence": 0.0},
+                      {"asset_id": cam.asset_id, "start_ms": 0, "sync_confidence": 0.9}])
+    plan = EditPlan(project_id=p.id, clips=[Clip(id="c1", asset_id=ref.asset_id, src_in_ms=0, src_out_ms=8000)])
+    out = Assembler().run(_ctx(plan, p))
+    assert out.ops == [] and out.data["switches"] == 0 and out.data["splits"] == 0   # the 800 ms turn is absorbed
+    before = EditPlan(project_id=p.id, clips=[Clip(id="c1", asset_id=ref.asset_id, src_in_ms=0, src_out_ms=2000)])
+    short = EditPlan(project_id=p.id, clips=[Clip(id="c1", asset_id=ref.asset_id, src_in_ms=0, src_out_ms=800)])
+    g = GATES["min_shot_length"](GateContext(project=p, task={}, plan_before=before, plan_after=short, output=None, rules=RULES, assets={}, transcripts={}))
+    assert g.status == "failed" and "under 1200 ms" in (g.measured or "")
+
+
+def test_angle_change_snaps_onto_a_measured_breath_edge(tmp_path, env):
+    p, ref, cam = _two_cameras(tmp_path, "mc7")
+    _write_diar(p, ref.asset_id, [("S1", 0, 3000), ("S2", 3000, 6000)])
+    _write_diar(p, cam.asset_id, [("A", 0, 3000), ("B", 3000, 6000)])
+    _write_faces(p, ref.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (500, 1500, 2500)])
+    _write_faces(p, cam.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (3500, 4500, 5500)])
+    _mc_file(p, ref, [{"asset_id": ref.asset_id, "start_ms": 0, "sync_confidence": 0.0},
+                      {"asset_id": cam.asset_id, "start_ms": 0, "sync_confidence": 0.9}])
+    p.analysis_path(f"audio_events_{ref.asset_id}.json").write_text(json.dumps({"provider": "test", "events": [{"type": "breath", "start_ms": 2920, "end_ms": 3100}]}), encoding="utf-8")
+    plan = EditPlan(project_id=p.id, clips=[Clip(id="c1", asset_id=ref.asset_id, src_in_ms=0, src_out_ms=6000)])
+    out = Assembler().run(_ctx(plan, p))
+    new = _apply(plan, [ref, cam], out)
+    assert [(c.asset_id, c.src_in_ms, c.src_out_ms) for c in new.clips] == [(ref.asset_id, 0, 2920), (cam.asset_id, 2920, 6000)]
+    g = _gate("angle_switches_on_turns", new, p)
+    assert g.status == "passed" and "80 ms" in (g.measured or "")
+
+
+def test_wide_shot_reset_uses_a_two_face_camera_and_passes_both_gates(tmp_path, env):
+    p, ref, cam = _two_cameras(tmp_path, "mc8")
+    src = tmp_path / "src" / "sample_talk.mp4"
+    wide = ingest.ingest_file(p, _delayed(src, tmp_path / "src" / "wide.mp4", 0), "wide.mp4", move=False)
+    _write_diar(p, ref.asset_id, [("S1", 0, 4000), ("S2", 4000, 8000), ("S1", 8000, 12000), ("S2", 12000, 16000)])
+    _write_diar(p, cam.asset_id, [("A", 0, 4000), ("B", 4000, 8000), ("A", 8000, 12000), ("B", 12000, 16000)])
+    _write_faces(p, ref.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (500, 1500, 2500, 3500, 8500, 9500, 10500, 11500)])
+    _write_faces(p, cam.asset_id, [FaceBox(t_ms=t, x=0.5, y=0.5) for t in (4500, 5500, 6500, 7500, 12500, 13500, 14500, 15500)])
+    p.analysis_path(f"faces_{wide.asset_id}.json").write_text(json.dumps({"provider": "yunet", "tracks": [
+        FaceTrack(track_id="t1", asset_id=wide.asset_id, boxes=[FaceBox(t_ms=1000, x=0.3, y=0.5)]).model_dump(),
+        FaceTrack(track_id="t2", asset_id=wide.asset_id, boxes=[FaceBox(t_ms=1000, x=0.7, y=0.5)]).model_dump()]}), encoding="utf-8")
+    _mc_file(p, ref, [{"asset_id": ref.asset_id, "start_ms": 0, "sync_confidence": 0.0},
+                      {"asset_id": cam.asset_id, "start_ms": 0, "sync_confidence": 0.9},
+                      {"asset_id": wide.asset_id, "start_ms": 0, "sync_confidence": 0.8}])
+    rules = {**RULES, "wide_shot_every_ms": 8000}
+    plan = EditPlan(project_id=p.id, clips=[Clip(id="c1", asset_id=ref.asset_id, src_in_ms=0, src_out_ms=16000)])
+    ctx = AgentContext(project=p, run_id="r", task={}, plan=plan, blackboard={}, toolbelt=None, rules=rules, skill="", settings=None,
+                       provider=None, attempt=1, feedback=[], use_fallback=False, cancel=threading.Event(), deadline=time.time() + 30,
+                       emit=lambda *_a: None)
+    out = Assembler().run(ctx)
+    assert out.data["wide_shots"] == 1 and out.data["splits"] == 4
+    new = _apply(plan, [ref, cam, wide], out)
+    assert [c.asset_id for c in new.clips] == [ref.asset_id, cam.asset_id, wide.asset_id, ref.asset_id, cam.asset_id]
+    assert (new.clips[2].src_in_ms, new.clips[2].src_out_ms) == (8000, 9200)
+    g1 = GATES["angle_switches_on_turns"](GateContext(project=p, task={}, plan_before=plan, plan_after=new, output=out, rules=rules, assets={}, transcripts={}))
+    g2 = GATES["min_shot_length"](GateContext(project=p, task={}, plan_before=plan, plan_after=new, output=out, rules=rules, assets={}, transcripts={}))
+    assert g1.status == "passed" and g2.status == "passed" and "1200 ms" in (g2.measured or "")
+
+
 def test_the_template_adds_the_assembler_only_when_there_are_two_cameras(tmp_path, env):
     from cutcraft.config import Settings
 

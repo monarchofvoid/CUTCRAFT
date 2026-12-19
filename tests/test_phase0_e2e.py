@@ -169,7 +169,7 @@ def test_rerun_uses_cached_analysis_and_reproduces_the_same_edit(world):
     rid2 = eng.start(p.id, build_run(p, get_registry(), world["s"], brief=BRIEF))
     assert eng.wait(rid2, 300)["status"] == "completed"
     tasks = {t["agent"]: t for t in eng.store.tasks(rid2)}
-    assert all(tasks[a]["cached"] for a in ("intake", "audio_analyst", "visual_analyst", "transcriber"))   # analysis was not redone
+    assert all(tasks[a]["cached"] for a in ("intake", "audio_analyst", "visual_analyst", "transcriber")), {a: tasks[a]["cached"] for a in ("intake", "audio_analyst", "visual_analyst", "transcriber")}   # analysis was not redone
     assert not tasks["story_editor"]["cached"] and norm_clips(p.plan()) == before
     # the new render of an unchanged plan is byte-identical, and the renderer's determinism gate saw it
     det = next(g for g in tasks["renderer"]["result"]["gates"] if g["gate"] == "deterministic_hash")

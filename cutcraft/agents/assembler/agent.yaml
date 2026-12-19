@@ -1,15 +1,15 @@
 id: assembler
-version: 0.1.0
+version: 0.2.0
 role: Assembler
 kind: deterministic
 skill_pack: agents/assembler
-skill_version: 1
+skill_version: 2
 resource_class: light
 mutates_plan: true
-reads: [plan, faces, speakers, multicam]
+reads: [plan, faces, speakers, multicam, audio_events]
 tools: [get_faces, get_speakers, get_multicam]
-ops: [set_clip_source]
-gates: [multicam_synced, angle_switches_on_turns]
+ops: [split_clip, set_clip_source]
+gates: [multicam_synced, angle_switches_on_turns, min_shot_length]
 fallback: null
 timeouts: {task_s: 300}
-notes: "Cuts between synced camera angles on the speaker's turn. Audio is aligned by log-energy cross-correlation; the camera that shows a speaker is read from one face track covering that speaker's turns. A wide two-shot that always shows both faces cannot be assigned (needs visual speaker detection, not built), so the current angle is held."
+notes: "Cuts between synced camera angles on the speaker's turn, now including intra-clip splits at turn boundaries: keeps each shot at or above min_shot_ms, snaps switches onto nearby measured breath edges, and inserts a wide-shot reset every wide_shot_every_ms when a camera sees two or more faces. Audio is aligned by log-energy cross-correlation; the camera that shows a speaker is read from one face track covering that speaker's turns. A wide two-shot is reserved for resets, never used as a speaker switch; reaction shots are not built yet."

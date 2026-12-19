@@ -45,9 +45,10 @@ class FasterWhisperASR:
             self._model = WhisperModel(self.model_name, device=self.device, compute_type=self.compute, **kw)
         return self._model
 
-    def transcribe(self, audio: Path, asset_id: str, language: str | None = None, *, silences=None, duration_ms: int = 0, sidecar_for=None) -> Transcript:
+    def transcribe(self, audio: Path, asset_id: str, language: str | None = None, *, silences=None, duration_ms: int = 0, sidecar_for=None, vocabulary: list[str] | None = None) -> Transcript:
+        hint = {"hotwords": ", ".join(vocabulary)} if vocabulary else {}
         segments, info = self._load().transcribe(load_wav_16k(audio), language=language, word_timestamps=True, vad_filter=True, vad_parameters={"min_silence_duration_ms": 300},
-                                                 beam_size=5, condition_on_previous_text=False)
+                                                 beam_size=5, condition_on_previous_text=False, **hint)
         words: list[Word] = []
         for seg in segments:
             for w in seg.words or []:

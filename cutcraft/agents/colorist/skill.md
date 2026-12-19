@@ -12,6 +12,11 @@ Shot matching aims every corrected clip at the same neutral target rather than c
 would also clone skin and product hues. Full-frame means cannot tell a colourful background from a bad cast, so the
 `shots_matched` gate is deliberately loose and says what it measured.
 
+Scopes (`color_scopes`) give each shot's luma histogram (16 bins), vectorscope mean Cb/Cr, chroma radius (saturation)
+and spread (colour diversity), a 12-bin hue histogram and clipped highlight/crushed shadow shares. Use them to read a
+shot's tonal range and cast before choosing a grade; the `color_scopes_valid` gate checks they match the measured
+scenes. Scopes are measurements, not a grade: no LUTs or curves are applied yet.
+
 Skin protection needs a real face detector (`CUTCRAFT_FACE_MODEL`): without one there is no skin sample, the gate skips
 and the agent does not pretend. Never push skin hue out of the natural band to serve a look - reduce the look intensity
 instead, then ship correction only.

@@ -56,6 +56,7 @@ class Colorist(Agent):
         matching = any(d["change_type"] in ("color.match", "color.correct") for d in dirs) or not dirs
 
         cache: dict[str, list[dict]] = {}
+        scopes: dict[str, dict] = {}
         seen: list[tuple] = []          # (index, clip, (rgb, luma, sat)) actually measured
         for i, c in enumerate(ctx.plan.clips):
             if c.id not in scope or c.locked:
@@ -63,6 +64,8 @@ class Colorist(Agent):
             if c.asset_id not in cache:
                 ctx.toolbelt.call("measure_colour", asset_id=c.asset_id)
                 cache[c.asset_id] = ctx.toolbelt.call("get_colour", asset_id=c.asset_id)["shots"]
+                sc = ctx.toolbelt.call("color_scopes", asset_id=c.asset_id)
+                scopes[c.asset_id] = {"provider": sc.get("provider", "none"), "shots": len(sc.get("shots") or [])}
             st = _stats(cache[c.asset_id], c)
             if st is not None:
                 seen.append((i, c, st))
@@ -121,7 +124,8 @@ class Colorist(Agent):
             out.decision_notes.append("colour already within tolerance; no change needed")
         out.handoffs["renderer"] = "Colour grade is in the plan." if ops else "No colour change."
         out.data = {"clips": corrected, "measured": measured, "look": want_look, "matched": matching,
-                    "intensity": intensity, "model_note": model_note, "grade": {c.id: effective(c.color) for c in ctx.plan.clips}}
+                    "intensity": intensity, "model_note": model_note, "scopes": scopes,
+                    "grade": {c.id: effective(c.color) for c in ctx.plan.clips}}
         return out
 
 

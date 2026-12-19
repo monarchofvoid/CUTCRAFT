@@ -39,16 +39,26 @@ The stage is cached like every other stage (`STAGES["faces"] = "1"`).
 **Visual Analyst v0.2** calls `detect_faces` + `get_scenes` and gates the index (`face_index_ok`: times strictly
 increasing, boxes inside the source). It warns when only the motion fallback ran, or when no detector was available.
 
-**Framer agent** (`agents/framer/`, v0.3). Per clip: if one subject track lives inside the clip's measured speaker turns
-and outside the other speakers' turns, follow that track (**active speaker**); otherwise follow the largest subject
-track and report the mapping as ambiguous. Smooth its x/y with a moving average (wider window for the motion
-provider), emit keys every 400 ms plus the clip edges, cap pan speed at 0.45 of the frame per second **and jerk at
-5/s^2**, and apply `set_crop_path`. "Zoom in/out" multiplies the crop zoom by 1.15 (max 2.5). Locked clips and blur-fit
-shots are skipped. If `estimate_shake` reports the clip's measured shot motion at or above 0.02, the Framer widens the
-smoothing window to 11 samples and drops focus moves under 0.01: the virtual camera glides over the jitter. That is
-**crop-only stabilisation** - frames are never warped or resampled differently, so it cannot introduce warping
-artifacts. A static two-shot where both faces are always on screen cannot be split by geometry; that needs visual
-speaker detection (lip movement), which is not built - the framer keeps the dominant subject instead of pretending.
+**Framer agent** (`agents/framer/`, v0.4). Per clip: if one subject track lives inside the clip's measured speaker turns
+and outside the other speakers' turns, follow that track (**active speaker**); otherwise, if two or more faces are
+visible and one 1.0x-wide crop can hold them all inside the safe area, frame their combined bounding box as a
+**multi-person wide shot**; otherwise follow the largest subject track and report the mapping as ambiguous. Smooth the
+subject x/y with a **One-Euro filter** (low-pass whose cutoff rises with speed, so the camera is smooth when still and
+follows a real move at once), add **headroom** above the face and **lead room** ahead of horizontal motion, and clamp
+every key so the face box stays inside the 4% **safe area**. Emit keys every 400 ms plus the clip edges, cap pan speed
+at 0.45 of the frame per second **and jerk at 5/s^2**, and apply `set_crop_path`. The path filter, velocity and output
+**reset at every measured scene cut** (`scene_index.json`), so a cut never pulls the camera across it. "Zoom in/out"
+multiplies the crop zoom by 1.15 (max 2.5). A Brain-requested **emphasis punch-in** (`framing.focus` action
+`punch_in`) splits an unlockable clip on word edges around measured `audio_events` emphasis spans with `split_clip`
+and punches only the middle piece in by 1.25x (capped by `max_zoom`, at most three per clip, untouched pieces >= 400
+ms). Locked clips and blur-fit shots are skipped. If `estimate_shake` reports the clip's measured shot motion at or
+above 0.02, the Framer lowers the One-Euro cutoff and drops focus moves under 0.01: the virtual camera glides over the
+jitter. That is **crop-only stabilisation** - frames are never warped or resampled differently, so it cannot introduce
+warping artifacts. A static two-shot whose faces do not fit one wide crop cannot be split by geometry; that needs
+visual speaker detection (lip movement), which is not built - the framer keeps the dominant subject instead of
+pretending. The subject tracker (`media/faces.py`, stage `faces` **v3**) now matches all detections in a frame
+one-to-one against velocity-predicted track positions, so a new face is never swallowed into an existing track and
+two moving people keep their identities (no single-detection greedy `_match`).
 
 **Crop path** (schema 1.3). `CropSpec.path: list[CropKey]` (source ms + focus point, empty = static framing). The
 new op `set_crop_path` validates strictly increasing times inside the clip and stores the mid key as the static focus,
@@ -67,6 +77,13 @@ snapped to the strongest nearby energy onset. Constant tones and other pulse-les
 (`provider: "none"`) instead of inventing a tempo; the advisory `beat_grid_valid` gate checks order, source bounds,
 40-220 BPM and spacing. A midpoint test doubles a half-tempo lock (the classic 160 -> 80 octave error) when every
 interval has a real onset in the middle. The stage is cached like every other stage (`STAGES["beats"] = "1"`).
+
+**Jump-cut punch-in** (`fine_cutter` v0.3). Tightening or filler removal that leaves adjacent same-take pieces with a
+removed gap (over 120 ms, hard cut, default 1.0x fill framing, unlocked) punches the later piece to 1.08x so the
+framing alternates and the cut reads as intentional; custom framing and locked clips are preserved. The
+`jump_cuts_disguised` gate checks changed jump cuts and the agent's `punch_ins` claims against the final plan. Split
+pieces from `edit_transcript_range`, `tighten_silences`, `split_clip`, `set_speed_ramp` and `move_transcript_range`
+now use deterministic IDs (`_piece_id`) so ops that target them replay identically in the engine.
 
 **Beat-aware cutting** (`fine_cutter` v0.2, `timing.beat_sync`). Every create run whose brief asks for music, and any
 edit that says "cut on the beat" / "beat-sync the cuts", runs a beat-sync pass after the pacing edits. For each hard
@@ -121,26 +138,36 @@ envelopes; FFT cross-correlation aligns every other camera to the first (`cam_ms
 normalised correlation **>= 0.6** and 2 s of overlap join a group, so unrelated footage stays independent. Per camera,
 the speaker labels from its own diarisation are mapped onto the reference's labels by turn overlap; a camera "shows" a
 speaker when exactly one face track covers that speaker's turns and not the other's (the Framer's rule). The
-**Assembler** agent (v0.1) then walks the cut: for each clip it reads the clip's range in the reference clock, finds the
-speaker with the most turn time there, keeps the current angle if it already shows that speaker, otherwise switches the
-whole clip with `set_clip_source` (validated: role/duration, >= 200 ms, crop path cleared). No new cut is made, so
-speech and music never jump. Tools: `sync_cameras`, `get_multicam`; gates `multicam_synced` (min confidence) and
-`angle_switches_on_turns` (an angle change within **700 ms** of a measured turn boundary). A wide two-shot always shows
-both faces and is never chosen for one speaker, so the current angle is held and the run says so.
+**Assembler** agent (v0.2) then walks the cut: for each clip it plans a shot per measured speaker turn in the reference
+clock, keeps the current angle when it shows the speaker, otherwise switches to the camera that does, and splits a long
+clip at each planned turn boundary with `split_clip` before pointing each piece at its camera with `set_clip_source`
+(validated: role/duration, >= 200 ms, crop path cleared). Shots under `min_shot_ms` (1200 ms) hold the previous angle,
+angle changes snap onto a nearby measured breath edge (`breath_snap_ms`, 150 ms) when both shots stay long enough, and
+every `wide_shot_every_ms` (15 s) a `wide_shot_ms` (1.2 s) reset uses a camera with two or more face tracks. Tools:
+`sync_cameras`, `get_multicam`; gates `multicam_synced` (min confidence), `angle_switches_on_turns` (an angle change
+within **300 ms** of a measured turn boundary; wide resets excluded) and `min_shot_length` (every changed multicam shot
+is at least 1200 ms). A wide two-shot always shows both faces and is never chosen for one speaker, so it is reserved for
+resets and the current angle is held for a speaker switch.
 
 **Candidates stay single-camera.** `refresh_candidates` builds candidate moments only from each group's reference
 camera, so the story picks a moment once and the Assembler chooses the angle afterwards (no duplicate moments from two
 angles of the same sentence).
 
 **Gates** (measured; advisory marked):
-- `subject_in_frame` - share of subject samples whose centre lies inside the crop rectangle at that time (from the
-  track geometry, independent of rendering), threshold **98%**. Uses the track the framer chose (active speaker when
-  resolvable, else the dominant one). Skipped when there are no tracks.
+- `subject_in_frame` - share of subject samples whose face box lies inside the crop's **safe area** (4% margin) at
+  that time (from the track geometry, independent of rendering), threshold **98%**. Uses the track the framer chose
+  (active speaker when resolvable, else the multi-person wide box when it fits, else the dominant one). A subject
+  box larger than the safe span can only be kept centred in it, and the motion-centroid fallback has no face geometry
+  so only its centroid is checked. Skipped when there are no tracks.
 - `active_speaker_framed` - for every clip where one track can be tied to the measured speaker, the crop must follow
-  that track; threshold **98%**. Skipped when the shot cannot tell the voices apart (one speaker, or both faces always
-  visible).
+  that track inside the safe area; threshold **98%**. Skipped when the shot cannot tell the voices apart (one speaker,
+  or both faces always visible).
 - `framing_smooth` - peak pan speed between consecutive keys (**0.45/s**) and peak change of pan speed
-  (**5/s^2**), so the camera eases instead of snapping. Skipped for static framing.
+  (**5/s^2**), so the camera eases instead of snapping. Key pairs that cross a measured scene cut are excluded (the
+  path intentionally resets there). Skipped for static framing.
+- `emphasis_punch_ins` - every claimed emphasis punch-in must name a clip in the final plan with the exact claimed
+  source range and zoom > 1.0, and the clip must cover at least 50% of a measured `emphasis` event. Skipped when the
+  run made no punch-in claim.
 - `locked_regions_untouched` - the shared lock gate.
 - `speaker_labels_consistent` - ordered, non-overlapping turns; every word labelled and inside a turn of its speaker.
   Skipped for a placeholder transcript or no diarisation.
@@ -155,8 +182,11 @@ angles of the same sentence).
 - `quality_scores_present` - every measured shot has finite, non-negative sharpness/motion/noise and exposure in 0..1.
 - `multicam_synced` - every non-reference angle used in the cut comes from a group whose audio correlation is
   **>= 0.6**. Skipped when the cut uses no second angle.
-- `angle_switches_on_turns` - every angle change lands within **700 ms** of a measured speaker-turn boundary in the
-  reference clock. Skipped when there is no angle switch or no diarisation to measure against.
+- `angle_switches_on_turns` - every angle change lands within **300 ms** of a measured speaker-turn boundary in the
+  reference clock; switches into or out of a wide reset camera are deliberate resets and are excluded. Skipped when
+  there is no angle switch or no diarisation to measure against.
+- `min_shot_length` - every multicam shot this run created or changed is at least **1200 ms** (`min_shot_ms`). Skipped
+  when no multicam shot changed.
 
 The QA ledger gains the `beat_aligned_cuts` check for a `timing.beat_sync` request (worst cut error over the request's
 scope, `unverified` when the music has no measured pulse), so the 40 ms criterion is verified on the rendered project,
@@ -168,7 +198,8 @@ intake, audio, visual, speech, story, fine cut, **assembler**, **framer**, capti
 The assembler task (`t06a`, `when: multicam`) is inserted only when the project has more than one footage asset, and the
 Framer then depends on it; single-camera runs keep their eleven tasks. A revise run re-adds the Assembler for a timing
 change only when there is more than one footage asset. The revision interpreter emits
-the two framing change types (including "zoom in/out" -> `framing.focus`) and the beat request ("cut on the beat",
+the two framing change types (including "zoom in/out" -> `framing.focus` action `in`/`out`, and "punch in" /
+"punch in on the emphasis" -> `framing.focus` action `punch_in`) and the beat request ("cut on the beat",
 "beat-sync the cuts"), the Director scopes them like other clip edits, and
 the regression guard is entitled to touch `clips` for a framing request (nothing else). The template gained task
 `t06b` between `t06` and `t07`.
@@ -179,11 +210,21 @@ Run on **Windows 11, Python 3.14, FFmpeg 9.1 (gyan build), CPU only**, with the 
 - New suite `tests/test_phase2_framing.py` (11 tests): schema 1.2 -> 1.3 migration, `set_crop_path` rejects unsorted
   and out-of-clip keys, `plan_path` follows a synthetic subject and stays under the pan cap, the Framer applies a path
   and both gates pass, a deliberately wrong crop fails `subject_in_frame` at 0.0%, `estimate_shake` reads the measured
-  shot motion per source range, shaky footage (motion 0.06) is stabilised into a two-key static path and still passes
-  `framing_smooth`, locked clips and missing tracks are
+  shot motion per source range, shaky footage (motion 0.06) is damped to a slow < 0.03 One-Euro drift with a still
+  final key and still passes `framing_smooth`, locked clips and missing tracks are
   left alone, the filtergraph contains the animated `if(lt(t,...))` expression and a **real preview render** of a
   synthetic project succeeds at 540x960 / 2500 ms, a red|blue split source proves the crop **actually moves**
   (frame luma 81 -> 41 across the path), and the framing change schedules `framer, renderer, qa`.
+- New suite `tests/test_framer_upgrade.py` (11 tests): one-to-one tracker assignment does not swallow a new face and
+  velocity prediction keeps two moving people's identities; One-Euro damps jitter while adapting to a real move;
+  headroom/lead-room offsets stay inside the frame; `subject_in_frame` fails a face whose centre is in the crop but
+  whose box crosses the safe-area margin, keeps an unfittable oversized box centred, and checks only the centroid for
+  the motion-centroid fallback; the path resets at a scene cut (fresh filter, 0.3 -> 0.8 jump) and
+  `framing_smooth` ignores that cut jump while failing a real 1.0/s pan; two faces in a landscape plan become a 1.0x
+  multi-person wide crop and pass `subject_in_frame`; "punch in on emphasis" parses to action `punch_in` while "zoom
+  in" stays `in`; an emphasis event inside two words splits into three pieces on word edges (3000 / 4100 ms), zooms
+  only the middle piece to 1.25x, replays through `execute_batch` with identical IDs, passes `emphasis_punch_ins` and
+  fails a false zoom claim, and needs the directive to act; locked clips are never punched.
 - New suite `tests/test_phase2_beats.py` (13 tests): click tracks at 90/120/140/160/200 BPM land within **<= 40 ms**
   (measured worst case 9 ms), a steady tone produces no grid, the gate rejects out-of-range/unsorted/short/late grids,
   the stage caches, and a real `audio_analyst` run on a rhythmic music asset records the grid and passes the gate.
@@ -211,11 +252,15 @@ Run on **Windows 11, Python 3.14, FFmpeg 9.1 (gyan build), CPU only**, with the 
 - New suite `tests/test_phase2_render.py` (2 tests): a range render produces the requested window (duration and manifest
   `start_ms`/`end_ms`/`full`), and a real preview + final render of the same plan match at **SSIM 0.9967** (threshold
   0.95), measured with FFmpeg.
-- New suite `tests/test_phase2_multicam.py` (6 tests): two synthetic burst recordings offset by 1.5 s align to
-  **1500 +/- 100 ms** with high correlation; per-camera speaker labels map onto the reference labels; the Assembler
-  switches a four-clip cut between reference and second angle on the turns ([ref, cam, ref, cam]) and both gates pass;
-  a wide two-shot is never chosen for one speaker and the current angle is held; a weak-sync group fails
-  `multicam_synced`; the template inserts the assembler task only with more than one footage asset.
+- Suite `tests/test_phase2_multicam.py` (10 tests, including the v0.5 assembler upgrade): two synthetic burst recordings
+  offset by 1.5 s align to **1500 +/- 100 ms** with high correlation; per-camera speaker labels map onto the reference
+  labels; the Assembler switches a four-clip cut between reference and second angle on the turns ([ref, cam, ref, cam])
+  and both gates pass; a wide two-shot is never chosen for one speaker and the current angle is held; a weak-sync group
+  fails `multicam_synced`; the template inserts the assembler task only with more than one footage asset. The upgrade
+  adds: splitting inside a long clip on turn boundaries (4 pieces) with both gates passing; absorbing a short turn
+  (no switch) and failing `min_shot_length` on a seeded 800 ms shot; snapping a switch onto a measured breath edge and
+  passing the 300 ms `angle_switches_on_turns` tolerance; inserting a 1.2 s wide reset on a two-face camera every 8 s
+  in the fixture and passing both gates.
 - Existing suites re-run green after the changes: engine, core, projects, phase 1 ops/intent/qa/eval/API,
   phase 0 e2e, phase 1 e2e, pipeline, ASR, render/API. Two Phase 1 assertions were restated on purpose:  "framing is unsupported" became "framing is a supported change", and the parity test now compares story/timing/tone/
   transitions rather than the whole crop (framing is a Phase 2 addition the legacy planner does not make). The agent
@@ -248,18 +293,25 @@ Run on **Windows 11, Python 3.14, FFmpeg 9.1 (gyan build), CPU only**, with the 
   Overlapping speech, crosstalk, heavy reverb and >60 speech runs (the O(n^3) cap) are unverified; a two-voice clip whose
   merge-distance jump stays under 10x is reported as one speaker rather than guessed. `max_speakers: 4` is a hard cap.
 - **Active-speaker framing** is geometric (which face track sits inside the speaker's turns), so it needs the faces to
-  move or appear with the speaker - a static two-shot where both faces are always visible cannot be resolved without
-  visual speaker detection (lip movement), which is not built: the framer follows the dominant subject and says the
-  mapping was ambiguous. **Exit criterion "podcast set switches on turns, no robotic pauses"** is exercised on a
-  synthetic two-voice conversation, not on the plan's golden podcast set (not available here).
+  move or appear with the speaker - a static two-shot where both faces are always visible and fit a 1.0x wide crop is
+  framed wide; one that does not fit a wide crop cannot be resolved without visual speaker detection (lip movement),
+  which is not built: the framer follows the dominant subject and says the mapping was ambiguous. **Exit criterion
+  "podcast set switches on turns, no robotic pauses"** is exercised on a synthetic two-voice conversation, not on the
+  plan's golden podcast set (not available here). The tracker identity check is a synthetic detection framework test;
+  YuNet tracking accuracy on real crossing faces is unverified. One-Euro cutoff/beta, headroom/lead-room and the 4%
+  safe margin are not tuned on real footage; scene cuts come from the scene index (a missed or false cut resets or
+  pulls the path); the multi-person option is wide only (split framing with separate crops is not built); emphasis
+  punch-ins rely on measured `audio_events` emphasis spans (synthetic signals only, no real speaker emphasis accuracy)
+  and word-edge snapping from the transcript, and are not rendered in a golden video render.
 - **Multicam is verified on synthetic audio only.** The 1.5 s offset test uses non-periodic burst recordings; real
   camera audio, room reverb, different microphones, wind and clock drift are untested. Alignment is a log-energy
   envelope cross-correlation, so footage with no shared speech energy (or a periodic drone) will not group, and a
   confidence under 0.6 is reported rather than forced. Groups are built greedily around the first camera; 3+ angles are
-  aligned to that one reference, not chained. The Assembler **switches whole existing clips** at cut boundaries, so it
-  never creates a cut of its own: a long clip with two speakers changes angle only at its head, and a wide two-shot is
-  never picked for one speaker (no lip reading), so that angle is held and reported. Only the reference camera feeds
-  candidate moments, so a second angle can never be the story source.
+  aligned to that one reference, not chained. The Assembler splits clips only on measured turn boundaries (and on
+  breath edges near them) at a 1200 ms minimum shot length; reaction shots are not built yet, a wide two-shot is never
+  picked for one speaker (no lip reading), and all multicam tests are synthetic plans over the demo sample. Breath
+  snapping reads only the reference camera's cached `audio_events` report. Only the reference camera feeds candidate
+  moments, so a second angle can never be the story source.
 - **The perceptual reviewer checks geometry, not taste.** `subject_in_picture` and `captions_clear_of_subject` are
   measured from the plan's crop and face tracks; the two VLM checks return `unverified`. It is advisory and does not
   change the QA verdict. **Preview/final parity** is one SSIM measurement on one synthetic plan (0.9967); different
@@ -267,10 +319,11 @@ Run on **Windows 11, Python 3.14, FFmpeg 9.1 (gyan build), CPU only**, with the 
   file). The live browser preview still does not animate the crop path.
 - **Stabilisation is crop-only and measurement-gated.** `estimate_shake` is the same 160x90 frame-change proxy as the
   shot `motion` score, so the 0.02 threshold is a heuristic, not a gyro reading; it is untested on real handheld
-  footage. When it triggers, the Framer only widens the smoothing window and adds a dead zone: it does not warp,
+  footage. When it triggers, the Framer only lowers the One-Euro cutoff and adds a dead zone: it does not warp,
   rotate, or crop-shift per frame the way `vidstab` does, so rolling shutter, rotation and true pixel jitter remain.
   There is no schema change (the crop path already carries the result) and no un-stabilise toggle beyond a normal undo.
 - **Windows-only verification so far** for the new render expression (it is pure FFmpeg, so Linux should match).
 - **Silent audio is a known rendering limit** (not introduced here): `loudnorm` emits NaN on a perfectly silent
   audio track, so encoding such a render fails. Give the renderer a source with any real sound, or fix loudnorm's
-  silent-input handling before relying on all-silent footage.
+  silent-input handling before relying on all-silent footage. (Fixed in v0.5: the renderer's first-pass measurement is
+  non-finite for silence, so it skips loudnorm and the silent render succeeds - see `docs/STATUS.md`.)

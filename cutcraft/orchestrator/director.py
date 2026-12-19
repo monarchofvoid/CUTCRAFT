@@ -29,6 +29,7 @@ class Director:
         self.provider_factory = provider_factory
         self.auto_repair = auto_repair
         self._threads: list[threading.Thread] = []
+        self._thread_lock = threading.Lock()  # wait_idle may run on another thread while a repair thread is being spawned
         engine.add_finish_listener(self.on_finished)
 
     # ------------------------------------------------------------------------------------------------ context
@@ -105,8 +106,9 @@ class Director:
     # ------------------------------------------------------------------------------------------------ repair loop
     def on_finished(self, rid: str) -> None:
         t = threading.Thread(target=self._repair, args=(rid,), name=f"repair-{rid}", daemon=True)
-        self._threads.append(t)
-        t.start()
+        with self._thread_lock:  # append and start together so wait_idle never joins an unstarted thread
+            self._threads.append(t)
+            t.start()
 
     def _repair(self, rid: str) -> None:
         run = self.engine.store.get_run(rid)
@@ -182,13 +184,19 @@ class Director:
         """Block until the project has no active run and no repair thread is pending. Returns the last run row."""
         end = time.time() + timeout
         while time.time() < end:
-            for t in list(self._threads):
+            with self._thread_lock:
+                threads = list(self._threads)
+            for t in threads:
                 t.join(timeout=0.2)
-            self._threads = [t for t in self._threads if t.is_alive()]
+            with self._thread_lock:
+                self._threads = [t for t in self._threads if t.is_alive()]
+                pending = len(self._threads) > 0
             act = self.engine.store.active_run(project_id)
-            if not act and not self._threads:
+            if not act and not pending:
                 time.sleep(0.15)
-                if not self._threads and not self.engine.store.active_run(project_id):
+                with self._thread_lock:
+                    pending = len(self._threads) > 0
+                if not pending and not self.engine.store.active_run(project_id):
                     runs = self.engine.store.runs_for_project(project_id, 1)
                     return runs[0] if runs else None
             time.sleep(0.1)

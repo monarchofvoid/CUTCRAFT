@@ -57,6 +57,83 @@ def test_edit_transcript_range_will_not_leave_a_speech_sliver():
         ops.execute(plan, "edit_transcript_range", {"clip_id": "c1", "src_start_ms": 150, "src_end_ms": 2000}, _ctx(words=words))
 
 
+def test_restore_transcript_range_puts_cut_speech_back_between_its_neighbours():
+    plan = EditPlan(project_id="p", clips=[_clip(1, 0, 10000)])
+    plan, _, _ = ops.execute(plan, "set_color", {"clip_id": "c1", "look": "warm"}, _ctx())
+    cut, _, _ = ops.execute(plan, "edit_transcript_range", {"clip_id": "c1", "src_start_ms": 3000, "src_end_ms": 4000}, _ctx())
+    new, msg, _ = ops.execute(cut, "restore_transcript_range", {"asset_id": "a", "src_start_ms": 3000, "src_end_ms": 4000}, _ctx())
+    assert "restored" in msg and len(new.clips) == 3
+    left, mid, right = new.clips
+    assert (left.id, left.src_in_ms, left.src_out_ms) == ("c1", 0, 3000)
+    assert (mid.src_in_ms, mid.src_out_ms) == (3000, 4000) and mid.id not in ("c1", right.id)
+    assert (right.src_in_ms, right.src_out_ms) == (4000, 10000)
+    assert mid.reason == "restored from transcript" and mid.transition_in.kind == "cut" and mid.role == "body"
+    assert mid.color.look == "warm"  # restored speech keeps the look of its neighbour
+
+
+def test_restore_transcript_range_places_head_at_front_and_tail_at_end():
+    plan = EditPlan(project_id="p", clips=[_clip(1, 0, 10000)])
+    head_cut, _, _ = ops.execute(plan, "edit_transcript_range", {"clip_id": "c1", "src_start_ms": 0, "src_end_ms": 1000}, _ctx())
+    restored, _, _ = ops.execute(head_cut, "restore_transcript_range", {"asset_id": "a", "src_start_ms": 0, "src_end_ms": 1000}, _ctx())
+    assert [(c.id == "c1", c.src_in_ms, c.src_out_ms) for c in restored.clips] == [(False, 0, 1000), (True, 1000, 10000)]
+    tail_cut, _, _ = ops.execute(plan, "edit_transcript_range", {"clip_id": "c1", "src_start_ms": 9000, "src_end_ms": 10000}, _ctx())
+    restored, _, _ = ops.execute(tail_cut, "restore_transcript_range", {"asset_id": "a", "src_start_ms": 9000, "src_end_ms": 10000}, _ctx())
+    assert [(c.id == "c1", c.src_in_ms, c.src_out_ms) for c in restored.clips] == [(True, 0, 9000), (False, 9000, 10000)]
+
+
+def test_restore_transcript_range_refuses_overlap_bad_range_and_non_footage():
+    ctx = _ctx()
+    plan = EditPlan(project_id="p", clips=[_clip(1, 0, 10000)])
+    with pytest.raises(OpError):
+        ops.execute(plan, "restore_transcript_range", {"asset_id": "a", "src_start_ms": 1000, "src_end_ms": 2000}, ctx)
+    with pytest.raises(OpError):
+        ops.execute(plan, "restore_transcript_range", {"asset_id": "a", "src_start_ms": 150, "src_end_ms": 250}, ctx)
+    with pytest.raises(OpError):
+        ops.execute(plan, "restore_transcript_range", {"asset_id": "a", "src_start_ms": 9000, "src_end_ms": 70000}, ctx)
+    with pytest.raises(OpError):
+        ops.execute(plan, "restore_transcript_range", {"asset_id": "zz", "src_start_ms": 0, "src_end_ms": 1000}, ctx)
+    ctx.assets["m"] = ctx.assets["a"].model_copy(update={"asset_id": "m", "role": "music"})
+    with pytest.raises(OpError):
+        ops.execute(EditPlan(project_id="p"), "restore_transcript_range", {"asset_id": "m", "src_start_ms": 0, "src_end_ms": 1000}, ctx)
+
+
+def test_move_transcript_range_splits_and_steps_earlier_or_later():
+    plan = EditPlan(project_id="p", clips=[_clip(1, 0, 10000), _clip(2, 0, 2000)])
+    earlier, _, _ = ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 3000, "src_end_ms": 4000, "direction": "earlier"}, _ctx())
+    assert [(c.src_in_ms, c.src_out_ms) for c in earlier.clips] == [(3000, 4000), (0, 3000), (4000, 10000), (0, 2000)]
+    mid, prefix, suffix, c2 = earlier.clips
+    assert prefix.id == "c1" and mid.id != "c1" and suffix.id not in ("c1", mid.id)
+    assert mid.transition_in.kind == "cut" and mid.role == "body"
+    later, _, _ = ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 3000, "src_end_ms": 4000, "direction": "later"}, _ctx())
+    assert [(c.src_in_ms, c.src_out_ms) for c in later.clips] == [(0, 3000), (4000, 10000), (3000, 4000), (0, 2000)]
+
+
+def test_move_transcript_range_whole_clip_swaps_with_neighbours():
+    plan = EditPlan(project_id="p", clips=[_clip(1, 0, 10000, role="hook"), _clip(2, 0, 2000)])
+    later, _, _ = ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 0, "src_end_ms": 10000, "direction": "later"}, _ctx())
+    assert [c.id for c in later.clips] == ["c2", "c1"] and later.clips[1].role == "hook"
+    earlier, _, _ = ops.execute(later, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 0, "src_end_ms": 10000, "direction": "earlier"}, _ctx())
+    assert [c.id for c in earlier.clips] == ["c1", "c2"]
+
+
+def test_move_transcript_range_refuses_boundaries_bad_range_and_speech_slivers():
+    plan = EditPlan(project_id="p", clips=[_clip(1, 0, 10000)])
+    with pytest.raises(OpError):
+        ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 0, "src_end_ms": 10000, "direction": "earlier"}, _ctx())
+    with pytest.raises(OpError):
+        ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 0, "src_end_ms": 10000, "direction": "later"}, _ctx())
+    with pytest.raises(OpError):  # range outside the clip
+        ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 12000, "src_end_ms": 13000, "direction": "later"}, _ctx())
+    with pytest.raises(OpError):  # inside one word
+        ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 3050, "src_end_ms": 3300, "direction": "later"}, _ctx())
+    with pytest.raises(OpError):  # shorter than 200 ms without snapping
+        ops.execute(plan, "move_transcript_range", {"clip_id": "c1", "src_start_ms": 100, "src_end_ms": 220, "direction": "later", "snap_to_words": False}, _ctx())
+    words = [Word(text="hi", start_ms=0, end_ms=150), Word(text="there", start_ms=600, end_ms=1000), Word(text="you", start_ms=3000, end_ms=3400)]
+    with pytest.raises(OpError):  # 0-150 ms head would still hold the word "hi"
+        ops.execute(EditPlan(project_id="p", clips=[_clip(1, 0, 5000)]), "move_transcript_range",
+                    {"clip_id": "c1", "src_start_ms": 150, "src_end_ms": 2000, "direction": "later"}, _ctx(words=words))
+
+
 def test_edit_caption_word_is_applied_in_timeline_words_and_replaces_prior_fix():
     plan = EditPlan(project_id="p", clips=[_clip(1, 0, 2000)])
     ctx = _ctx()

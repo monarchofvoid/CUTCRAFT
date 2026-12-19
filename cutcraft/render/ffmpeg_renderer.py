@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Callable
 
-from ..core.schemas import Clip, EditPlan, MediaAsset
+from ..core.schemas import AdjustmentItem, Clip, ClipItem, EditPlan, EditPlanV3, MediaAsset, SoundTrackItem, Transform
 from ..core.store import Project, atomic_write_json, new_id, sha256_file
-from ..core.timebase import Placed, clip_length_ms, crop_window, layout, plan_duration_ms
+from ..core.timebase import Placed, clip_length_ms, crop_window, layout, layout_v3, plan_duration_ms
 from ..media.colour import effective
 from ..media.dialogue import chain_filter
-from ..media.ffmpeg import ffmpeg_with_progress
-from .captions_ass import build_ass
+from ..media.ffmpeg import ffmpeg, ffmpeg_with_progress
+from ..media.loudness import parse_loudnorm_json
+from ..media.hdr import SDR_TAGS, tone_map_filter
+from .captions_ass import build_ass, build_ass_v3
 
 
 @dataclass
@@ -38,10 +41,18 @@ SPECS = {
 }
 
 
-def plan_hash(plan: EditPlan) -> str:
+def plan_hash(plan: EditPlan | EditPlanV3) -> str:
     """Hash of everything that affects the pixels/audio (not revision, warnings, provenance)."""
     import hashlib, json
 
+    if isinstance(plan, EditPlanV3):
+        d = plan.model_dump(exclude={"revision", "warnings", "provenance", "story", "locks", "title", "markers"})
+        for t in d.get("tracks", []):
+            t.pop("locked", None)
+            for item in t.get("items", []):
+                for k in ("id", "candidate_id", "reason", "role", "locked", "provenance"):
+                    item.pop(k, None)
+        return hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()[:16]
     d = plan.model_dump(exclude={"revision", "warnings", "provenance", "story", "locks", "title"})
     for key in ("clips", "sounds", "overlays"):  # ids are bookkeeping: they never change a single pixel or sample
         for item in d.get(key, []):
@@ -112,81 +123,183 @@ def crop_box(iw: int, ih: int, aspect: float, clip: Clip) -> tuple[int, int, int
     return cw, ch, cx // 2 * 2, cy // 2 * 2
 
 
-def build_graph(project: Project, plan: EditPlan, spec: Spec, out_w: int, out_h: int, ass_name: str | None) -> tuple[list[str], str, int]:
-    """Returns (input args, filtergraph text, total_ms)."""
-    fps, ar = plan.profile.fps, plan.profile.audio_rate
-    placed = layout(plan)
-    total_ms = placed[-1].tl_end_ms
-    assets: dict[str, MediaAsset] = {a.asset_id: a for a in project.assets()}
-    inputs: list[str] = []
-    chains: list[str] = []
-    aspect = out_w / out_h
+def _p_clip(p) -> Clip:
+    return p.clip if hasattr(p, "clip") else p.item
 
-    for k, p in enumerate(placed):
-        c, a = p.clip, assets[p.clip.asset_id]
-        rel = a.proxy_path if (spec.use_proxy and a.proxy_path) else a.relative_path
-        iw, ih = (a.proxy_width, a.proxy_height) if (spec.use_proxy and a.proxy_path) else (a.width, a.height)
-        inputs += ["-ss", f"{c.src_in_ms / 1000:.3f}", "-t", f"{c.source_ms / 1000:.3f}", "-i", str(project.resolve(rel))]
+
+def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spec, out_w: int, out_h: int,
+             fps: int, ar: int, inputs: list[str], chains: list[str], k: int, vout: str,
+             audio_only: bool = False) -> None:
+    """Append one clip's input args and per-clip picture/sound chains (labels [vout] and [a{k}])."""
+    a = assets[c.asset_id]
+    use_proxy = bool(spec.use_proxy and a.proxy_path)
+    rel = a.proxy_path if use_proxy else a.relative_path
+    iw, ih = (a.proxy_width, a.proxy_height) if use_proxy else (a.width, a.height)
+    tm = tone_map_filter(a, use_proxy=use_proxy)
+    tm = f"{tm}," if tm else ""
+    inputs += ["-ss", f"{c.src_in_ms / 1000:.3f}", "-t", f"{c.source_ms / 1000:.3f}", "-i", str(project.resolve(rel))]
+    if not audio_only:
+        aspect = out_w / out_h
         sp = f"{c.speed:.4f}"
         grade = colour_filters(c.color)
         grade = f",{grade}" if grade else ""
         if c.crop.mode == "blur_fit":
             chains.append(
-                f"[{k}:v]setpts=(PTS-STARTPTS)/{sp}{grade},split[bg{k}][fg{k}];"
+                f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{grade},split[bg{k}][fg{k}];"
                 f"[bg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:4,setsar=1[bb{k}];"
                 f"[fg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,setsar=1[ff{k}];"
-                f"[bb{k}][ff{k}]overlay=(W-w)/2:(H-h)/2,fps={fps},format=yuv420p[v{k}]")
+                f"[bb{k}][ff{k}]overlay=(W-w)/2:(H-h)/2,fps={fps},format=yuv420p[{vout}]")
         else:
             cw, ch, cx, cy = crop_box(iw, ih, aspect, c)
-            scale = f"scale={out_w}:{out_h}:flags=bicubic,setsar=1,fps={fps},format=yuv420p[v{k}]"
+            scale = f"scale={out_w}:{out_h}:flags=bicubic,setsar=1,fps={fps},format=yuv420p[{vout}]"
             if c.crop.path:
                 fx = _focus_expr(c, "x").replace(",", r"\,")
                 fy = _focus_expr(c, "y").replace(",", r"\,")
                 x = f"max(0\\,min({iw - cw}\\,({fx})*{iw}-{cw}/2))"
                 y = f"max(0\\,min({ih - ch}\\,({fy})*{ih}-{ch}/2))"
-                chains.append(f"[{k}:v]setpts=(PTS-STARTPTS)/{sp}{grade},crop={cw}:{ch}:{x}:{y},{scale}")
+                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{grade},crop={cw}:{ch}:{x}:{y},{scale}")
             else:
-                chains.append(f"[{k}:v]setpts=(PTS-STARTPTS)/{sp}{grade},crop={cw}:{ch}:{cx}:{cy},{scale}")
-        L = clip_length_ms(c) / 1000
-        fi, fo = max(12, c.fade_in_ms) / 1000, max(12, c.fade_out_ms) / 1000
-        fade = f"afade=t=in:d={min(fi, L):.3f},afade=t=out:st={max(0.0, L - fo):.3f}:d={min(fo, L):.3f}"
-        gain = f",volume={c.gain_db}dB" if c.gain_db else ""
-        fx = f",{FX[c.fx]}" if c.fx != "none" else ""
-        chain = chain_filter(c.audio_chain)
-        fx += f",{chain}" if chain else ""
-        mute = ",volume=0" if c.muted else ""
-        if a.has_audio:
-            tempo = f",atempo={c.speed:.4f}" if abs(c.speed - 1) > 1e-3 else ""
-            chains.append(f"[{k}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
-        else:
-            chains.append(f"anullsrc=r={ar}:cl=stereo,atrim=duration={L:.3f},asetpts=PTS-STARTPTS[a{k}]")
-
-    acc_v, acc_a, acc_len = "v0", "a0", clip_length_ms(placed[0].clip)
-    for k in range(1, len(placed)):
-        p = placed[k]
-        ov = p.overlap_ms
-        nv, na = f"vx{k}", f"ax{k}"
-        if ov == 0:
-            chains.append(f"[{acc_v}][{acc_a}][v{k}][a{k}]concat=n=2:v=1:a=1[{nv}c][{na}]")
-            chains.append(f"[{nv}c]fps={fps},format=yuv420p[{nv}]")
-            acc_len += clip_length_ms(p.clip)
-        else:
-            kind = p.clip.transition_in.kind
-            chains.append(f"[{acc_v}][v{k}]xfade=transition={kind}:duration={ov / 1000:.3f}:offset={(acc_len - ov) / 1000:.3f},fps={fps},format=yuv420p[{nv}]")
-            chains.append(f"[{acc_a}][a{k}]acrossfade=d={ov / 1000:.3f}[{na}]")
-            acc_len += clip_length_ms(p.clip) - ov
-        acc_v, acc_a = nv, na
-
-    if ass_name:
-        chains.append(f"[{acc_v}]ass={ass_name}[vout]")
+                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{grade},crop={cw}:{ch}:{cx}:{cy},{scale}")
+    L = clip_length_ms(c) / 1000
+    fi, fo = max(12, c.fade_in_ms) / 1000, max(12, c.fade_out_ms) / 1000
+    fade = f"afade=t=in:d={min(fi, L):.3f},afade=t=out:st={max(0.0, L - fo):.3f}:d={min(fo, L):.3f}"
+    gain = f",volume={c.gain_db}dB" if c.gain_db else ""
+    fx = f",{FX[c.fx]}" if c.fx != "none" else ""
+    chain = chain_filter(c.audio_chain)
+    fx += f",{chain}" if chain else ""
+    mute = ",volume=0" if c.muted else ""
+    if a.has_audio:
+        tempo = f",atempo={c.speed:.4f}" if abs(c.speed - 1) > 1e-3 else ""
+        chains.append(f"[{k}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
     else:
-        chains.append(f"[{acc_v}]null[vout]")
+        chains.append(f"anullsrc=r={ar}:cl=stereo,atrim=duration={L:.3f},asetpts=PTS-STARTPTS[a{k}]")
 
-    au, tot_s = plan.audio, total_ms / 1000
-    chains.append(f"[{acc_a}]volume={au.dialogue_gain_db}dB[dlg]")
+
+def _join_sequence(chains: list[str], placed: list, fps: int, vlabels: list[str], alabels: list[str], tag: str = "",
+                   vfmt: str = "format=yuv420p", audio_only: bool = False) -> tuple[str, str, int]:
+    acc_v, acc_a = ("" if audio_only else vlabels[0]), alabels[0]
+    acc_len = clip_length_ms(_p_clip(placed[0]))
+    for idx in range(1, len(placed)):
+        p = placed[idx]
+        ov = p.overlap_ms
+        nv, na = f"vx{tag}{idx}", f"ax{tag}{idx}"
+        if ov == 0:
+            if audio_only:
+                chains.append(f"[{acc_a}][{alabels[idx]}]concat=n=2:v=0:a=1[{na}]")
+            else:
+                chains.append(f"[{acc_v}][{acc_a}][{vlabels[idx]}][{alabels[idx]}]concat=n=2:v=1:a=1[{nv}c][{na}]")
+                chains.append(f"[{nv}c]fps={fps},{vfmt}[{nv}]")
+            acc_len += clip_length_ms(_p_clip(p))
+        else:
+            kind = _p_clip(p).transition_in.kind
+            if not audio_only:
+                chains.append(f"[{acc_v}][{vlabels[idx]}]xfade=transition={kind}:duration={ov / 1000:.3f}:offset={(acc_len - ov) / 1000:.3f},fps={fps},{vfmt}[{nv}]")
+            chains.append(f"[{acc_a}][{alabels[idx]}]acrossfade=d={ov / 1000:.3f}[{na}]")
+            acc_len += clip_length_ms(_p_clip(p)) - ov
+        acc_v, acc_a = nv, na
+    return acc_v, acc_a, acc_len
+
+
+def _prop_expr(prop, tvar: str = "t") -> str:
+    """FFmpeg expression in filter time `tvar` (seconds) for a constant or keyframed transform property."""
+    if not isinstance(prop, list):
+        return f"{float(prop):.6f}"
+    keys = sorted(prop, key=lambda k: k.t_ms)
+
+    def seg(a, b) -> str:
+        if a.ease == "hold":
+            return f"{a.value:.6f}"
+        r = f"(({tvar}-{a.t_ms / 1000:.3f})/{max(1, b.t_ms - a.t_ms) / 1000:.3f})"
+        if a.ease == "ease_in":
+            e = f"({r})*({r})"
+        elif a.ease == "ease_out":
+            e = f"1-(1-({r}))*(1-({r}))"
+        elif a.ease == "ease_in_out":
+            e = f"({r})*({r})*(3-2*({r}))"
+        else:
+            e = r
+        return f"{a.value:.6f}+({b.value - a.value:.6f})*({e})"
+
+    expr = f"{keys[-1].value:.6f}"
+    for a, b in reversed(list(zip(keys, keys[1:]))):
+        expr = f"if(lt({tvar},{b.t_ms / 1000:.3f}),{seg(a, b)},{expr})"
+    return f"if(lt({tvar},{keys[0].t_ms / 1000:.3f}),{keys[0].value:.6f},{expr})"
+
+
+def _fesc(expr: str) -> str:
+    return expr.replace(",", r"\,")
+
+
+def _transform_layer(chains: list[str], src: str, out: str, tr: Transform, out_w: int, out_h: int, fps: int,
+                     dur_s: float, transparent: bool) -> None:
+    """Scale/rotate/position/opacity one full-canvas clip frame; x/y are normalised canvas positions, rotation in degrees."""
+    sc, rot, op = _prop_expr(tr.scale), _prop_expr(tr.rotation), _prop_expr(tr.opacity)
+    filters = [f"[{src}]format=rgba",
+               f"scale=eval=frame:w={_fesc(f'max(2,round({out_w}*({sc})))')}:h={_fesc(f'max(2,round({out_h}*({sc})))')}"]
+    if isinstance(tr.rotation, list) or abs(tr.rotation) > 1e-9:
+        box = _fesc("ceil(hypot(iw,ih))")
+        filters.append(f"rotate=a={_fesc(f'({rot})*PI/180')}:ow={box}:oh={box}:c=black@0")
+    if isinstance(tr.opacity, list):
+        op = _prop_expr(tr.opacity, "T")
+        filters.append("geq=r=" + _fesc("r(X,Y)") + ":g=" + _fesc("g(X,Y)") + ":b=" + _fesc("b(X,Y)")
+                       + ":a=" + _fesc(f"alpha(X,Y)*clip({op},0,1)"))
+    elif abs(float(tr.opacity) - 1.0) > 1e-9:
+        filters.append(f"colorchannelmixer=aa={float(tr.opacity):.4f}")
+    chains.append(",".join(filters) + f"[trl{out}]")
+    bg = "black@0" if transparent else "black"
+    chains.append(f"color=c={bg}:s={out_w}x{out_h}:r={fps}:d={dur_s:.3f},format=rgba[bg{out}]")
+    x = _fesc(f"W*({_prop_expr(tr.x)})-w/2")
+    y = _fesc(f"H*({_prop_expr(tr.y)})-h/2")
+    post = "format=rgba" if transparent else "format=yuv420p"
+    chains.append(f"[bg{out}][trl{out}]overlay=x={x}:y={y}:shortest=1,{post}[{out}]")
+
+
+def _adjustment_filters(a: AdjustmentItem) -> str:
+    if a.effect != "grade":
+        raise ValueError(f"unsupported adjustment effect {a.effect!r} in renderer (only 'grade' is rendered)")
+    p = a.params
+    b, c = float(p.get("exposure", p.get("brightness", 0.0))), float(p.get("contrast", 1.0))
+    s, t = float(p.get("saturation", 1.0)), float(p.get("temperature", 0.0))
+    parts = []
+    if abs(t) > 1e-4:
+        parts.append(f"colorbalance=rm={0.12 * t:.3f}:bm={-0.12 * t:.3f}")
+    if abs(b) > 1e-4 or abs(c - 1) > 1e-4 or abs(s - 1) > 1e-4:
+        parts.append(f"eq=brightness={b:.3f}:contrast={c:.3f}:saturation={s:.3f}")
+    if not parts:
+        return ""
+    en = _fesc(f"between(t,{a.start_ms / 1000:.3f},{a.end_ms / 1000:.3f})")
+    return ",".join(f"{x}:enable={en}" for x in parts)
+
+
+LOUDNESS_TP = -1.5
+LOUDNESS_LRA = 11
+LIMITER = "alimiter=limit=0.891:level=false"  # brickwall after loudnorm: -1 dBFS sample-peak ceiling
+
+
+def _loudnorm_chain(loudness_lufs: float, ar: int, mode: str = "fallback", measured: dict | None = None) -> str:
+    """Final audio stage. `measure` = loudnorm print_format=json first pass; `two_pass` = linear normalisation from
+    the measured values plus the limiter; `silent` = skip loudnorm (it emits NaN on pure silence); `fallback` =
+    single-pass dynamic loudnorm."""
+    base = f"I={loudness_lufs}:TP={LOUDNESS_TP}:LRA={LOUDNESS_LRA}"
+    if mode == "measure":
+        return f"loudnorm={base}:print_format=json"
+    if mode == "silent":
+        return f"aresample={ar}"
+    if mode == "two_pass" and measured:
+        m = (f"measured_I={measured['input_i']}:measured_TP={measured['input_tp']}:measured_LRA={measured['input_lra']}"
+             f":measured_thresh={measured['input_thresh']}:offset={measured['target_offset']}:linear=true")
+        return f"loudnorm={base}:{m},{LIMITER},aresample={ar}"
+    return f"loudnorm={base},{LIMITER},aresample={ar}"
+
+
+def _mix_audio(project: Project, au, sound_items: list, inputs: list[str], chains: list[str], acc_a: str, n_in: int,
+               total_ms: int, ar: int, dialogue_ms: int, extra_free: list[str] | None = None,
+               loudnorm: str = "fallback", measured: dict | None = None) -> None:
+    tot_s = total_ms / 1000
+    pad = f",apad=whole_dur={tot_s:.3f}" if total_ms > dialogue_ms else ""
+    chains.append(f"[{acc_a}]volume={au.dialogue_gain_db}dB{pad}[dlg]")
     duck: list[str] = []  # music-like sources that should dip under speech
-    free: list[str] = []  # sources that always play at full level (sound effects)
-    n_in = len(placed)
+    free: list[str] = list(extra_free or [])  # sources that always play at full level (sound effects, overlay audio)
     music = next((a for a in project.assets() if a.asset_id == au.music_asset_id), None)
     if music:
         if au.music_src_in_ms:
@@ -199,7 +312,7 @@ def build_graph(project: Project, plan: EditPlan, spec: Spec, out_w: int, out_h:
         (duck if au.ducking else free).append("bed")
         n_in += 1
     sound_assets = {a.asset_id: a for a in project.assets()}
-    for j, x in enumerate(plan.sounds):
+    for j, x in enumerate(sound_items):
         a = sound_assets.get(x.asset_id)
         if a is None or x.muted or x.start_ms >= total_ms:
             continue
@@ -217,7 +330,6 @@ def build_graph(project: Project, plan: EditPlan, spec: Spec, out_w: int, out_h:
         (duck if (x.ducking and x.kind == "music") else free).append(lab)
         n_in += 1
     srcs = ["dlg"]
-    n_side = 1 if duck else 0
     if duck:
         if len(duck) > 1:
             chains.append("".join(f"[{d}]" for d in duck) + f"amix=inputs={len(duck)}:duration=longest:normalize=0[duckbus]")
@@ -228,18 +340,165 @@ def build_graph(project: Project, plan: EditPlan, spec: Spec, out_w: int, out_h:
         chains.append(f"[{dsrc}][dsc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[ducked]")
         srcs = ["dmix", "ducked"]
     srcs += free
+    ln = _loudnorm_chain(au.loudness_lufs, ar, loudnorm, measured)
     if len(srcs) > 1:
         chains.append("".join(f"[{x}]" for x in srcs) + f"amix=inputs={len(srcs)}:duration=first:normalize=0[mixed]")
-        chains.append(f"[mixed]loudnorm=I={au.loudness_lufs}:TP=-1.5:LRA=11,aresample={ar}[aout]")
+        chains.append(f"[mixed]{ln}[aout]")
     else:
-        chains.append(f"[dlg]loudnorm=I={au.loudness_lufs}:TP=-1.5:LRA=11,aresample={ar}[aout]")
+        chains.append(f"[dlg]{ln}[aout]")
+
+
+def build_graph(project: Project, plan: EditPlan | EditPlanV3, spec: Spec, out_w: int, out_h: int, ass_name: str | None,
+                *, audio_only: bool = False, loudnorm: str = "fallback", measured: dict | None = None) -> tuple[list[str], str, int]:
+    """Returns (input args, filtergraph text, total_ms). `audio_only` builds the sound path only (for the loudnorm
+    measurement pass); `loudnorm`/`measured` choose the final audio stage."""
+    if isinstance(plan, EditPlanV3):
+        return _build_graph_v3(project, plan, spec, out_w, out_h, ass_name, audio_only=audio_only, loudnorm=loudnorm, measured=measured)
+    fps, ar = plan.profile.fps, plan.profile.audio_rate
+    placed = layout(plan)
+    total_ms = placed[-1].tl_end_ms
+    assets: dict[str, MediaAsset] = {a.asset_id: a for a in project.assets()}
+    inputs: list[str] = []
+    chains: list[str] = []
+    for k, p in enumerate(placed):
+        _clip_io(project, assets, p.clip, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=audio_only)
+    acc_v, acc_a, acc_len = _join_sequence(chains, placed, fps, [f"v{k}" for k in range(len(placed))],
+                                          [f"a{k}" for k in range(len(placed))], audio_only=audio_only)
+    if not audio_only:
+        if ass_name:
+            chains.append(f"[{acc_v}]ass={ass_name}[vout]")
+        else:
+            chains.append(f"[{acc_v}]null[vout]")
+    _mix_audio(project, plan.audio, plan.sounds, inputs, chains, acc_a, len(placed), total_ms, ar, acc_len,
+               loudnorm=loudnorm, measured=measured)
     return inputs, ";\n".join(chains), total_ms
 
 
-def render(project: Project, plan: EditPlan, kind: str, on_progress: Callable[[float], None] | None = None, cancel=None,
+def _build_graph_v3(project: Project, plan: EditPlanV3, spec: Spec, out_w: int, out_h: int, ass_name: str | None,
+                    *, audio_only: bool = False, loudnorm: str = "fallback", measured: dict | None = None) -> tuple[list[str], str, int]:
+    """Per-track compositor: main video track ripples like v1.7; extra video tracks are composited on top; sounds and
+    the plan-level music bed mix as before; captions/graphics come from build_ass_v3. Migrated 1.7 plans give the same
+    graph as build_graph()."""
+    fps, ar = plan.profile.fps, plan.profile.audio_rate
+    total_ms = plan_duration_ms(plan)
+    assets: dict[str, MediaAsset] = {a.asset_id: a for a in project.assets()}
+    inputs: list[str] = []
+    chains: list[str] = []
+    placed_all = layout_v3(plan)
+    video_tracks = [t for t in plan.tracks if t.kind == "video"]
+    main = next((t for t in video_tracks if t.id == "video"), video_tracks[0] if video_tracks else None)
+    n_in = 0
+
+    main_placed = [p for p in placed_all if main is not None and p.track_id == main.id and isinstance(p.item, ClipItem)] if (main and not main.muted) else []
+    vlabels: list[str] = []
+    alabels: list[str] = []
+    for p in main_placed:
+        c = p.item
+        k, n_in = n_in, n_in + 1
+        if audio_only or c.transform == Transform():
+            _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=audio_only)
+        else:
+            _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"vr{k}")
+            _transform_layer(chains, f"vr{k}", f"v{k}", c.transform, out_w, out_h, fps, clip_length_ms(c) / 1000, False)
+        if not audio_only:
+            vlabels.append(f"v{k}")
+        alabels.append(f"a{k}")
+    if main_placed:
+        acc_v, acc_a, dialogue_ms = _join_sequence(chains, main_placed, fps, vlabels, alabels, audio_only=audio_only)
+    else:
+        if not audio_only:
+            chains.append(f"color=c=black:s={out_w}x{out_h}:r={fps}:d={total_ms / 1000:.3f},format=yuv420p[vblack]")
+        chains.append(f"anullsrc=r={ar}:cl=stereo,atrim=duration={total_ms / 1000:.3f},asetpts=PTS-STARTPTS[adlg]")
+        acc_v, acc_a, dialogue_ms = "vblack", "adlg", total_ms
+    if not audio_only and dialogue_ms < total_ms:
+        chains.append(f"[{acc_v}]tpad=stop_mode=add:stop_duration={(total_ms - dialogue_ms) / 1000:.3f}:color=black[vpad]")
+        acc_v = "vpad"
+
+    extra_free: list[str] = []
+    for ti, t in enumerate(plan.tracks):
+        if t.kind != "video" or t.id == main.id or t.muted:
+            continue
+        eplaced = [p for p in placed_all if p.track_id == t.id and isinstance(p.item, ClipItem)]
+        if not eplaced:
+            continue
+        ev: list[str] = []
+        ea: list[str] = []
+        for p in eplaced:
+            c = p.item
+            k, n_in = n_in, n_in + 1
+            if audio_only:
+                _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=True)
+            elif c.transform == Transform():
+                _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}")
+                chains.append(f"[v{k}]format=rgba[vt{k}]")
+                ev.append(f"vt{k}")
+            else:
+                _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"vr{k}")
+                _transform_layer(chains, f"vr{k}", f"vt{k}", c.transform, out_w, out_h, fps, clip_length_ms(c) / 1000, True)
+                ev.append(f"vt{k}")
+            ea.append(f"a{k}")
+        lv, la, _ = _join_sequence(chains, eplaced, fps, ev, ea, tag=f"t{ti}_", vfmt="format=rgba", audio_only=audio_only)
+        if not audio_only:
+            lay = f"vlay{ti}"
+            chains.append(f"[{acc_v}][{lv}]overlay=eof_action=pass:shortest=0:format=auto,format=yuv420p[{lay}]")
+            acc_v = lay
+        extra_free.append(la)
+
+    if not audio_only:
+        adjustments: list[AdjustmentItem] = []
+        for t in plan.tracks:
+            if t.muted:
+                continue
+            for it in t.items:
+                if isinstance(it, AdjustmentItem):
+                    if t.kind not in ("video", "graphics"):
+                        raise ValueError("audio adjustments are not rendered yet")
+                    adjustments.append(it)
+        for j, a in enumerate(sorted(adjustments, key=lambda x: (x.start_ms, x.end_ms, x.id))):
+            filt = _adjustment_filters(a)
+            if not filt:
+                continue
+            nxt = f"vadj{j}"
+            chains.append(f"[{acc_v}]{filt}[{nxt}]")
+            acc_v = nxt
+        if ass_name:
+            chains.append(f"[{acc_v}]ass={ass_name}[vout]")
+        else:
+            chains.append(f"[{acc_v}]null[vout]")
+
+    sounds = []
+    for t in plan.tracks:
+        if t.muted or t.kind not in ("audio", "music", "sfx"):
+            continue
+        for it in t.items:
+            if isinstance(it, SoundTrackItem):
+                sounds.append(it.model_copy(update={"kind": "music"}) if t.kind == "music" else it)
+    _mix_audio(project, plan.audio, sounds, inputs, chains, acc_a, n_in, total_ms, ar, dialogue_ms, extra_free,
+               loudnorm=loudnorm, measured=measured)
+    return inputs, ";\n".join(chains), total_ms
+
+
+def measure_loudness(project: Project, plan: EditPlan | EditPlanV3, spec: Spec, out_w: int, out_h: int) -> tuple[dict | None, str, str]:
+    """First pass of two-pass loudnorm: run the audio-only graph in measure mode. Returns (measurement, mode, error)
+    where mode is 'two_pass' (finite values), 'silent' (non-finite: skip loudnorm, which emits NaN on silence) or
+    'fallback' (measurement failed: single-pass loudnorm)."""
+    m_inputs, m_graph, _ = build_graph(project, plan, spec, out_w, out_h, None, audio_only=True, loudnorm="measure")
+    try:
+        r = ffmpeg([*m_inputs, "-filter_complex", m_graph, "-map", "[aout]", "-f", "null", "-"])
+        vals = parse_loudnorm_json(r.stderr)
+    except Exception as e:  # noqa: BLE001 - a failed measurement degrades to single-pass loudnorm
+        return None, "fallback", f"{type(e).__name__}: {str(e)[:160]}"
+    if vals is None:
+        return None, "fallback", "no loudnorm measurement in FFmpeg output"
+    if not all(isfinite(v) for v in vals.values()):
+        return None, "silent", "non-finite loudness measurement (silent audio): loudnorm skipped"
+    return vals, "two_pass", ""
+
+
+def render(project: Project, plan: EditPlan | EditPlanV3, kind: str, on_progress: Callable[[float], None] | None = None, cancel=None,
            start_ms: int = 0, end_ms: int | None = None) -> dict:
     """Render the whole plan, or a timeline range (range renders trim the finished filtergraph, so the full graph is encoded)."""
-    if not plan.clips:
+    if plan_duration_ms(plan) <= 0:
         raise ValueError("the timeline is empty")
     spec = SPECS["final" if kind == "final" else "preview"]
     out_w, out_h = _even(plan.profile.width * spec.scale), _even(plan.profile.height * spec.scale)
@@ -247,10 +506,12 @@ def render(project: Project, plan: EditPlan, kind: str, on_progress: Callable[[f
     outdir = project.render_dir(spec.kind)
     work = outdir / f".work_{rid}"
     work.mkdir(parents=True, exist_ok=True)
-    ass = build_ass(plan, project.transcripts(), out_w, out_h)
+    ass = (build_ass_v3 if isinstance(plan, EditPlanV3) else build_ass)(plan, project.transcripts(), out_w, out_h)
     if ass:
         (work / "captions.ass").write_text(ass, encoding="utf-8")
-    inputs, graph, total_ms = build_graph(project, plan, spec, out_w, out_h, "captions.ass" if ass else None)
+    measured, loud_mode, loud_error = measure_loudness(project, plan, spec, out_w, out_h)
+    inputs, graph, total_ms = build_graph(project, plan, spec, out_w, out_h, "captions.ass" if ass else None,
+                                          loudnorm=loud_mode, measured=measured)
     (work / "filter.txt").write_text(graph, encoding="utf-8")  # kept for debugging only; passed inline because -filter_complex_script was removed in FFmpeg 8
     lo = max(0, min(int(start_ms), total_ms - 1))
     hi = total_ms if end_ms is None else max(lo + 1, min(int(end_ms), total_ms))
@@ -258,7 +519,7 @@ def render(project: Project, plan: EditPlan, kind: str, on_progress: Callable[[f
     tmp = outdir / f"{rid}.part.mp4"
     args = [*inputs, "-filter_complex", graph, "-map", "[vout]", "-map", "[aout]", "-ss", f"{lo / 1000:.3f}", "-t", f"{(hi - lo) / 1000:.3f}",
             "-c:v", "libx264", "-preset", spec.preset, "-crf", str(spec.crf),
-            "-pix_fmt", "yuv420p", "-r", str(plan.profile.fps), "-c:a", "aac", "-b:a", "192k", "-ar", str(plan.profile.audio_rate),
+            "-pix_fmt", "yuv420p", *SDR_TAGS, "-r", str(plan.profile.fps), "-c:a", "aac", "-b:a", "192k", "-ar", str(plan.profile.audio_rate),
             "-movflags", "+faststart", "-y", str(tmp)]
     t0 = time.time()
     try:
@@ -268,6 +529,7 @@ def render(project: Project, plan: EditPlan, kind: str, on_progress: Callable[[f
         raise
     tmp.replace(out)
     manifest = {"render_id": rid, "kind": spec.kind, "plan_revision": plan.revision, "path": project.rel(out), "sha256": sha256_file(out), "expected_ms": hi - lo, "start_ms": lo, "end_ms": hi, "full": lo == 0 and hi == total_ms, "width": out_w, "height": out_h,
-                "fps": plan.profile.fps, "captions": bool(ass), "seconds_to_render": round(time.time() - t0, 1), "created": time.time(), "graph": project.rel(work / "filter.txt"), "plan_hash": plan_hash(plan), "ffmpeg": ffmpeg_version()}
+                "fps": plan.profile.fps, "captions": bool(ass), "seconds_to_render": round(time.time() - t0, 1), "created": time.time(), "graph": project.rel(work / "filter.txt"), "plan_hash": plan_hash(plan), "ffmpeg": ffmpeg_version(),
+                "loudness": {"mode": loud_mode, "target_lufs": plan.audio.loudness_lufs, "measured": measured, "error": loud_error}}
     atomic_write_json(outdir / f"{rid}.json".replace(f"{rid}.json", f"render_{rid}.json"), manifest)
     return manifest

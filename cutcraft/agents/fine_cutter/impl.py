@@ -101,11 +101,39 @@ class FineCutter(Agent):
             elif ct == "transition.set":
                 notes += self._transitions(sim, scope, p.get("kind", "cut"))
             scope |= {c.id for c in sim.plan.clips} - before_ids   # pieces split from in-scope clips stay in scope
+        punches = self._punch_in(ctx, sim, R)
+        if punches:
+            notes.append(f"hid {len(punches)} jump cut(s) with alternating punch-in ({float(R['punch_in_zoom']):.2f}x)")
         out.ops = sim.ops
         out.decision_notes += notes or ["nothing needed changing: pacing already matches"]
-        out.data = {"ops": len(sim.ops), "duration_before_ms": plan_duration_ms(ctx.plan), "duration_after_ms": sim.dur, "beat_sync": marks}
+        out.data = {"ops": len(sim.ops), "duration_before_ms": plan_duration_ms(ctx.plan), "duration_after_ms": sim.dur, "beat_sync": marks, "punch_ins": punches}
         out.handoffs["captioner"] = "Timing changed: re-check caption grouping." if sim.ops else "No timing change."
         return out
+
+    def _punch_in(self, ctx: AgentContext, sim: Sim, R: dict) -> list[dict]:
+        """Hide jump cuts this task created or touched: adjacent same-take pieces with a removed gap and the same
+        framing alternate zoom levels, so the cut reads as an intentional punch-in instead of a skip."""
+        before = {c.id: c.model_dump() for c in ctx.plan.clips}
+        changed = {c.id for c in sim.plan.clips if before.get(c.id) != c.model_dump()}
+        gap_min, zoom = R["jump_cut_min_gap_ms"], float(R["punch_in_zoom"])
+        done: list[dict] = []
+        placed = layout(sim.plan)
+        for p, nxt in zip(placed, placed[1:]):
+            cur = {c.id: c for c in sim.plan.clips}      # re-read: earlier punch-ins in this pass change zoom
+            a, b = cur.get(p.clip.id), cur.get(nxt.clip.id)
+            if a is None or b is None or a.asset_id != b.asset_id or b.transition_in.kind != "cut":
+                continue
+            if b.src_in_ms - a.src_out_ms <= gap_min or not ({a.id, b.id} & changed):
+                continue
+            if b.crop.mode != "fill" or a.crop.path or b.crop.path:
+                continue
+            if abs(a.crop.zoom - b.crop.zoom) > 1e-6:
+                continue                                  # already alternating
+            if abs(b.crop.zoom - 1.0) > 1e-6 or b.id in sim.locked:
+                continue                                  # preserve custom framing and locked clips
+            if sim.try_("set_crop", {"clip_id": b.id, "zoom": zoom}):
+                done.append({"clip_id": b.id, "after_clip_id": a.id, "zoom": zoom})
+        return done
 
     # ------------------------------------------------------------------------------------------ operations
     def _remove(self, sim: Sim, scope: set, whole: bool) -> list[str]:

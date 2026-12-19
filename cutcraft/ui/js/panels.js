@@ -1,7 +1,7 @@
 "use strict";
-/* Left tabs (Media / Story / Sounds / Assistant) and the right-hand inspector. */
+/* Left tabs (Media / Transcript / Story / Sounds / Assistant) and the right-hand inspector. */
 const FX_OPTS = [["none", "None"], ["clean_voice", "Clean voice - EQ + gentle compression"], ["podcast", "Podcast - warm and punchy"], ["radio", "Radio - narrow band"], ["warm", "Warm - softer top end"], ["denoise", "Denoise - reduce hiss and hum"]];
-const TABS = [["media", "Media"], ["story", "Story"], ["sounds", "Sounds"], ["ai", "Assistant"]];
+const TABS = [["media", "Media"], ["transcript", "Transcript"], ["story", "Story"], ["sounds", "Sounds"], ["ai", "Assistant"]];
 const EXAMPLES = ["Tighten the pauses", "Make captions larger", "Lower the music", "Open with the strongest hook", "Add a title: Stop underpricing"];
 
 const jobBar = (...kinds) => { const j = S.job; if (!j || (kinds.length && !kinds.includes(j.kind))) return ""; const pct = Math.round((j.progress || 0) * 100); return `<div class="small muted jobline">${esc(j.stage || "queued")}${j.message ? " - " + esc(j.message) : ""}</div><div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>`; };
@@ -12,7 +12,7 @@ function renderLeft() {
   $("tabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; renderLeft(); }));
   const body = $("tabBody");
   if (!S.pid) { body.innerHTML = `<div class="empty">Create a project to start.</div>`; return; }
-  ({ media: tabMedia, story: tabStory, sounds: tabSounds, ai: tabAi })[S.tab](body);
+  ({ media: tabMedia, transcript: tabTranscript, story: tabStory, sounds: tabSounds, ai: tabAi })[S.tab](body);
 }
 
 // ------------------------------------------------------------------ Media

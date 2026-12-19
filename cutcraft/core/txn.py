@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from . import ops
 from .contracts import AppliedOp
 from .ops import OpContext, OpError, ToolBeltViolation
-from .schemas import EditPlan
-from .timebase import layout
+from .schemas import EditPlan, EditPlanV3
+from .timebase import layout, layout_v3
 
 
 class LockViolation(OpError):
@@ -149,6 +149,89 @@ def find_lock_violations(old: EditPlan, new: EditPlan) -> list[str]:
             o_, n_ = _by_id(coll[0]).get(s.element_id), _by_id(coll[1]).get(s.element_id)
             if o_ is not None and (n_ is None or n_.model_dump() != o_.model_dump()):
                 bad.append(f"locked {s.element_type} {str(s.element_id)[-6:]} would be changed")
+    return bad
+
+
+# ------------------------------------------------------------------ locks (data model v3)
+def _v3_track(plan: EditPlanV3, tid: str):
+    return next((t for t in plan.tracks if t.id == tid), None)
+
+
+def _v3_lookup(plan: EditPlanV3) -> dict[str, tuple[str, object]]:
+    return {it.id: (t.id, it) for t in plan.tracks for it in t.items}
+
+
+def _v3_placed(plan: EditPlanV3) -> dict[str, tuple[int, int]]:
+    return {p.item.id: (p.tl_start_ms, p.tl_end_ms) for p in layout_v3(plan)}
+
+
+def find_lock_violations_v3(old: EditPlanV3, new: EditPlanV3) -> list[str]:
+    """Data model v3 counterpart of find_lock_violations: clips, tracks, elements, time ranges and whole plan."""
+    bad: list[str] = []
+    oi, ni = _v3_lookup(old), _v3_lookup(new)
+    op, np_ = _v3_placed(old), _v3_placed(new)
+
+    def _changed(item_id: str, with_place: bool) -> bool:
+        cur = ni.get(item_id)
+        if cur is None or cur[0] != oi[item_id][0] or cur[1].model_dump() != oi[item_id][1].model_dump():
+            return True
+        return with_place and op.get(item_id) != np_.get(item_id)
+
+    # clip.locked is per ClipItem on the video track
+    locked_clips = {it.id for t in old.tracks for it in t.items if getattr(it, "locked", False)}
+    for lk in old.locks:
+        s = lk.scope
+        if s.kind == "clip":
+            locked_clips |= set(s.clip_ids)
+    for cid in locked_clips:
+        if cid in oi and _changed(cid, True):
+            bad.append(f"locked clip {cid[-6:]} would be changed")
+
+    if any(l.scope.kind == "whole" for l in old.locks):
+        if old.model_dump(exclude={"revision", "warnings", "locks"}) != new.model_dump(exclude={"revision", "warnings", "locks"}):
+            bad.append("the whole project is locked")
+
+    for lk in old.locks:
+        if lk.scope.kind != "track" or not lk.scope.track:
+            continue
+        tid = lk.scope.track
+        if _v3_track(old, tid) != _v3_track(new, tid):
+            bad.append(f"the {tid} track is locked")
+        if tid == "captions" and old.captions != new.captions:
+            bad.append("the captions track is locked")
+        if tid == "music":
+            a, b = old.audio, new.audio
+            if (a.music_asset_id, a.music_gain_db, a.music_src_in_ms, a.music_fade_in_ms, a.fade_out_ms, a.ducking) != (
+                b.music_asset_id, b.music_gain_db, b.music_src_in_ms, b.music_fade_in_ms, b.fade_out_ms, b.ducking
+            ):
+                bad.append("the music track is locked")
+        if tid == "dialogue" and old.audio.dialogue_gain_db != new.audio.dialogue_gain_db:
+            bad.append("the dialogue track is locked")
+
+    for lk in old.locks:
+        s = lk.scope
+        if s.kind != "element":
+            continue
+        et, eid = s.element_type, s.element_id
+        if et == "marker":
+            o_ = next((m for m in old.markers if m.id == eid), None)
+            n_ = next((m for m in new.markers if m.id == eid), None)
+            if o_ is not None and (n_ is None or n_.model_dump() != o_.model_dump()):
+                bad.append(f"locked marker {str(eid)[-6:]} would be changed")
+        elif eid in oi:
+            want = {"overlay": "graphic", "sound": "sound", "caption": "caption"}.get(et or "")
+            if oi[eid][1].item_type == want and _changed(eid, False):
+                bad.append(f"locked {et} {str(eid)[-6:]} would be changed")
+
+    for lk in old.locks:
+        s = lk.scope
+        if s.kind != "time_range":
+            continue
+        lo, hi = s.start_ms or 0, s.end_ms or 0
+        for iid, (st, en) in op.items():
+            if st < hi and en > lo and _changed(iid, True):
+                bad.append(f"locked range {lo / 1000:.1f}-{hi / 1000:.1f}s would change item {iid[-6:]}")
+                break
     return bad
 
 

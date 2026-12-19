@@ -1,14 +1,26 @@
-smooth_window: 5
-motion_smooth_window: 11
 key_interval_ms: 400
 max_pan_per_s: 0.45
 max_jerk_per_s2: 5.0           # change of pan speed between keys: smooth, not snappy
-min_subject_share: 0.98
+min_subject_share: 0.98        # share of face samples that must sit inside the safe area
+safe_margin: 0.04              # safe-area inset as a share of the crop window
+headroom: 0.18                 # fraction of crop height kept above the face centre
+lead_room: 0.12                # fraction of crop width placed ahead of horizontal motion
+lead_room_vmax: 0.15           # horizontal speed (frame widths/s) that earns full lead room
 zoom_step: 1.15
 max_zoom: 2.5
 min_track_boxes: 2
-speaker_cover: 0.6            # a track belongs to the speaker if this much of it sits inside their turns
-speaker_exclude_cover: 0.4    # ...and no more than this inside the other speakers' turns
-shake_threshold: 0.02         # measured shot motion that counts as shaky (see estimate_shake)
-stable_smooth_window: 11      # wider smoothing when shaking: the virtual camera glides instead of following jitter
-stable_dead_zone: 0.01        # ignore focus moves smaller than this while stabilising
+speaker_cover: 0.6             # a track belongs to the speaker if this much of it sits inside their turns
+speaker_exclude_cover: 0.4     # ...and no more than this inside the other speakers' turns
+shake_threshold: 0.02          # measured shot motion that counts as shaky (see estimate_shake)
+stable_dead_zone: 0.01         # ignore focus moves smaller than this while stabilising
+one_euro_min_cutoff: 1.2       # One-Euro cutoff (Hz): smooth when still, adaptive when moving
+one_euro_beta: 0.02            # cutoff gain per unit of speed
+one_euro_d_cutoff: 1.0         # cutoff (Hz) of the velocity low-pass
+motion_min_cutoff: 0.8         # coarser smoothing for the motion-centroid fallback
+stable_min_cutoff: 0.08        # strongest smoothing when stabilising a shaky shot
+multi_sync_ms: 600             # how far apart face samples may be and still be framed as one wide shot
+emphasis_zoom: 1.25            # punch-in zoom for measured audio emphasis (capped by max_zoom)
+emphasis_min_ms: 300           # shortest emphasis span worth a punch-in
+min_punch_piece_ms: 400        # keep at least this much untouched footage either side of a punch-in
+max_emphasis_punch_ins: 3      # punch-ins per clip
+emphasis_min_overlap: 0.5      # share of a measured emphasis event a punched clip must cover

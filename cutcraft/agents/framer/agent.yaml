@@ -1,15 +1,15 @@
 id: framer
-version: 0.3.0
+version: 0.4.0
 role: Framer
 kind: deterministic
 skill_pack: agents/framer
-skill_version: 3
+skill_version: 4
 resource_class: light
 mutates_plan: true
-reads: [plan, faces, speakers, shots]
+reads: [plan, faces, speakers, shots, scenes]
 tools: [get_faces, get_speakers, estimate_shake]
-ops: [set_crop_path, set_crop]
-gates: [subject_in_frame, active_speaker_framed, framing_smooth, locked_regions_untouched]
+ops: [set_crop_path, set_crop, split_clip]
+gates: [subject_in_frame, active_speaker_framed, framing_smooth, emphasis_punch_ins, locked_regions_untouched]
 fallback: null
 timeouts: {task_s: 180}
-notes: "Follows the clip's measured speaker when one face track can be tied to that speaker, else the largest subject. A static two-shot where both faces are always visible needs visual speaker detection (not built): the framer keeps the dominant subject and says the mapping was ambiguous. When the measured shot motion is high, the virtual camera is stabilised by widening the crop-path smoothing and ignoring sub-threshold moves (crop only: no pixel warping)."
+notes: "Follows the clip's measured speaker when one face track can be tied to that speaker, else a wide two-person shot when both faces fit inside the safe area, else the largest subject. The crop path uses One-Euro smoothing with headroom/lead-room offsets, keeps faces inside the 4% safe area, resets at scene cuts and is bounded in pan speed and jerk. When the measured shot motion is high, the virtual camera is stabilised with a lower One-Euro cutoff and a dead zone (crop only: no pixel warping). An emphasis request splits the clip around measured audio emphasis spans (word-boundary snapped) and punches the middle piece in. A static two-shot where both faces are always visible and do not fit a wide crop still needs visual speaker detection for angle choice: the framer keeps the dominant subject and says the mapping was ambiguous."

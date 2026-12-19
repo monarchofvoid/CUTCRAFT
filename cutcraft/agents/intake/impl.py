@@ -35,6 +35,10 @@ class IntakeAgent(Agent):
                 problems.append(f"low resolution ({probe['width']}x{probe['height']})")
             if not integ["ok"]:
                 problems.append("decode errors: " + "; ".join(integ["errors"]))
+            if probe.get("hdr"):
+                problems.append(f"HDR source ({probe.get('colour_transfer') or probe.get('colour_primaries')}, {probe.get('bit_depth')}-bit): tone-mapped to SDR for proxy and export")
+            if abs(probe.get("av_offset_ms", 0)) > ctx.rules["warn_av_offset_ms"]:
+                problems.append(f"audio starts {probe['av_offset_ms']} ms from video")
             health[a.asset_id] = {"name": a.original_filename, "status": "unusable" if not integ["ok"] else "warning" if problems else "ok", "problems": problems, "probe": probe, "integrity": integ}
         if len(rates) > 1:
             out.warnings.append(f"clips have different frame rates ({', '.join(str(r) for r in sorted(rates))} fps); output uses the project rate")
@@ -48,6 +52,8 @@ class IntakeAgent(Agent):
         if any(h["probe"]["vfr"] for h in health.values()):
             out.handoffs["transcriber"] = "A source has variable frame rate; the audio clock is authoritative."
             out.handoffs["renderer"] = "A source has variable frame rate; proxies were normalised to a constant rate."
+        if any(h["probe"].get("hdr") for h in health.values()):
+            out.handoffs["renderer"] = "HDR sources are tone-mapped to SDR (bt709) for proxy and export."
         out.artifacts.append("analysis/asset_health.json")
         out.blackboard["asset_health"] = {k: v["status"] for k, v in health.items()}
         out.cached = cached

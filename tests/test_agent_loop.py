@@ -151,7 +151,7 @@ def test_the_colorist_asks_for_one_answer_because_it_already_has_the_measurement
     p, asset = env["project"], env["asset"]
     plan = EditPlan(project_id=p.id, brief=Brief(text="a launch film for a design studio"),
                     clips=[Clip(id="c1", asset_id=asset.asset_id, src_in_ms=0, src_out_ms=min(4000, asset.duration_ms))])
-    belt = ToolBelt("colorist", ["measure_colour", "get_colour"], p)
+    belt = ToolBelt("colorist", ["measure_colour", "get_colour", "color_scopes"], p)
     p2 = Script({"look": "luxury", "intensity": 0.4, "note": "premium"})
     ctx = _ctx(belt, p2, project=p, plan=plan)
     ctx.rules = get_registry().get("colorist").rules

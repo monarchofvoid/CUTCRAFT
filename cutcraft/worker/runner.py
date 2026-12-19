@@ -10,6 +10,7 @@ from typing import Callable
 from ..analysis.pipeline import run_analysis
 from ..brain.planner import generate_plan, revise_plan
 from ..brain.providers.base import get_provider
+from ..config import get_settings
 from ..core.store import JobDB, Workspace
 from ..qc.checks import run_qc
 from ..render.ffmpeg_renderer import render
@@ -52,23 +53,24 @@ class JobRunner:
 
     @staticmethod
     def _generate(project, params, prog):
-        plan = generate_plan(project, params.get("brief", ""), get_provider(), target_duration_s=params.get("target_duration_s"), aspect=params.get("aspect"), progress=prog)
+        plan = generate_plan(project, params.get("brief", ""), get_provider(role="director"), target_duration_s=params.get("target_duration_s"), aspect=params.get("aspect"), progress=prog)
         return {"revision": plan.revision, "clips": len(plan.clips), "warnings": plan.warnings}
 
     @staticmethod
     def _revise(project, params, prog):
         prog("revise", 0.2, "asking the editor brain")
-        return revise_plan(project, params.get("feedback", ""), get_provider())
+        return revise_plan(project, params.get("feedback", ""), get_provider(role="director"))
 
     @staticmethod
     def _render(project, params, prog):
         plan = project.plan()
         if plan is None:
             raise ValueError("nothing to render yet")
+        render_plan = project.plan_v3() if get_settings().plan_v3 else plan
         kind = "final" if params.get("kind") == "final" else "preview"
         start = int(params.get("start_ms") or 0)
         end = int(params["end_ms"]) if params.get("end_ms") is not None else None
-        man = render(project, plan, kind, lambda f: prog("render", f * 0.9, f"encoding {kind}"), start_ms=start, end_ms=end)
+        man = render(project, render_plan, kind, lambda f: prog("render", f * 0.9, f"encoding {kind}"), start_ms=start, end_ms=end)
         if not man["full"]:
             return {"render": man, "qc": None}  # a range has no plan-length contract to check
         prog("qc", 0.93, "running quality checks")

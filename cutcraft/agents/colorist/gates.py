@@ -1,7 +1,55 @@
 from __future__ import annotations
 
-from ...media.colour import apply_rgb, clip_colour, delta_e, effective, hue_sat
+from math import isfinite
+
+from ...core.store import read_json
+from ...media.colour import HUE_BINS, LUMA_BINS, apply_rgb, clip_colour, delta_e, effective, hue_sat
 from ..gates import GateContext, bad, gate, ok, skip
+
+
+@gate("color_scopes_valid")
+def color_scopes_valid(c: GateContext):
+    """Per-shot luma histogram and vectorscope summary must match the measured scenes and cached colour report."""
+    scopes = (c.output.data.get("scopes") if c.output is not None else None) or {}
+    ran = {aid: x for aid, x in scopes.items() if isinstance(x, dict) and x.get("provider", "none") != "none"}
+    if not ran:
+        return skip("color_scopes_valid", "no measured colour scopes")
+    checked = 0
+    for aid, info in ran.items():
+        rep = read_json(c.project.analysis_path(f"colour_{aid}.json"), None)
+        shots = rep.get("shots") if isinstance(rep, dict) else None
+        if not isinstance(shots, list) or rep.get("provider") != info.get("provider"):
+            return bad("color_scopes_valid", "missing or mismatched colour report", info.get("provider"), aid)
+        if len(shots) != info.get("shots"):
+            return bad("color_scopes_valid", f"{len(shots)} shot(s) in report", f"{info.get('shots')} measured", aid)
+        scenes = sorted((s for s in c.project.load_scenes() if s.asset_id == aid), key=lambda s: s.start_ms)
+        if len(shots) != len(scenes):
+            return bad("color_scopes_valid", f"{len(shots)} shot scope(s)", f"{len(scenes)} scene(s)", aid)
+        for s, sc in zip(shots, scenes):
+            if (s.get("shot_id"), s.get("start_ms"), s.get("end_ms")) != (sc.scene_id, sc.start_ms, sc.end_ms):
+                return bad("color_scopes_valid", f"shot {s.get('shot_id')} does not match its scene", "same id and ms", aid)
+            luma, hue = s.get("luma_hist"), s.get("hue_hist")
+            if not isinstance(luma, list) or len(luma) != LUMA_BINS or any(not isinstance(v, (int, float)) or not isfinite(v) or not 0.0 <= v <= 1.0 for v in luma):
+                return bad("color_scopes_valid", f"shot {sc.scene_id}: bad luma histogram", f"{LUMA_BINS} bins in 0..1", aid)
+            if abs(sum(luma) - 1.0) > 2e-3:
+                return bad("color_scopes_valid", f"shot {sc.scene_id}: luma histogram sums to {sum(luma):.4f}", "1.0", aid)
+            if not isinstance(hue, list) or len(hue) != HUE_BINS or any(not isinstance(v, (int, float)) or not isfinite(v) or not 0.0 <= v <= 1.0 for v in hue):
+                return bad("color_scopes_valid", f"shot {sc.scene_id}: bad hue histogram", f"{HUE_BINS} bins in 0..1", aid)
+            if sum(hue) > 1.0 + 2e-3:
+                return bad("color_scopes_valid", f"shot {sc.scene_id}: hue histogram sums to {sum(hue):.4f}", "<= 1.0", aid)
+            u, v = s.get("chroma_u"), s.get("chroma_v")
+            if any(not isinstance(x, (int, float)) or not isfinite(x) or not -0.5 <= x <= 0.5 for x in (u, v)):
+                return bad("color_scopes_valid", f"shot {sc.scene_id}: chroma ({u}, {v})", "finite in -0.5..0.5", aid)
+            for k in ("chroma_radius", "chroma_spread"):
+                x = s.get(k)
+                if not isinstance(x, (int, float)) or not isfinite(x) or not 0.0 <= x <= 1.0:
+                    return bad("color_scopes_valid", f"shot {sc.scene_id}: {k} {x}", "finite in 0..1", aid)
+            for k in ("clipped_highlights", "crushed_shadows"):
+                x = s.get(k)
+                if not isinstance(x, (int, float)) or not isfinite(x) or not 0.0 <= x <= 1.0:
+                    return bad("color_scopes_valid", f"shot {sc.scene_id}: {k} {x}", "finite in 0..1", aid)
+            checked += 1
+    return ok("color_scopes_valid", f"{checked} shot scope(s) validated")
 
 
 @gate("shots_matched")

@@ -20,9 +20,13 @@ from cutcraft.orchestrator.master import load_template
 from cutcraft.render.ffmpeg_renderer import SPECS, build_graph, render
 from cutcraft.tools.registry import ToolBelt
 
-RULES = {"smooth_window": 5, "motion_smooth_window": 11, "key_interval_ms": 400, "max_pan_per_s": 0.45, "max_jerk_per_s2": 5.0,
-         "min_subject_share": 0.98, "zoom_step": 1.15, "max_zoom": 2.5, "min_track_boxes": 2, "shake_threshold": 0.02,
-         "stable_smooth_window": 11, "stable_dead_zone": 0.01}
+RULES = {"key_interval_ms": 400, "max_pan_per_s": 0.45, "max_jerk_per_s2": 5.0, "min_subject_share": 0.98,
+         "safe_margin": 0.04, "headroom": 0.18, "lead_room": 0.12, "lead_room_vmax": 0.15, "zoom_step": 1.15,
+         "max_zoom": 2.5, "min_track_boxes": 2, "speaker_cover": 0.6, "speaker_exclude_cover": 0.4,
+         "shake_threshold": 0.02, "stable_dead_zone": 0.01, "one_euro_min_cutoff": 1.2, "one_euro_beta": 0.02,
+         "one_euro_d_cutoff": 1.0, "motion_min_cutoff": 0.8, "stable_min_cutoff": 0.08, "multi_sync_ms": 600,
+         "emphasis_zoom": 1.25, "emphasis_min_ms": 300, "min_punch_piece_ms": 400, "max_emphasis_punch_ins": 3,
+         "emphasis_min_overlap": 0.5}
 
 
 def _boxes(y=0.5, x0=0.2, x1=0.8, n=21):
@@ -128,8 +132,9 @@ def test_shaky_footage_widens_the_smoothing_and_keeps_the_gate_green():
     new = _apply(plan, project, out)
     assert out.data["stabilized"] == 1 and "stabilized" in out.decision_notes[0]
     assert new.clips[0].crop.path[0].t_ms == 0 and new.clips[0].crop.path[-1].t_ms == 8000
-    # the jitter is gone: the widened window averages it out and the dead zone drops the rest, so the camera holds still
-    assert len(new.clips[0].crop.path) == 2 and new.clips[0].crop.path[0].focus_x == new.clips[0].crop.path[1].focus_x
+    # the strong One-Euro cutoff damps the +-0.04 jitter to a slow <0.03 drift and the dead zone holds the final key still
+    xs = [k.focus_x for k in new.clips[0].crop.path]
+    assert max(xs) - min(xs) < 0.03 and len(xs) <= 4 and xs[-1] == xs[-2]
     assert _gate("framing_smooth", new, project).status in ("passed", "skipped")
 
 

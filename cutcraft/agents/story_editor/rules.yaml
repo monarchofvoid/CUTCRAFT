@@ -3,3 +3,5 @@ duration_tolerance_floor_ms: 5000
 duration_tolerance_share: 0.35
 sentence_pause_ms: 700
 weak_hook_score: 0.31
+embed_topic_cosine: 0.45         # candidate moments at or above this cosine share a topic cluster
+embed_near_duplicate_cosine: 0.82  # at or above this cosine counts as a repeated take / repeated point

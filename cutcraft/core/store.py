@@ -21,8 +21,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from .migrations import migrate_plan
-from .schemas import EditPlan, BeatGrid, Diarisation, FaceTrack, MediaAsset, MulticamGroup, Transcript, Candidate, Scene, ShotColour, ShotInfo, Span, SCHEMA_VERSION, BrandKit, Treatment
+from ..config import get_settings
+from .migrations import legacy_from_v3, migrate_plan, migrate_plan_v3
+from .schemas import (
+    BeatGrid, BrandKit, Candidate, Diarisation, EditPlan, EditPlanV3, FaceTrack, MediaAsset, MulticamGroup,
+    SCHEMA_VERSION, SCHEMA_VERSION_V3, Scene, ShotColour, ShotInfo, Span, Transcript, Treatment,
+)
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 SUBDIRS = [
@@ -196,10 +200,35 @@ class Project:
         return [Span.model_validate(s) for s in read_json(self.analysis_path(f"silences_{asset_id}.json"), [])]
 
     # ---- edit plan + undo history
-    def plan(self) -> EditPlan | None:
+    def _migrate_to_v3(self, d: dict) -> dict:
+        out, changed = migrate_plan_v3(d)
+        if changed:
+            bak = self.root / "editplan.pre-3.0.bak.json"
+            if not bak.exists():
+                shutil.copy2(self.root / "editplan.json", bak)
+            atomic_write_json(self.root / "editplan.json", out)
+        return out
+
+    def plan_v3(self) -> EditPlanV3 | None:
+        """Load (and on first read migrate + back up, then persist) the plan as v3. Independent of the flag."""
         d = read_json(self.root / "editplan.json")
         if not d:
             return None
+        if d.get("schema_version") != SCHEMA_VERSION_V3:
+            d = self._migrate_to_v3(d)
+        return EditPlanV3.model_validate(d)
+
+    def plan(self) -> EditPlan | None:
+        """Legacy 1.7 view for the existing API/ops/agents. With CUTCRAFT_PLAN_V3=1 a legacy file is migrated to
+        v3 on first read; a stored v3 file is always shown through the lossless 1.7 compatibility view."""
+        d = read_json(self.root / "editplan.json")
+        if not d:
+            return None
+        if d.get("schema_version") == SCHEMA_VERSION_V3:
+            return EditPlan.model_validate(legacy_from_v3(d))
+        if get_settings().plan_v3:
+            d = self._migrate_to_v3(d)
+            return EditPlan.model_validate(legacy_from_v3(d))
         d, changed = migrate_plan(d)
         if changed:  # back up the old file once, then persist the migrated plan
             bak = self.root / f"editplan.pre-{SCHEMA_VERSION}.bak.json"
@@ -209,17 +238,25 @@ class Project:
         return EditPlan.model_validate(d)
 
     def load_snapshot(self, fname: str) -> EditPlan:
-        d, _ = migrate_plan(read_json(self.root / "history" / fname))
+        d = read_json(self.root / "history" / fname)
+        if d.get("schema_version") == SCHEMA_VERSION_V3:
+            return EditPlan.model_validate(legacy_from_v3(d))
+        d, _ = migrate_plan(d)
         return EditPlan.model_validate(d)
 
     def _hist(self) -> dict:
         return read_json(self.root / "history" / "index.json", {"cursor": -1, "entries": []})
 
-    def commit_plan(self, plan: EditPlan, label: str, actor: str, op: dict | None = None, meta: dict | None = None) -> EditPlan:
-        """Persist a new revision. Truncates any redo tail, appends to oplog.jsonl."""
+    def commit_plan(self, plan: EditPlan | EditPlanV3, label: str, actor: str, op: dict | None = None,
+                    meta: dict | None = None) -> EditPlan | EditPlanV3:
+        """Persist a new revision. Truncates any redo tail, appends to oplog.jsonl. With CUTCRAFT_PLAN_V3=1 a legacy
+        EditPlan is stored as v3 and the legacy view is returned so existing callers/APIs do not change."""
+        legacy_in = isinstance(plan, EditPlan)
         with self._lock:
             h = self._hist()
             keep = h["entries"][: h["cursor"] + 1]
+            if legacy_in and get_settings().plan_v3:
+                plan = EditPlanV3.model_validate(migrate_plan_v3(plan.model_dump())[0])
             plan = plan.model_copy(update={"revision": (keep[-1]["rev"] + 1) if keep else 1})
             fname = f"{plan.revision:05d}.json"
             atomic_write_json(self.root / "history" / fname, plan.model_dump())
@@ -229,6 +266,8 @@ class Project:
             atomic_write_json(self.root / "editplan.json", plan.model_dump())
             with open(self.root / "oplog.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"rev": plan.revision, "label": label, "actor": actor, "op": op, "ts": time.time(), **(meta or {})}) + "\n")
+            if legacy_in and isinstance(plan, EditPlanV3):
+                return EditPlan.model_validate(legacy_from_v3(plan))
             return plan
 
     def _move(self, delta: int) -> EditPlan | None:
@@ -238,10 +277,19 @@ class Project:
             if c < 0 or c >= len(h["entries"]):
                 return None
             h["cursor"] = c
-            plan = self.load_snapshot(h["entries"][c]["file"])
+            d = read_json(self.root / "history" / h["entries"][c]["file"])
+            if d.get("schema_version") == SCHEMA_VERSION_V3:
+                shared = EditPlanV3.model_validate(d)
+                view = EditPlan.model_validate(legacy_from_v3(shared))
+                doc = shared.model_dump()
+            else:
+                doc, _ = migrate_plan(d)
+                view = EditPlan.model_validate(doc)
+                if get_settings().plan_v3:  # keep editplan.json on v3 while the flag is on
+                    doc = migrate_plan_v3(doc)[0]
             atomic_write_json(self.root / "history" / "index.json", h)
-            atomic_write_json(self.root / "editplan.json", plan.model_dump())
-            return plan
+            atomic_write_json(self.root / "editplan.json", doc)
+            return view
 
     def undo(self) -> EditPlan | None:
         return self._move(-1)
@@ -464,7 +512,9 @@ class Workspace:
                 if not n.startswith("project/") or n.startswith("/") or ".." in n.split("/") or ":" in n.split("/")[0]:
                     raise ValueError(f"unsafe or foreign path in archive: {i.filename[:60]}")
                 rel = n[len("project/"):]
-                if rel not in self.ALLOWED_TOP and not rel.startswith(self.ALLOWED_DIRS):
+                if rel not in self.ALLOWED_TOP and not rel.startswith(self.ALLOWED_DIRS) and not (
+                    "/" not in rel and rel.startswith("editplan.pre-") and rel.endswith(".bak.json")
+                ):
                     raise ValueError(f"unexpected file in archive: {rel[:60]}")
                 names.append((i, rel))
             if sum(i.file_size for i, _ in names) > max_bytes:

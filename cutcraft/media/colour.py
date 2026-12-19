@@ -1,8 +1,10 @@
 """Per-shot colour measurement and the grade model shared by the colorist, its gates, the renderer and QA.
 
 Frames are decoded at 2 fps / 160x90 in sRGB and averaged per shot; the skin sample is only taken when a real face
-detector ran (the motion fallback has no face box to sample). The gate prediction (`apply_rgb`) is an approximation of
-the FFmpeg `eq`/`colorbalance` chain - good enough to compare shots and protect skin hue, not a calibrated colourimeter.
+detector ran (the motion fallback has no face box to sample). Each shot also gets a luma histogram and vectorscope
+summary (mean Cb/Cr, chroma radius/spread, 12-bin hue histogram and clipped highlight/shadow shares). The gate
+prediction (`apply_rgb`) is an approximation of the FFmpeg `eq`/`colorbalance` chain - good enough to compare shots
+and protect skin hue, not a calibrated colourimeter.
 """
 from __future__ import annotations
 
@@ -18,6 +20,9 @@ from .ffmpeg import ffmpeg
 
 FPS = 2.0
 W, H = 160, 90
+LUMA_BINS, HUE_BINS = 16, 12
+CHROMA_HUE_MIN = 0.02  # chroma magnitude below this counts as neutral on the vectorscope
+CLIP_HIGH, CLIP_LOW = 0.98, 0.02
 # look -> (brightness, contrast multiplier, saturation multiplier, temperature)
 LOOKS: dict[str, tuple[float, float, float, float]] = {
     "none": (0.0, 1.0, 1.0, 0.0),
@@ -56,6 +61,34 @@ def _skin(frame: np.ndarray, box) -> tuple[float, float, float] | None:
     return float(m[0]), float(m[1]), float(m[2])
 
 
+def measure_scopes(frames: np.ndarray) -> dict:
+    """Luma histogram + vectorscope summary over a shot's sampled RGB frames (N x H x W x 3, 0..1)."""
+    flat = frames.reshape(-1, 3).astype(np.float64)
+    r, g, b = flat[:, 0], flat[:, 1], flat[:, 2]
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    cb = (b - y) / 1.8556
+    cr = (r - y) / 1.5748
+    total = max(1, y.size)
+    luma_hist, _ = np.histogram(y, bins=LUMA_BINS, range=(0.0, 1.0))
+    radius = np.sqrt(cb * cb + cr * cr)
+    chroma = radius >= CHROMA_HUE_MIN
+    hue_counts = np.zeros(HUE_BINS, dtype=np.int64)
+    if np.any(chroma):
+        hue = np.degrees(np.arctan2(cr[chroma], cb[chroma])) % 360.0
+        bins = np.minimum((hue / (360.0 / HUE_BINS)).astype(int), HUE_BINS - 1)
+        np.add.at(hue_counts, bins, 1)
+    return {
+        "luma_hist": [round(float(v) / total, 5) for v in luma_hist],
+        "chroma_u": round(float(cb.mean()), 4),
+        "chroma_v": round(float(cr.mean()), 4),
+        "chroma_radius": round(float(radius.mean()), 4),
+        "chroma_spread": round(float(np.sqrt(cb.var() + cr.var())), 4),
+        "hue_hist": [round(float(v) / total, 5) for v in hue_counts],
+        "clipped_highlights": round(float(np.mean(y >= CLIP_HIGH)), 4),
+        "crushed_shadows": round(float(np.mean(y <= CLIP_LOW)), 4),
+    }
+
+
 def measure_colour(project: Project, asset: MediaAsset) -> tuple[str, list[ShotColour]]:
     """Returns (provider, shots); 'none' means no scenes or frames - callers must not pretend."""
     scenes = sorted((s for s in project.load_scenes() if s.asset_id == asset.asset_id), key=lambda s: s.start_ms)
@@ -82,7 +115,7 @@ def measure_colour(project: Project, asset: MediaAsset) -> tuple[str, list[ShotC
                                 luma=round(float(0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2]), 4),
                                 saturation=round(sat, 4),
                                 skin_r=None if skin is None else round(skin[0], 4), skin_g=None if skin is None else round(skin[1], 4),
-                                skin_b=None if skin is None else round(skin[2], 4)))
+                                skin_b=None if skin is None else round(skin[2], 4), **measure_scopes(fs)))
     return "rgb_frames", shots
 
 

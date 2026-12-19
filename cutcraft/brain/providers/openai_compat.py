@@ -2,23 +2,53 @@
 The backend owns prompts, schema validation and retries (the browser never talks to the model)."""
 from __future__ import annotations
 
+import base64
 import json
+from pathlib import Path
 
 import httpx
 
 from ...config import Settings
-from .base import OpList, RevisionProposal, RunProposal, StorySelection, extract_json
+from .base import OpList, RevisionProposal, RunProposal, StorySelection, ToolCall, ToolTurn, extract_json
 
 SYSTEM = ("You are the editorial brain of a video editor. You decide WHAT to cut; deterministic tools decide HOW. "
           "Reply with ONE JSON object only. Never invent ids, timestamps or tool names - use only what you are given.")
 
 
+def _openai_tools(tools: list[dict]) -> list[dict]:
+    """Accept simple {name, description, parameters} descriptors or pass OpenAI function tools through unchanged."""
+    out: list[dict] = []
+    for t in tools:
+        if t.get("type") == "function" and isinstance(t.get("function"), dict):
+            out.append(t)
+        else:
+            out.append({"type": "function", "function": {
+                "name": t["name"],
+                "description": t.get("description", ""),
+                "parameters": t.get("parameters") or t.get("params") or {"type": "object", "properties": {}},
+            }})
+    return out
+
+
+_IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+
+
+def image_url(ref: str | Path) -> str:
+    """Remote URLs and data URLs pass through; a local image path is inlined as a base64 data URL."""
+    if isinstance(ref, str) and ref.startswith(("http://", "https://", "data:")):
+        return ref
+    path = Path(ref)
+    mime = _IMAGE_MIME.get(path.suffix.lower(), "application/octet-stream")
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
 class OpenAICompatProvider:
-    def __init__(self, s: Settings):
-        self.base = s.llm_base_url.rstrip("/")
-        self.model = s.llm_model
+    def __init__(self, s: Settings, role: str = "director"):
+        self.base = (s.embed_base_url if role == "embed" and s.embed_base_url else s.llm_base_url).rstrip("/")
+        self.role = role
+        self.model = s.model_for(role)
         self.key = s.llm_api_key
-        self.timeout = s.llm_timeout_s
+        self.timeout = s.embed_timeout_s if role == "embed" else s.llm_timeout_s
         self.name = f"openai_compat:{self.model}"
 
     def reachable(self) -> bool:
@@ -94,6 +124,86 @@ class OpenAICompatProvider:
     def chat_json(self, system: str, user: str) -> dict:
         """One reasoning step for an agent: its own system prompt (charter + skill), one JSON answer."""
         return self._chat(user, system=system)
+
+    def chat_structured(self, system: str, user: str, schema):
+        """Schema-constrained answer validated into `schema`. Asks for a strict json_schema response first and
+        falls back to JSON mode when the server rejects that field."""
+        rf: dict = {"type": "json_schema", "json_schema": {"name": getattr(schema, "__name__", "Answer"), "schema": schema.model_json_schema(), "strict": True}}
+        last = ""
+        for attempt in range(3):
+            msg = user if attempt == 0 else f"{user}\n\nYour previous reply was invalid ({last}). Reply with valid JSON only."
+            body = {"model": self.model, "temperature": 0.2, "response_format": rf,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": msg}]}
+            r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
+            if r.status_code in (400, 422) and rf.get("type") == "json_schema":
+                rf = {"type": "json_object"}  # server does not know json_schema; validate client-side instead
+                body["response_format"] = rf
+                r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
+            r.raise_for_status()
+            try:
+                return schema.model_validate(extract_json(r.json()["choices"][0]["message"]["content"]))
+            except Exception as e:  # noqa: BLE001
+                last = str(e)[:120]
+        raise ValueError(f"model returned no valid {getattr(schema, '__name__', 'answer')} after 3 attempts: {last}")
+
+    def chat_tools(self, system: str, user: str, tools: list[dict]) -> ToolTurn:
+        """One native tool-calling turn. The returned calls are only requests: the caller validates names and
+        parameters against its own registry and tool belt before doing anything."""
+        body = {"model": self.model, "temperature": 0.2, "tools": _openai_tools(tools), "tool_choice": "auto",
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
+        r.raise_for_status()
+        msg = r.json()["choices"][0]["message"]
+        calls: list[ToolCall] = []
+        for tc in msg.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            args = fn.get("arguments", "{}")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except Exception:  # noqa: BLE001
+                    args = {}
+            if not isinstance(args, dict):
+                args = {}
+            if fn.get("name"):
+                calls.append(ToolCall(id=str(tc.get("id") or ""), name=str(fn["name"]), arguments=args))
+        content = msg.get("content")
+        return ToolTurn(content=content if isinstance(content, str) else "", tool_calls=calls)
+
+    def describe_frames(self, images: list[str | Path], prompt: str) -> str:
+        """One vision-model answer about one or more frames (paths, URLs or data URLs). The prompt decides what to ask
+        for; callers still validate anything they parse out of the text."""
+        if not images:
+            raise ValueError("describe_frames needs at least one image")
+        content: list[dict] = [{"type": "text", "text": prompt}]
+        content += [{"type": "image_url", "image_url": {"url": image_url(img)}} for img in images]
+        body = {"model": self.model, "temperature": 0.2,
+                "messages": [{"role": "user", "content": content}]}
+        r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
+        r.raise_for_status()
+        text = r.json()["choices"][0]["message"].get("content")
+        return text if isinstance(text, str) else ""
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        """OpenAI-compatible POST /embeddings. Rows are ordered by `index` when given so they match the input order."""
+        if not texts:
+            return []
+        body = {"model": self.model, "input": texts}
+        r = httpx.post(f"{self.base}/embeddings", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
+        r.raise_for_status()
+        rows = r.json().get("data")
+        if not isinstance(rows, list) or len(rows) != len(texts):
+            count = len(rows) if isinstance(rows, list) else "no"
+            raise ValueError(f"embedding response has {count} row(s) for {len(texts)} text(s)")
+        if all(isinstance(row, dict) and isinstance(row.get("index"), int) for row in rows):
+            rows = sorted(rows, key=lambda row: row["index"])
+        out: list[list[float]] = []
+        for row in rows:
+            emb = row.get("embedding") if isinstance(row, dict) else None
+            if not isinstance(emb, list) or not emb:
+                raise ValueError("embedding response row has no vector")
+            out.append([float(v) for v in emb])
+        return out
 
     def interpret_intent(self, text: str, schema: dict) -> dict:
         """Intent refinement: the model may only SUGGEST extra must-haves/must-nots, a tone word and assumptions. It never supplies numbers, ids or tool

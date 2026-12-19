@@ -132,9 +132,12 @@ def classify(text: str) -> tuple[list[Directive], list[Unsupported]]:
 
     if re.search(r"\b(re-?frame|auto[- ]?frame|crop|keep (?:me|the subject|the face|my face) in (?:frame|shot)|follow (?:me|the (?:subject|speaker))|face (?:is )?(?:cut off|cropped)|(?:centre|center) me)\b", low):
         ds["framing.auto"] = {}
-    zm = re.search(r"\b(zoom (?:in|out)|punch[- ]?in|closer|close[- ]?up)\b", low)
-    if zm:
-        ds["framing.focus"] = {"action": "out" if "out" in zm.group(1) else "in"}
+    if re.search(r"\bpunch[- ]?ins?\b", low):
+        ds["framing.focus"] = {"action": "punch_in"}
+    else:
+        zm = re.search(r"\b(zoom (?:in|out)|closer|close[- ]?up)\b", low)
+        if zm:
+            ds["framing.focus"] = {"action": "out" if "out" in zm.group(1) else "in"}
 
     sp = re.search(r"\b(slow[- ]?mo(?:tion)?|speed (?:up|down)|faster|slower|speed ramp|ramp|time[- ]?lapse|half[- ]?speed)\b", low)
     if sp and not ({"timing.tighten", "timing.loosen"} & set(ds) and "mo" not in sp.group(1)):

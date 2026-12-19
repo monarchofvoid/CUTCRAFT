@@ -1,5 +1,9 @@
 energy_hop_ms: 100
 energy_length_slack: 3          # energy track may differ from duration/hop by this many hops
 quiet_source_db: -45            # median energy below this is reported as 'very quiet'
+min_mean_confidence: 0.5        # mean confidence of the 1 s speech/music/noise/silence labels
+max_event_share: 0.25           # breath + lip-smack + laughter + emphasis candidates may cover at most this share
 bpm_min: 40                     # a beat grid outside this range is not trusted
 bpm_max: 220
+min_section_ms: 4000            # a music section shorter than this is not trusted
+section_slack_ms: 500           # section edges may differ from duration/min length by this much

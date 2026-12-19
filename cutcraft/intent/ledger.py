@@ -35,7 +35,7 @@ def build_requirements(spec: IntentSpec, ctx: Any = None) -> list[Requirement]:
         hard = spec.max_duration_source == "user"
         r.append(_req("duration_max", f"Never longer than {spec.max_duration_s}s.", "duration_max", {"max_s": spec.max_duration_s}, severity="MUST" if hard else "SHOULD",
                       source="user" if hard else "platform_default", owners=["fine_cutter", "story_editor"]))
-    r.append(_req("loudness", "Loudness is at the platform target (-14 LUFS, within 1.5 LU).", "loudness_target", {"lufs": -14.0, "tolerance_lu": 1.5}, owners=["mixer"]))
+    r.append(_req("loudness", "Loudness is at the platform target (-14 LUFS, within 0.5 LU).", "loudness_target", {"lufs": -14.0, "tolerance_lu": 0.5}, owners=["mixer"]))
     r.append(_req("true_peak", "No clipping: true peak stays at or below -1 dBTP.", "true_peak_max", {"max_dbtp": -1.0}, owners=["mixer"]))
     r.append(_req("tiny_clips", "No fragment of a clip shorter than 0.3 s.", "no_tiny_clips", {"min_ms": 300}, severity="SHOULD", owners=["fine_cutter"]))
     r.append(_req("colour_range", "Exposure stays in range after the grade.", "colour_in_range", {"min_luma": 0.12, "max_luma": 0.88}, severity="SHOULD", owners=["colorist"]))

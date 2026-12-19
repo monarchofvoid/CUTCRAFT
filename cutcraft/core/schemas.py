@@ -8,12 +8,14 @@ Rules (Phase 1 plan, section 7.4):
 from __future__ import annotations
 
 import re
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SCHEMA_VERSION = "1.7"
+SCHEMA_VERSION_V3 = "3.0"  # data model v3 (plan section 5); persisted only when CUTCRAFT_PLAN_V3 is on
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}  # PQ, HLG
 
 
 class Strict(BaseModel):
@@ -40,7 +42,12 @@ class MediaAsset(Strict):
     pixel_format: Optional[str] = None
     has_audio: bool = False
     has_video: bool = True
-    probe_version: str = "1"
+    probe_version: str = "1"  # "2" = colour/clock fields below were probed
+    colour_primaries: Optional[str] = None
+    colour_transfer: Optional[str] = None
+    colour_space: Optional[str] = None
+    bit_depth: int = 0
+    av_offset_ms: int = 0  # audio stream start minus video stream start (source clock)
     proxy_path: Optional[str] = None
     proxy_width: int = 0
     proxy_height: int = 0
@@ -50,6 +57,10 @@ class MediaAsset(Strict):
     @property
     def fps(self) -> float:
         return self.fps_num / self.fps_den if self.fps_den else 0.0
+
+    @property
+    def is_hdr(self) -> bool:
+        return self.colour_transfer in HDR_TRANSFERS or (self.colour_primaries == "bt2020" and self.bit_depth >= 10)
 
 
 class Word(Strict):
@@ -73,6 +84,26 @@ class Span(Strict):
     end_ms: int
 
 
+class MusicSection(Strict):
+    """One level-based music section. The kind is a heuristic label (intro/verse/drop/outro), not musical ground truth."""
+
+    kind: str
+    start_ms: int
+    end_ms: int
+    mean_db: float = 0.0
+
+
+class LoudnessReport(Strict):
+    """Measured EBU R128 loudness of one asset's audio (derived cache, not truth). provider 'none' when unmeasurable."""
+
+    asset_id: str
+    provider: str = "none"
+    lufs: Optional[float] = None
+    true_peak: Optional[float] = None
+    lra: Optional[float] = None
+    error: str = ""
+
+
 class BeatGrid(Strict):
     """Music pulse measured from the decoded audio. Empty beats_ms means no usable pulse (no beat-sync claims)."""
 
@@ -81,6 +112,9 @@ class BeatGrid(Strict):
     beats_ms: list[int] = Field(default_factory=list)
     provider: str = "none"
     confidence: float = 0.0
+    meter: int = 0  # beats per bar (2/3/4); 0 = no accent stood out
+    downbeats_ms: list[int] = Field(default_factory=list)
+    sections: list[MusicSection] = Field(default_factory=list)
 
 
 class SpeakerTurn(Strict):
@@ -155,10 +189,40 @@ class ShotInfo(Strict):
     exposure: float = 0.0       # mean luma / 255
     motion: float = 0.0         # mean frame-to-frame change (shake/handheld proxy)
     noise: float = 0.0          # mean high-frequency residual (grain proxy)
+    salient_x: float = 0.5      # salient-region centre x (0..1), spectral residual on grey frames
+    salient_y: float = 0.5      # salient-region centre y (0..1)
+    saliency_strength: float = 0.0  # 0..1 peak-vs-median contrast; 0 on a flat frame
+    saliency_area: float = 0.0  # share of the frame above the saliency threshold
+
+
+class ShotCaption(Strict):
+    """One shot's vision-model caption. Derived analysis cache, not truth; an empty caption records an error."""
+
+    shot_id: str
+    asset_id: str
+    start_ms: int
+    end_ms: int
+    caption: str = ""
+    provider: str = ""
+    keyframe_sha256: str = ""
+    error: str = ""
+
+
+class ShotText(Strict):
+    """One shot's vision-model on-screen text. Derived analysis cache, not truth; empty text with no error means none seen."""
+
+    shot_id: str
+    asset_id: str
+    start_ms: int
+    end_ms: int
+    text: str = ""
+    provider: str = ""
+    keyframe_sha256: str = ""
+    error: str = ""
 
 
 class ShotColour(Strict):
-    """One shot's measured colour (0..1 sRGB means) and, with a real face detector, its skin sample."""
+    """One shot's measured colour (0..1 sRGB means), its skin sample with a real face detector, and scopes."""
 
     shot_id: str
     asset_id: str
@@ -172,6 +236,14 @@ class ShotColour(Strict):
     skin_r: Optional[float] = None
     skin_g: Optional[float] = None
     skin_b: Optional[float] = None
+    luma_hist: list[float] = Field(default_factory=list)  # 16 bins over luma 0..1, sums to 1
+    chroma_u: float = 0.0                                 # mean Cb (blue-yellow), -0.5..0.5
+    chroma_v: float = 0.0                                 # mean Cr (red-cyan), -0.5..0.5
+    chroma_radius: float = 0.0                            # mean chroma magnitude (saturation on the vectorscope)
+    chroma_spread: float = 0.0                            # chroma std around the mean (colour diversity)
+    hue_hist: list[float] = Field(default_factory=list)   # 12 bins (30 deg each), sum = chromatic pixel share
+    clipped_highlights: float = 0.0                       # share of pixels with luma >= 0.98
+    crushed_shadows: float = 0.0                          # share of pixels with luma <= 0.02
 
 
 class Candidate(Strict):
@@ -488,6 +560,179 @@ class EditPlan(Strict):
     word_fixes: list[WordFix] = Field(default_factory=list)  # schema 1.2: undoable caption-text corrections
     provenance: dict[str, str] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+
+
+# ----------------------------------------------------------------------------- edit plan v3 (draft, plan section 5)
+# v3 keeps the global caption defaults and master mix at plan level; placed things live as items on tracks.
+# Keyframe times are item-local milliseconds (0 = the item starts playing). Source time stays on the item's
+# src_in_ms/src_out_ms, as in v1.7.
+Ease = Literal["linear", "ease_in", "ease_out", "ease_in_out", "hold"]
+
+
+class Keyframe(Strict):
+    t_ms: int = Field(ge=0)
+    value: float
+    ease: Ease = "linear"
+
+
+Prop = float | list[Keyframe]
+
+
+class Transform(Strict):
+    """Per-item transform; each property is a constant or keyframes. Position is normalised 0..1 (frame centre)."""
+
+    x: Prop = 0.5
+    y: Prop = 0.5
+    scale: Prop = 1.0
+    rotation: Prop = 0.0
+    opacity: Prop = 1.0
+
+    @field_validator("x", "y", "scale", "rotation", "opacity")
+    @classmethod
+    def _keyframes_ordered(cls, v: Prop) -> Prop:
+        if isinstance(v, list):
+            if not v:
+                raise ValueError("keyframes cannot be empty; use a constant value instead")
+            if any(a.t_ms >= b.t_ms for a, b in zip(v, v[1:])):
+                raise ValueError("transform keyframes must be strictly ordered by t_ms")
+        return v
+
+
+class Provenance(Strict):
+    """Who made an item and why. 'unknown' is what migrated pre-v3 items get: v1.7 only recorded provenance per revision."""
+
+    actor: Literal["ai", "user", "unknown"] = "unknown"
+    agent: Optional[str] = None
+    run_id: Optional[str] = None
+    rationale: str = Field(default="", max_length=500)
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    user_touched: bool = False
+
+
+class ClipItem(Clip):
+    item_type: Literal["clip"] = "clip"
+    transform: Transform = Field(default_factory=Transform)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class CaptionItem(Strict):
+    """One caption group on the caption track; `style` overrides the plan's global CaptionStyle when set."""
+
+    item_type: Literal["caption"] = "caption"
+    id: str
+    text: str = Field(default="", max_length=500)
+    start_ms: int = Field(ge=0)  # timeline time
+    end_ms: int = Field(gt=0)
+    words: list[Word] = Field(default_factory=list)  # optional word timings for karaoke highlight
+    style: Optional[CaptionStyle] = None
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    @model_validator(mode="after")
+    def _order(self) -> "CaptionItem":
+        if self.end_ms <= self.start_ms:
+            raise ValueError("caption end must be after start")
+        return self
+
+
+class GraphicItem(Overlay):
+    """A title / lower third on the graphics track; Overlay.kind is its template id for now."""
+
+    item_type: Literal["graphic"] = "graphic"
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class SoundTrackItem(SoundItem):
+    item_type: Literal["sound"] = "sound"
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class AdjustmentItem(Strict):
+    """An effect or grade applied to everything below it."""
+
+    item_type: Literal["adjustment"] = "adjustment"
+    id: str
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    effect: str = Field(max_length=40)
+    params: dict[str, float] = Field(default_factory=dict)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    @model_validator(mode="after")
+    def _order(self) -> "AdjustmentItem":
+        if self.end_ms <= self.start_ms:
+            raise ValueError("adjustment end must be after start")
+        return self
+
+
+TrackItem = Annotated[ClipItem | CaptionItem | GraphicItem | SoundTrackItem | AdjustmentItem, Field(discriminator="item_type")]
+TrackKind = Literal["video", "audio", "caption", "graphics", "music", "sfx"]
+# Canonical track ids are the names locks already use (schema 1.1), so existing track scopes map onto v3 unchanged.
+TRACK_KINDS: dict[str, TrackKind] = {"titles": "graphics", "video": "video", "dialogue": "audio", "captions": "caption", "music": "music", "sfx": "sfx"}
+
+
+class Track(Strict):
+    id: str
+    kind: TrackKind
+    items: list[TrackItem] = Field(default_factory=list)
+    locked: bool = False
+    muted: bool = False
+
+    @model_validator(mode="after")
+    def _items_fit_kind(self) -> "Track":
+        allowed = {
+            "video": (ClipItem, AdjustmentItem), "graphics": (GraphicItem, AdjustmentItem), "caption": (CaptionItem,),
+            "audio": (SoundTrackItem, AdjustmentItem), "music": (SoundTrackItem, AdjustmentItem), "sfx": (SoundTrackItem, AdjustmentItem),
+        }[self.kind]
+        for it in self.items:
+            if not isinstance(it, allowed):
+                raise ValueError(f"{it.item_type} item {it.id} does not belong on a {self.kind} track")
+        return self
+
+
+class Marker(Strict):
+    """Timeline marker: AI note, beat, review flag or user marker. t_ms is timeline time."""
+
+    id: str
+    t_ms: int = Field(ge=0)
+    label: str = Field(default="", max_length=200)
+    kind: Literal["ai_note", "beat", "review", "user"] = "user"
+
+
+def _default_tracks() -> list[Track]:
+    return [Track(id=tid, kind=kind) for tid, kind in TRACK_KINDS.items()]
+
+
+class EditPlanV3(Strict):
+    """Data model v3 (plan 5.2 / Appendix C): tracks of typed items, markers, keyframes and per-item provenance.
+
+    Persisted and loaded behind CUTCRAFT_PLAN_V3; the legacy API/ops see the 1.7 compatibility view. See docs/STATUS.md.
+    """
+
+    schema_version: str = SCHEMA_VERSION_V3
+    project_id: str
+    revision: int = 0
+    profile: OutputProfile = Field(default_factory=OutputProfile)
+    brief: Brief = Field(default_factory=Brief)
+    title: str = ""
+    story: list[str] = Field(default_factory=list)
+    tracks: list[Track] = Field(default_factory=_default_tracks)
+    markers: list[Marker] = Field(default_factory=list)
+    captions: CaptionStyle = Field(default_factory=CaptionStyle)
+    audio: AudioMix = Field(default_factory=AudioMix)
+    locks: list[Lock] = Field(default_factory=list)
+    word_fixes: list[WordFix] = Field(default_factory=list)
+    provenance: dict[str, str] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> "EditPlanV3":
+        tids = [t.id for t in self.tracks]
+        if len(set(tids)) != len(tids):
+            raise ValueError("duplicate track ids")
+        ids = [it.id for t in self.tracks for it in t.items] + [m.id for m in self.markers]
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate item or marker ids")
+        return self
 
 
 # ----------------------------------------------------------------------------- QC

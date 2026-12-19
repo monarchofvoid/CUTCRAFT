@@ -15,6 +15,7 @@ import numpy as np
 from ..core.schemas import MediaAsset, Scene, ShotInfo
 from ..core.store import Project
 from .ffmpeg import ffmpeg
+from .saliency import shot_saliency
 
 FPS = 2.0
 W, H = 160, 90
@@ -75,5 +76,6 @@ def measure_shots(project: Project, asset: MediaAsset) -> tuple[str, list[ShotIn
             exposure=round(float(fs.mean()) / 255, 3),
             motion=round(float(np.mean(diffs)) if diffs else 0.0, 4),
             noise=round(float(np.mean([np.abs(f - _box(f)).mean() for f in fs])) / 255, 4),
+            **shot_saliency(fs),
         ))
     return "luma_laplacian", shots

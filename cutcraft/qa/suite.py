@@ -57,10 +57,13 @@ def build_baseline(project: Project, revision: int | None, scope_clip_ids: list[
     plan = project.revision_plan(revision)
     if plan is None:
         return None
+    from ..core.migrations import migrate_plan_v3
+    from ..core.schemas import EditPlanV3
     from ..render.ffmpeg_renderer import plan_hash
 
     render, want = None, plan_hash(plan)
+    hashes = {want, plan_hash(EditPlanV3.model_validate(migrate_plan_v3(plan.model_dump())[0]))}  # flag-on renders hash v3
     for m in sorted(project.renders(), key=lambda m: m.get("created", 0) or 0):
-        if m.get("plan_revision") == revision and m.get("plan_hash", want) == want and m.get("full", True):
+        if m.get("plan_revision") == revision and m.get("plan_hash", want) in hashes and m.get("full", True):
             render = m   # the newest FULL render of exactly that version (revision numbers can be reused after an undo, so the content hash must match too; a range render cannot stand in for the whole timeline)
     return Baseline(plan=plan, revision=revision, render=render, scope_clip_ids=set(scope_clip_ids), whole=whole, change_types=set(change_types))

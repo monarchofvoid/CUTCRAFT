@@ -165,7 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.recover()
         from ..orchestrator.director import Director
 
-        director = Director(ws, engine, registry, s, provider_factory=lambda: get_provider(s))
+        director = Director(ws, engine, registry, s, provider_factory=lambda: get_provider(s, role="director"))
     except ImportError as e:
         agents_error = f"agent platform unavailable ({e}). Run: pip install pyyaml"
     app = FastAPI(title="CUTCRAFT", version=__version__)
@@ -424,7 +424,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         t = t.model_copy(update={"asset_id": aid, "is_placeholder": False, "model": t.model if t.model != "unknown" else "imported"})
         atomic_write_json(p.analysis_path(f"transcript_{aid}.json"), t.model_dump())
         m = read_json(p.analysis_path("manifest.json"), {})
-        m.setdefault(aid, {})["asr"] = "1"  # mark transcription done so a later analysis never overwrites an imported transcript
+        ent = m.setdefault(aid, {})
+        from ..analysis.pipeline import STAGES
+        ent["asr"] = STAGES["asr"]  # mark transcription done so a later analysis never overwrites an imported transcript
+        ent.pop("align", None)  # imported words need edge alignment
+        ent.pop("diar", None)  # speaker turns belong to the previous transcript
+        ent.pop("active_speaker", None)  # visual speaker matches belong to the previous turns
+        ent.pop("langid", None)  # language mix belongs to the previous transcript
         atomic_write_json(p.analysis_path("manifest.json"), m)
         planner.refresh_candidates(p, planner.parse_brief(""))
         return {"words": len(t.words)}
@@ -433,8 +439,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/projects/{pid}/analysis")
     def analysis(pid: str) -> dict:
         p = proj(pid)
+        low = 0.5
+        try:  # the agent platform is optional; keep the studio usable without pyyaml
+            from ..agents.registry import get_registry
+
+            low = float(get_registry().get("transcriber").rules.get("low_confidence", low))
+        except Exception:
+            pass
         return {"transcripts": {k: v.model_dump() for k, v in p.transcripts().items()}, "scenes": [x.model_dump() for x in p.load_scenes()],
                 "candidates": [c.model_dump() for c in p.load_candidates()],
+                "low_confidence": low,
                 "waveforms": {a.asset_id: read_json(p.analysis_path(f"waveform_{a.asset_id}.json"), []) for a in p.footage()}}
 
     @app.post("/api/projects/{pid}/analyze")

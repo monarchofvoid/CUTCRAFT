@@ -23,11 +23,14 @@ def _doctor() -> int:
         ok &= r.returncode == 0
         print(f"{'ok ' if r.returncode == 0 else 'ERR'} {tool}: {line}")
     r = run([s.ffmpeg, "-hide_banner", "-filters"])
-    for f in ("ass", "xfade", "sidechaincompress", "loudnorm", "blackdetect", "freezedetect", "silencedetect"):
+    for f in ("ass", "xfade", "sidechaincompress", "loudnorm", "alimiter", "blackdetect", "freezedetect", "silencedetect", "zscale", "tonemap"):
         have = f" {f} " in r.stdout
         ok &= have
         print(f"{'ok ' if have else 'ERR'} ffmpeg filter {f}")
+    from .media.face_model import describe as describe_face_model
+
     print(f"info runtime={s.runtime} workspace={s.home}")
+    print(f"info face model: {describe_face_model(s)}")
     print(f"info speech recognition: {get_asr(s).name}")
     p = get_provider(s)
     print(f"info editor brain: {p.name}" + ("  (no local LLM found - using the built-in rule planner)" if p.name.startswith("mock") else ""))
@@ -100,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n* = advisory (warns, does not block)")
         return 0
     if a.cmd == "conformance":
-        from .brain.providers.conformance import run_conformance
+        from .brain.providers.conformance import capabilities, run_conformance
         from .brain.providers.openai_compat import OpenAICompatProvider
 
         s = get_settings()
@@ -111,7 +114,9 @@ def main(argv: list[str] | None = None) -> int:
         res = run_conformance(OpenAICompatProvider(s))
         for r in res:
             print(f"{r['status'].upper():8} {r['check']:28} {r['detail']}")
-        print("\nfailed checks do not stop CUTCRAFT: it falls back to the rule-based planner, but the model is not trustworthy for those steps")
+        cap = capabilities(res)
+        print(f"\nTIER: {cap['tier']}  passed: {', '.join(k for k, v in cap['capabilities'].items() if v) or 'none'}")
+        print("failed checks do not stop CUTCRAFT: it falls back to the rule-based planner, but the model is not trustworthy for those steps")
         return 1 if any(r["status"] == "failed" for r in res) else 0
     if getattr(a, "home", None):
         s = get_settings()

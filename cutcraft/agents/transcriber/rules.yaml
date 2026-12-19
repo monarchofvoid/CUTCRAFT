@@ -5,3 +5,6 @@ max_overlap_ms: 40
 low_confidence: 0.5
 max_low_confidence_share: 0.15
 max_speakers: 4               # more clusters than this is a sign the audio, not the conversation, is being clustered
+max_edge_error_ms: 30         # median distance from pause-adjacent word edges to the measured speech transition
+max_vocab_terms: 32           # custom vocabulary hints passed to the ASR model
+max_term_chars: 40

@@ -127,6 +127,8 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
         obj = dict(t.get("objective", {}))
         if m.id == "story_editor":
             obj.update({"brief": brief, "target_duration_s": target_duration_s, "aspect": aspect})
+        if m.id == "transcriber":
+            obj["brief"] = brief  # custom ASR vocabulary from the brief keywords + brand kit
         if m.id == "renderer":
             obj["kind"] = render_kind
         if m.id == "fine_cutter":

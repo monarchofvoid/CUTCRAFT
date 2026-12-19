@@ -1,13 +1,13 @@
 id: transcriber
-version: 0.2.0
+version: 0.3.0
 role: Speech & Language Analyst
 kind: hybrid
 skill_pack: agents/transcriber
-skill_version: 2
+skill_version: 3
 resource_class: gpu
 mutates_plan: false
 reads: [assets, audio, silences, speakers]
-tools: [transcribe, diarize, get_transcript, get_silences, get_speakers]
+tools: [transcribe, align_words, diarize, get_transcript, get_silences, get_speakers]
 ops: []
 gates:
   - coverage
@@ -15,6 +15,9 @@ gates:
   - language_assigned
   - speaker_labels_consistent
   - {name: confidence_report, severity: SHOULD}
+  - word_edges_aligned
+  - vocabulary_report_valid
+  - language_mix_valid
 fallback: placeholder_transcript
 timeouts: {task_s: 3600}
-notes: "Word-timed ASR + imported transcripts, with measured speaker turns and per-word speaker labels. Forced alignment, filler/repeat flags and language ID per segment are still open Phase 2 items."
+notes: "Word-timed ASR + imported transcripts, with measured speaker turns, per-word speaker labels, energy-VAD word-edge alignment, custom vocabulary hints from the brief keywords and brand kit (reported as exact matches and near misses, never rewritten) and rule-based word-level language mix with code-switch spans (script + Roman-Hindi lexicon; never rewrites words). Acoustic forced alignment and stronger diarisation are still open Phase 3 items."

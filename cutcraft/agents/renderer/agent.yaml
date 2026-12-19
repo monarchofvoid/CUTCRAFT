@@ -1,13 +1,13 @@
 id: renderer
-version: 0.1.0
+version: 0.4.0
 role: Render Engineer
 kind: deterministic
 skill_pack: agents/renderer
-skill_version: 1
+skill_version: 4
 resource_class: cpu_heavy
 mutates_plan: false
 reads: [plan]
-tools: [render_video, probe_output, decode_check]
+tools: [render_video, probe_output, decode_check, thumbnail_pick, export_timeline]
 ops: []
 gates:
   - output_probe_matches_profile
@@ -15,5 +15,7 @@ gates:
   - av_sync_ok
   - {name: deterministic_hash, severity: SHOULD}
   - playback_complete
+  - thumbnail_cover_valid
+  - timeline_export_valid
 fallback: null
 timeouts: {task_s: 7200}

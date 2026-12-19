@@ -11,7 +11,7 @@ async function boot() {
   document.body.classList.remove("booting");
 }
 async function loadProject(fresh) {
-  if (fresh) { S.wave = {}; S.sel = null; S.log = []; S.briefDraft = undefined; Player.t = 0; Queue.reset(); }
+  if (fresh) { S.wave = {}; S.sel = null; S.log = []; S.briefDraft = undefined; Player.t = 0; Queue.reset(); S.trAsset = null; S.trQuery = ""; S.trSel = null; }
   if (!S.pid) { S.project = S.analysis = S.pd = null; renderAll(); return; }
   [S.project, S.analysis, S.pd] = await Promise.all([api(`/api/projects/${S.pid}`), api(`/api/projects/${S.pid}/analysis`), api(`/api/projects/${S.pid}/plan`)]);
   if (S.sel && S.sel.type !== "bed" && S.sel.type !== "captions" && !selExists()) S.sel = null;
@@ -101,7 +101,7 @@ function initChrome() {
   $("bSplit").onclick = guard(() => Cmd.split()); $("bDup").onclick = guard(() => Cmd.duplicate()); $("bMute").onclick = guard(() => Cmd.toggleMute()); $("bDel").onclick = guard(() => Cmd.remove());
   $("snap").onchange = (e) => (S.snap = e.target.checked);
   $("zoom").oninput = (e) => setZoom(+e.target.value); $("zIn").onclick = () => setZoom(S.pps * 1.25); $("zOut").onclick = () => setZoom(S.pps / 1.25); $("zFit").onclick = fitZoom;
-  bus.on("plan", () => { renderTop(); renderInspector(); renderTransport(); if (["story", "ai", "sounds"].includes(S.tab)) renderLeft(); });
+  bus.on("plan", () => { renderTop(); renderInspector(); renderTransport(); if (["story", "ai", "sounds", "transcript"].includes(S.tab)) renderLeft(); });
   bus.on("select", () => { renderInspector(); updateToolbar(); });
   bus.on("transport", renderTransport);
   bus.on("plan", updateToolbar);

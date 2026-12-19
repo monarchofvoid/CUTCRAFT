@@ -15,7 +15,8 @@ from ..core.schemas import Span, Transcript, Word
 class SidecarASR:
     name = "sidecar-or-placeholder"
 
-    def transcribe(self, audio: Path, asset_id: str, language: str | None = None, *, silences: list[Span] | None = None, duration_ms: int = 0, sidecar_for: Path | None = None) -> Transcript:
+    def transcribe(self, audio: Path, asset_id: str, language: str | None = None, *, silences: list[Span] | None = None, duration_ms: int = 0, sidecar_for: Path | None = None, vocabulary: list[str] | None = None) -> Transcript:
+        # vocabulary is an ASR hotword hint; an imported sidecar and placeholder words are not changed by it
         for cand in filter(None, [sidecar_for.with_suffix(".transcript.json") if sidecar_for else None, audio.with_suffix(".transcript.json")]):
             if cand.exists():
                 d = json.loads(cand.read_text(encoding="utf-8"))

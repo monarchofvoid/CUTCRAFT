@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from ...brain.embeddings import cluster_vectors
 from ...brain.providers.mock import MockProvider
 from ..base import Agent, AgentContext, AgentOutput
+
+MAX_EMBED_CANDIDATES = 48
+EMBED_TEXT_CHARS = 500
 
 
 class StoryEditor(Agent):
@@ -38,7 +42,8 @@ class StoryEditor(Agent):
         out.handoffs["captioner"] = "Brief keywords: " + (", ".join(res["brief"]["keywords"][:6]) or "none")
         out.handoffs["mixer"] = f"Style: {res['brief']['style']}; music {'wanted' if res['brief']['music'] else 'not wanted'}."
         out.blackboard["story"] = {"title": res["title"], "beats": res["story"]}
-        out.data = {"brief": res["brief"], "candidate_ids": [c["candidate_id"] for c in res["clips"]]}
+        out.data = {"brief": res["brief"], "candidate_ids": [c["candidate_id"] for c in res["clips"]],
+                    "embeddings": self._embed_candidates(ctx, cands, out.decision_notes)}
         return out
 
 
@@ -130,9 +135,52 @@ class StoryEditor(Agent):
         out.decision_notes += notes or ["re-planned the story with the same settings"]
         out.decision_notes.append(f"{len(clips)} beat(s) selected from {res['candidate_count']} candidate moments")
         out.blackboard["story"] = {"title": res["title"], "beats": res["story"]}
-        out.data = {"brief": brief, "candidate_ids": [c["candidate_id"] for c in clips], "revise": True}
+        out.data = {"brief": brief, "candidate_ids": [c["candidate_id"] for c in clips], "revise": True,
+                    "embeddings": self._embed_candidates(ctx, cands, out.decision_notes)}
         out.cached = False
         return out
+
+    def _embed_candidates(self, ctx: AgentContext, cands: dict[str, dict], notes: list[str]) -> dict:
+        """Embed candidate transcript texts for topic clusters and repeated-take hints; provider none offline."""
+        items = list(cands.values())[:MAX_EMBED_CANDIDATES]
+        if not items:
+            return {"provider": "none", "note": "no candidate moments to embed"}
+        texts = [str(x.get("transcript_text") or "")[:EMBED_TEXT_CHARS] for x in items]
+        try:
+            r = ctx.toolbelt.call("embed_text", texts=texts)
+        except Exception as e:  # noqa: BLE001 - missing embeddings must never fail the story edit
+            msg = f"{type(e).__name__}: {str(e)[:120]}"
+            notes.append("semantic embeddings unavailable: " + msg)
+            return {"provider": "none", "note": msg}
+        provider = r.get("provider", "none")
+        vectors = r.get("vectors") or []
+        keys = r.get("keys") or []
+        if provider == "none" or len(vectors) != len(items) or len(keys) != len(items):
+            msg = r.get("note") or r.get("error") or "no embedding provider"
+            notes.append("semantic embeddings unavailable: " + msg)
+            return {"provider": "none", "note": msg}
+        rules = ctx.rules or {}
+        topic_thr = float(rules.get("embed_topic_cosine", 0.45))
+        dup_thr = float(rules.get("embed_near_duplicate_cosine", 0.82))
+        cids = [x["candidate_id"] for x in items]
+        try:
+            topics, dups = cluster_vectors(cids, vectors, topic_thr, dup_thr)
+        except ValueError as e:
+            notes.append(f"semantic embeddings unavailable: {e}")
+            return {"provider": "none", "note": str(e)}
+        note = (f"semantic embeddings ({provider}, {r.get('dim', 0)}-d): {len(cids)} candidate moment(s) in "
+                f"{len(topics)} topic cluster(s)")
+        if dups:
+            note += f", {len(dups)} near-duplicate pair(s)"
+        if len(cands) > len(items):
+            note += f" (embedded top {len(items)} of {len(cands)})"
+        notes.append(note)
+        if dups:
+            preview = ", ".join(f"{d['candidate_ids'][0]}~{d['candidate_ids'][1]} ({d['cosine']:.2f})" for d in dups[:4])
+            notes.append("possible repeated take/point: " + preview + (" ..." if len(dups) > 4 else ""))
+        return {"provider": provider, "model": r.get("model", ""), "dim": int(r.get("dim") or 0),
+                "keys": keys, "candidate_ids": cids, "topics": topics, "near_duplicates": dups,
+                "topic_similarity": topic_thr, "near_duplicate_cosine": dup_thr}
 
 
 AGENT = StoryEditor

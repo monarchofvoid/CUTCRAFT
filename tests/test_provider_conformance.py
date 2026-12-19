@@ -1,13 +1,17 @@
-import json, re, socket, threading, time
+import asyncio, json, re, socket, threading, time
 
 import pytest
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from pydantic import BaseModel
+
 from cutcraft.brain import planner
-from cutcraft.brain.providers.conformance import run_conformance
+from cutcraft.brain.providers.conformance import capabilities, run_conformance
+from cutcraft.brain.providers.mock import MockProvider
 from cutcraft.brain.providers.openai_compat import OpenAICompatProvider
+from cutcraft.brain.providers.base import ProviderUnsupported, get_provider
 from cutcraft.config import Settings
 
 
@@ -27,7 +31,21 @@ def make_server():
         if mode == "http500":
             return JSONResponse({"error": "boom"}, status_code=500)
         if mode == "slow":
-            time.sleep(3)
+            await asyncio.sleep(3)
+        if mode == "rf_unsupported" and (b.get("response_format") or {}).get("type") == "json_schema":
+            return JSONResponse({"error": "response_format json_schema unsupported"}, status_code=400)
+        if isinstance(prompt, list):
+            calls["last_vision_body"] = b
+            if mode == "novision":
+                return JSONResponse({"error": "this model does not support images"}, status_code=400)
+            return {"choices": [{"message": {"role": "assistant", "content": "yellow circle"}}]}
+        if b.get("tools"):
+            if mode == "notools":
+                return {"choices": [{"message": {"role": "assistant", "content": "I cannot call tools."}}]}
+            name = b["tools"][0]["function"]["name"]
+            return {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": name, "arguments": json.dumps({"ok": True})}}
+            ]}}]}
         ids = re.findall(r'"id": "(c\d+)"', prompt)
         if "make the captions larger" in prompt:
             payload = {"ops": [{"tool": "format_disk", "params": {}}], "explanation": "x"} if mode == "hallucinate" else {"ops": [{"tool": "set_caption_style", "params": {"size": 100}}], "explanation": "larger"}
@@ -103,6 +121,78 @@ def test_server_errors_and_timeouts_are_reported_cleanly(server):
 def test_unreachable_server_is_one_clear_failure():
     res = run_conformance(OpenAICompatProvider(Settings(llm_base_url="http://127.0.0.1:9/v1", llm_model="x")))
     assert res == [{"check": "reachable", "status": "failed", "detail": res[0]["detail"]}] and "running" in res[0]["detail"]
+
+
+def test_tool_calling_and_structured_output_are_tested(server):
+    res = status(run_conformance(provider(server[0], "good")))
+    assert res["structured_output"] == "passed" and res["native_tool_calls"] == "passed" and res["vision"] == "passed"
+    cap = capabilities(run_conformance(provider(server[0], "good")))
+    assert cap["capabilities"]["json_choices"] and cap["capabilities"]["structured_output"] and cap["capabilities"]["native_tools"]
+    assert cap["capabilities"]["vision"]
+    assert cap["tier"] in ("agent", "director")
+    bad = status(run_conformance(provider(server[0], "notools")))
+    assert bad["native_tool_calls"] == "failed" and bad["structured_output"] == "passed"
+    assert capabilities(run_conformance(provider(server[0], "notools")))["tier"] == "basic"
+    no = run_conformance(provider(server[0], "novision"))
+    assert status(no)["vision"] == "failed"
+    assert capabilities(no)["capabilities"]["vision"] is False and capabilities(no)["tier"] == "agent"
+
+
+def test_describe_frames_sends_local_images_as_data_urls(server, tmp_path):
+    img = tmp_path / "frame.png"
+    img.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    p = provider(server[0], "good")
+    assert p.describe_frames([img], "what is this?") == "yellow circle"
+    body = server[1]["last_vision_body"]
+    content = body["messages"][0]["content"]
+    assert content[0] == {"type": "text", "text": "what is this?"}
+    assert content[1]["type"] == "image_url" and content[1]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert p.describe_frames(["https://example.com/a.jpg", "data:image/png;base64,abc"], "x") == "yellow circle"
+    content = server[1]["last_vision_body"]["messages"][0]["content"]
+    assert [c["image_url"]["url"] for c in content[1:]] == ["https://example.com/a.jpg", "data:image/png;base64,abc"]
+    with pytest.raises(ValueError):
+        p.describe_frames([], "x")
+
+
+def test_per_role_models_come_from_env_and_fall_back(monkeypatch):
+    for k in ("CUTCRAFT_LLM_MODEL", "CUTCRAFT_LLM_DIRECTOR", "CUTCRAFT_LLM_AGENT", "CUTCRAFT_VLM", "CUTCRAFT_LLM"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("CUTCRAFT_LLM_MODEL", "base")
+    monkeypatch.setenv("CUTCRAFT_LLM_DIRECTOR", "dir")
+    monkeypatch.setenv("CUTCRAFT_LLM_AGENT", "agent")
+    monkeypatch.setenv("CUTCRAFT_VLM", "vlm")
+    s = Settings()
+    assert [s.model_for(r) for r in ("director", "agent", "vision")] == ["dir", "agent", "vlm"]
+    s.llm_provider = "openai_compat"
+    assert [get_provider(s, role=r).model for r in ("director", "agent", "vision")] == ["dir", "agent", "vlm"]
+    plain = Settings(llm_provider="openai_compat", llm_model="base", llm_director="", llm_agent="", vlm="")
+    assert [plain.model_for(r) for r in ("director", "agent", "vision")] == ["base", "base", "base"]
+    assert get_provider(plain).model == "base" and OpenAICompatProvider(plain, role="agent").model == "base"
+    monkeypatch.setenv("CUTCRAFT_EMBED_MODEL", "embed")
+    monkeypatch.setenv("CUTCRAFT_EMBED_URL", "http://127.0.0.1:9999/v1")
+    embed = OpenAICompatProvider(Settings(), role="embed")
+    assert embed.model == "embed" and embed.base == "http://127.0.0.1:9999/v1"
+
+
+def test_structured_output_falls_back_when_server_rejects_json_schema(server):
+    class Probe(BaseModel):
+        ok: bool
+
+    p = provider(server[0], "rf_unsupported")
+    assert p.chat_structured("sys", 'Reply with exactly this JSON: {"ok": true}', Probe) == Probe(ok=True)
+
+
+def test_mock_provider_reports_no_structured_or_tool_support():
+    class Probe(BaseModel):
+        ok: bool
+
+    m = MockProvider()
+    with pytest.raises(ProviderUnsupported):
+        m.chat_structured("s", "u", Probe)
+    with pytest.raises(ProviderUnsupported):
+        m.chat_tools("s", "u", [])
+    with pytest.raises(ProviderUnsupported):
+        m.describe_frames(["x.png"], "what is this?")
 
 
 def test_story_planning_survives_a_lying_or_broken_model(env, server):

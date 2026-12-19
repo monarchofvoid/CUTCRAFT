@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Literal, Protocol
+from typing import Literal, Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, Field
 
 from ...config import Settings, get_settings
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class ProviderUnsupported(RuntimeError):
+    """The provider (for example the offline mock) has no model that can answer this kind of call."""
 
 
 class Beat(BaseModel):
@@ -49,6 +55,19 @@ class RunProposal(BaseModel):
     note: str = ""
 
 
+class ToolCall(BaseModel):
+    id: str = ""
+    name: str
+    arguments: dict = Field(default_factory=dict)
+
+
+class ToolTurn(BaseModel):
+    """One assistant turn from a native tool-calling request: prose and/or calls into the offered tools."""
+
+    content: str = ""
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+
+
 class ModelProvider(Protocol):
     name: str
 
@@ -57,6 +76,10 @@ class ModelProvider(Protocol):
     def interpret_revision(self, text: str, plan_summary: dict, changes: list[dict]) -> RevisionProposal: ...
     def plan_run(self, text: str, summary: dict, agents: list[dict], canonical: list[str]) -> RunProposal: ...
     def chat_json(self, system: str, user: str) -> dict: ...
+    def chat_structured(self, system: str, user: str, schema: type[T]) -> T: ...
+    def chat_tools(self, system: str, user: str, tools: list[dict]) -> ToolTurn: ...
+    def describe_frames(self, images: list, prompt: str) -> str: ...
+    def embed_texts(self, texts: list[str]) -> list[list[float]]: ...
 
 
 def extract_json(text: str) -> dict:
@@ -87,7 +110,7 @@ def extract_json(text: str) -> dict:
     raise ValueError("unterminated JSON in model output")
 
 
-def get_provider(settings: Settings | None = None) -> ModelProvider:
+def get_provider(settings: Settings | None = None, role: str = "director") -> ModelProvider:
     s = settings or get_settings()
     from .mock import MockProvider
     from .openai_compat import OpenAICompatProvider
@@ -95,6 +118,6 @@ def get_provider(settings: Settings | None = None) -> ModelProvider:
     if s.llm_provider == "mock":
         return MockProvider()
     if s.llm_provider == "openai_compat":
-        return OpenAICompatProvider(s)
-    p = OpenAICompatProvider(s)  # auto: use a local LLM server if one is answering, else the deterministic planner
+        return OpenAICompatProvider(s, role=role)
+    p = OpenAICompatProvider(s, role=role)  # auto: use a local LLM server if one is answering, else the deterministic planner
     return p if p.reachable() else MockProvider()

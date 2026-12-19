@@ -6,6 +6,7 @@ Undo is snapshot based (see Project.commit_plan) so every op is reversible witho
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import Callable, Literal, Optional
 
@@ -176,6 +177,24 @@ class EditTranscriptRange(P):
     src_end_ms: int = Field(gt=0)
 
 
+class RestoreTranscriptRange(P):
+    """Restore cut speech from an asset as a new clip. Default placement sits beside the same asset's source neighbours."""
+    asset_id: str
+    src_start_ms: int = Field(ge=0)
+    src_end_ms: int = Field(gt=0)
+    index: Optional[int] = Field(default=None, ge=0)
+    snap_to_words: bool = True
+
+
+class MoveTranscriptRange(P):
+    """Move a span of speech one step earlier or later in the sequence (earlier/later swaps with its neighbours)."""
+    clip_id: str
+    src_start_ms: int = Field(ge=0)
+    src_end_ms: int = Field(gt=0)
+    direction: Literal["earlier", "later"]
+    snap_to_words: bool = True
+
+
 class EditCaptionWord(P):
     """Correct how one word is spelled in the captions. The audio is untouched."""
     asset_id: str
@@ -316,6 +335,17 @@ def _asset(ctx: OpContext, asset_id: str) -> MediaAsset:
     return a
 
 
+def _piece_id(plan: EditPlan, parent_id: str, src_in: int, src_out: int) -> str:
+    """Deterministic id for a piece split off an existing clip, so replaying an agent's op batch names the same clips."""
+    ids = {c.id for c in plan.clips}
+    salt = 0
+    while True:
+        cid = "clip_" + hashlib.sha1(f"{parent_id}:{src_in}:{src_out}:{salt}".encode()).hexdigest()[:8]
+        if cid not in ids:
+            return cid
+        salt += 1
+
+
 def _snap(ms: int, asset_id: str, ctx: OpContext, edge: Literal["in", "out"]) -> int:
     """Never cut through a word: if `ms` lands inside a word, move it to that word's boundary."""
     t = ctx.transcripts.get(asset_id)
@@ -359,7 +389,7 @@ def _split(plan, p: SplitClip, ctx):
     if not (c.src_in_ms + 200 <= at <= c.src_out_ms - 200):
         raise OpError("split point must be at least 200 ms inside the clip")
     a = c.model_copy(update={"src_out_ms": at})
-    b = c.model_copy(update={"id": new_id("clip"), "src_in_ms": at, "transition_in": Transition(), "role": "body"})
+    b = c.model_copy(update={"id": _piece_id(plan, c.id, at, c.src_out_ms), "src_in_ms": at, "transition_in": Transition(), "role": "body"})
     plan.clips[i : i + 1] = [a, b]
     return f"split {c.id} at {at} ms"
 
@@ -443,7 +473,7 @@ def _speed_ramp(plan, p: SetSpeedRamp, ctx):
     if (at - c.src_in_ms) / p.speed_a < 250 or (c.src_out_ms - at) / p.speed_b < 250:
         raise OpError("both ramp segments must be at least 250 ms on the timeline")
     a = c.model_copy(update={"src_out_ms": at, "speed": p.speed_a})
-    b = c.model_copy(update={"id": new_id("clip"), "src_in_ms": at, "transition_in": Transition(), "speed": p.speed_b})
+    b = c.model_copy(update={"id": _piece_id(plan, c.id, at, c.src_out_ms), "src_in_ms": at, "transition_in": Transition(), "speed": p.speed_b})
     plan.clips[i : i + 1] = [a, b]
     return f"speed ramp on {c.id} at {at} ms ({p.speed_a}x -> {p.speed_b}x)"
 
@@ -608,9 +638,82 @@ def _etr(plan, p: EditTranscriptRange, ctx):
         if k == 0:
             new.append(c.model_copy(update={"src_in_ms": x, "src_out_ms": y}))
         else:
-            new.append(c.model_copy(update={"id": new_id("clip"), "src_in_ms": x, "src_out_ms": y, "transition_in": Transition(), "role": "body"}))
+            new.append(c.model_copy(update={"id": _piece_id(plan, c.id, x, y), "src_in_ms": x, "src_out_ms": y, "transition_in": Transition(), "role": "body"}))
     plan.clips[i : i + 1] = new
     return f"removed {(right_in - left_out) / 1000:.2f}s of speech from {c.id}"
+
+
+@tool("restore_transcript_range", RestoreTranscriptRange, "Restore cut speech from an asset as a new clip, inserted beside its source neighbours in the sequence.")
+def _restore(plan, p: RestoreTranscriptRange, ctx):
+    a = _asset(ctx, p.asset_id)
+    if a.role != "footage":
+        raise OpError("only footage assets can be placed on the video track")
+    s, e = (_snap(p.src_start_ms, p.asset_id, ctx, "in"), _snap(p.src_end_ms, p.asset_id, ctx, "out")) if p.snap_to_words else (p.src_start_ms, p.src_end_ms)
+    if e > a.duration_ms:
+        raise OpError("range is beyond the end of the source")
+    if e - s < 200:
+        raise OpError("restore at least 200 ms of speech")
+    if any(c.asset_id == p.asset_id and c.src_in_ms < e and c.src_out_ms > s for c in plan.clips):
+        raise OpError("that source range is already in the edit")
+    idx = p.index
+    if idx is None:
+        idx = len(plan.clips)
+        for i, c in enumerate(plan.clips):
+            if c.asset_id == p.asset_id and c.src_in_ms >= e:
+                idx = i
+                break
+        else:
+            for i, c in enumerate(plan.clips):
+                if c.asset_id == p.asset_id and c.src_out_ms <= s:
+                    idx = i + 1
+    idx = min(idx, len(plan.clips))
+    ref = (next((c for c in plan.clips if c.asset_id == p.asset_id and c.src_out_ms == s), None)
+           or next((c for c in plan.clips if c.asset_id == p.asset_id and c.src_in_ms == e), None))
+    base: dict = {"speed": 1.0}
+    if ref:
+        base.update({"speed": ref.speed, "crop": {**ref.crop.model_dump(), "path": []}, "color": ref.color.model_dump(),
+                     "gain_db": ref.gain_db, "fx": ref.fx, "audio_chain": list(ref.audio_chain), "muted": ref.muted})
+    clip = Clip.model_validate({"id": new_id("clip"), "asset_id": p.asset_id, "src_in_ms": s, "src_out_ms": e,
+                                "reason": "restored from transcript", **base})
+    plan.clips.insert(idx, clip)
+    return f"restored {(e - s) / 1000:.2f}s of speech at position {idx}"
+
+
+@tool("move_transcript_range", MoveTranscriptRange, "Move a span of speech one clip-step earlier or later in the sequence, splitting its clip around the span first.")
+def _mtr(plan, p: MoveTranscriptRange, ctx):
+    i, c = _find(plan, p.clip_id)
+    a, b = max(p.src_start_ms, c.src_in_ms), min(p.src_end_ms, c.src_out_ms)
+    if b - a < 40:
+        raise OpError("that range is not inside the clip")
+    left_out, right_in = (_snap(a, c.asset_id, ctx, "out"), _snap(b, c.asset_id, ctx, "in")) if p.snap_to_words else (a, b)
+    if right_in < left_out:
+        raise OpError("the span lies inside one word; refusing to cut through it")
+    if right_in - left_out < 200:
+        raise OpError("move at least 200 ms of speech")
+    t = ctx.transcripts.get(c.asset_id)
+    pieces: list[tuple[int, int]] = []
+    for x, y in ((c.src_in_ms, left_out), (right_in, c.src_out_ms)):
+        if y - x >= 200:
+            pieces.append((x, y))
+        elif y - x > 0 and t and any(x <= (w.start_ms + w.end_ms) // 2 < y for w in t.words):
+            raise OpError("moving that span would leave a sliver that still contains speech")
+    whole = not pieces
+    rem: list[Clip] = []
+    for k, (x, y) in enumerate(pieces):
+        if k == 0:
+            rem.append(c.model_copy(update={"src_in_ms": x, "src_out_ms": y}))
+        else:
+            rem.append(c.model_copy(update={"id": _piece_id(plan, c.id, x, y), "src_in_ms": x, "src_out_ms": y, "transition_in": Transition(), "role": "body"}))
+    mid = c if whole else c.model_copy(update={"id": _piece_id(plan, c.id, left_out, right_in), "src_in_ms": left_out, "src_out_ms": right_in, "transition_in": Transition(), "role": "body"})
+    base = plan.clips[:i] + rem + plan.clips[i + 1:]
+    has_prefix = (left_out - c.src_in_ms) >= 200
+    natural = i + (1 if has_prefix else 0)
+    target = max(0, min(natural - 1 if p.direction == "earlier" else natural + 1, len(base)))
+    if target == natural:
+        raise OpError(f"already at the {'start' if p.direction == 'earlier' else 'end'} of the edit")
+    base.insert(target, mid)
+    plan.clips[:] = base
+    return f"moved {(right_in - left_out) / 1000:.2f}s of speech {p.direction}"
 
 
 @tool("edit_caption_word", EditCaptionWord, "Fix the spelling of one caption word, or hide it with empty text (keyed by the word's source start time).", targets=lambda p: [])
@@ -716,7 +819,7 @@ def _tighten(plan, p: TightenSilences, ctx):
             if k == 0:
                 out.append(c.model_copy(update={"src_in_ms": s_, "src_out_ms": e_}))
             else:
-                out.append(c.model_copy(update={"id": new_id("clip"), "src_in_ms": s_, "src_out_ms": e_, "transition_in": Transition(), "role": "body"}))
+                out.append(c.model_copy(update={"id": _piece_id(plan, c.id, s_, e_), "src_in_ms": s_, "src_out_ms": e_, "transition_in": Transition(), "role": "body"}))
     if removed == 0:
         raise OpError("no pauses longer than the threshold were found")
     plan.clips = out

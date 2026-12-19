@@ -62,12 +62,27 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM", "auto"))  # auto|mock|openai_compat
     llm_base_url: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_URL", "http://127.0.0.1:11434/v1"))
     llm_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_MODEL", "qwen3:8b"))
+    llm_director: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_DIRECTOR", ""))  # empty = use llm_model
+    llm_agent: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_AGENT", ""))
+    vlm: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_VLM", ""))
     llm_timeout_s: float = field(default_factory=lambda: float(os.environ.get("CUTCRAFT_LLM_TIMEOUT", "300")))
     llm_api_key: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_KEY", "not-needed"))
+    embed_provider: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_EMBED_PROVIDER", "auto"))  # auto|openai_compat|none
+    embed_base_url: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_EMBED_URL", ""))  # empty = llm_base_url
+    embed_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_EMBED_MODEL", "nomic-embed-text"))
+    embed_timeout_s: float = field(default_factory=lambda: float(os.environ.get("CUTCRAFT_EMBED_TIMEOUT", "60")))
     face_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_FACE_MODEL", ""))  # YuNet ONNX path; empty = motion fallback
     import_dirs: list[Path] = field(default_factory=lambda: _import_dirs())
     max_upload_mb: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_MAX_UPLOAD_MB", "4096")))
+    plan_v3: bool = field(default_factory=lambda: os.environ.get("CUTCRAFT_PLAN_V3", "").strip().lower() in ("1", "true", "yes", "on"))
     max_source_minutes: int = 60
+
+    def model_for(self, role: str = "director") -> str:
+        """Model for one role: CUTCRAFT_LLM_DIRECTOR / CUTCRAFT_LLM_AGENT / CUTCRAFT_VLM / CUTCRAFT_EMBED_MODEL, falling back to llm_model."""
+        if role == "embed":
+            return self.embed_model
+        chosen = {"director": self.llm_director, "agent": self.llm_agent, "vision": self.vlm}.get(role, "")
+        return chosen or self.llm_model
 
     def ensure(self) -> "Settings":
         (self.home / "projects").mkdir(parents=True, exist_ok=True)

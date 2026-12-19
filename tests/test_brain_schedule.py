@@ -110,7 +110,7 @@ def _grade(env, provider=None, task=None, use_fallback=False):
     p, asset = env["project"], env["asset"]
     plan = _plan_on(asset.asset_id, asset.duration_ms)
     plan.clips[0].color = ColorSpec()
-    belt = ToolBelt("colorist", ["measure_colour", "get_colour"], p)
+    belt = ToolBelt("colorist", ["measure_colour", "get_colour", "color_scopes"], p)
     return Colorist().run(_ctx(plan, p, belt, provider, task, use_fallback))
 
 

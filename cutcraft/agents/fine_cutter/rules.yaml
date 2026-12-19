@@ -16,3 +16,5 @@ beat_snap_ms: 80               # only move a cut if a beat is this close (in sil
 beat_alignment_ms: 40          # the plan's criterion: a beat-synced cut must land within this of the beat
 turn_keep_ms: 220              # at a measured speaker change keep this much natural pause each side (never butt a reply)
 min_turn_pause_ms: 300         # the gate's floor for the pause left on the timeline at a speaker switch
+jump_cut_min_gap_ms: 120       # same-take adjacent pieces separated by more source than this are a jump cut
+punch_in_zoom: 1.08            # alternate zoom used to disguise a jump cut when both pieces use default framing

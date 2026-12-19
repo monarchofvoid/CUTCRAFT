@@ -105,6 +105,38 @@ def beat_aligned_cuts(c: GateContext):
         else ok("beat_aligned_cuts", f"{len(marks)} cut(s), worst {worst} ms", f"<= {tol} ms")
 
 
+@gate("jump_cuts_disguised")
+def jump_cuts_disguised(c: GateContext):
+    """Jump cuts this task created or touched (same take, removed gap, hard cut, default fill framing, unlocked) must
+    alternate zoom, and every claimed punch-in must be in the plan with its zoom."""
+    if not c.plan_before:
+        return ok("jump_cuts_disguised", "no earlier plan")
+    before = {x.id: x.model_dump() for x in c.plan_before.clips}
+    changed = {x.id for x in c.plan_after.clips if before.get(x.id) != x.model_dump()}
+    gap_min = c.rules["jump_cut_min_gap_ms"]
+    pairs, bads = set(), []
+    for p, nxt in zip(layout(c.plan_after), layout(c.plan_after)[1:]):
+        a, b = p.clip, nxt.clip
+        if a.asset_id != b.asset_id or b.transition_in.kind != "cut":
+            continue
+        if b.src_in_ms - a.src_out_ms <= gap_min or not ({a.id, b.id} & changed):
+            continue
+        if b.locked or b.crop.mode != "fill" or a.crop.path or b.crop.path:
+            continue
+        pairs.add((a.id, b.id))
+        if abs(a.crop.zoom - b.crop.zoom) <= 1e-6 and abs(b.crop.zoom - 1.0) <= 1e-6:
+            bads.append(f"{a.id}->{b.id}")
+    by_id = {x.id: x for x in c.plan_after.clips}
+    for claim in c.output.data.get("punch_ins") or []:
+        cl = by_id.get(claim.get("clip_id"))
+        if cl is None or (claim.get("after_clip_id"), claim.get("clip_id")) not in pairs:
+            bads.append(f"claim {claim.get('clip_id')}")
+        elif abs(cl.crop.zoom - float(claim.get("zoom", -1))) > 1e-6 or cl.crop.zoom <= 1.0:
+            bads.append(f"claim zoom {claim.get('clip_id')}")
+    return bad("jump_cuts_disguised", f"{len(bads)} undisguised jump cut/claim(s): {', '.join(bads[:3])}", "alternating zoom on changed jump cuts") if bads \
+        else ok("jump_cuts_disguised", f"{len(pairs)} changed jump cut(s) checked", "alternating zoom")
+
+
 @gate("turn_pauses_natural")
 def turn_pauses_natural(c: GateContext):
     """A speaker switch inside one take must keep a real pause on the timeline (no robotic butting)."""

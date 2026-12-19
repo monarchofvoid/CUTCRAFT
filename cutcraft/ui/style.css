@@ -94,6 +94,23 @@ input[type=range]{width:100%;accent-color:var(--red);margin:2px 0}
 .log{max-height:240px;overflow:auto;margin:6px 0}.msg{padding:6px 8px;border-radius:3px;margin:4px 0;white-space:pre-wrap}.msg.me{background:var(--panel2)}.msg.ai{border-left:3px solid var(--blue);background:#E6ECF7}.msg.err{border-left:3px solid var(--red);background:#F6E3DF}
 .hist{max-height:150px;overflow:auto;font-size:12px}.hist div{padding:2px 0;border-bottom:1px solid var(--line)}.hist .cur{font-weight:700}
 
+/* ---------- transcript panel + confidence marks */
+.trtools{display:flex;gap:8px;align-items:center;margin:8px 0 2px}.trtools input{flex:1;min-width:0}.trtools span{flex:0 0 auto;white-space:nowrap}
+.tredit{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}.tredit span{flex:1 1 130px;min-width:0}.tredit button{padding:2px 8px}
+.trlist{margin-top:6px;line-height:1.8;max-height:calc(100vh - 360px);overflow-y:auto;padding:2px 2px 8px}
+.trw.cut{opacity:.55;text-decoration:line-through;text-decoration-color:var(--red)}
+.trw.sel{outline:2px solid var(--blue);outline-offset:-1px;background:#E6ECF7}
+.trw{display:inline-block;background:transparent;color:var(--ink);border:0;border-bottom:2px solid transparent;border-radius:2px;padding:1px 3px;margin:0 2px 3px 0;font:inherit;line-height:1.5}
+.trw:hover:not(:disabled){background:var(--panel2)}
+.trw.low{border-bottom:2px dotted var(--yellow);background:#FBF3D6}
+.trw.hit{background:#FFE9A8;border-bottom-color:var(--ink)}
+.trw.dim{opacity:.45}
+.trspk{display:inline-block;font:700 10px var(--mono);letter-spacing:.04em;color:#fff;background:var(--blue);border-radius:2px;padding:0 4px;margin:0 4px 3px 8px;vertical-align:2px}
+.trspk:first-child{margin-left:0}
+.trlow{border-bottom:2px dotted var(--yellow);padding:0 1px}
+.confmark{position:absolute;top:2px;bottom:2px;min-width:2px;background:var(--yellow);border-radius:1px;cursor:pointer;opacity:.9}
+.confmark:hover{opacity:1;outline:1px solid #fff}
+
 /* ---------- inspector */
 details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;font:600 12px var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--mute);padding:3px 0}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin-top:6px}.keys b{font-family:var(--mono)}
@@ -135,6 +152,7 @@ details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;fo
 .track:nth-child(even){background:#141816}
 .tlabel{position:sticky;left:0;z-index:6;width:98px;height:100%;background:var(--dk2);border-right:1px solid var(--dkline);color:var(--dkmute);font:600 11px var(--sans);text-transform:uppercase;letter-spacing:.08em;padding:6px 8px;display:flex;align-items:flex-start;cursor:default}
 .track.caps .tlabel,.track.bed .tlabel{cursor:pointer}.track.caps .tlabel:hover,.track.bed .tlabel:hover{color:var(--dktx)}
+.track.conf .tlabel{padding:3px 8px;font-size:10px;align-items:center}
 .lane{position:absolute;left:98px;top:0;bottom:0}
 .track.ruler{background:var(--dk2);cursor:pointer}
 .tick{position:absolute;top:0;bottom:0;border-left:1px solid var(--dkline)}.tick b{position:absolute;left:4px;top:6px;font:11px var(--mono);color:var(--dkmute);font-weight:400}
@@ -164,7 +182,7 @@ details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;fo
 body.dragging{user-select:none;cursor:grabbing}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:#F4F5F0;padding:8px 14px;border-radius:3px;display:none;max-width:80vw;z-index:60}#toast.err{background:var(--red)}
 
-@media (max-width:1100px){#shell{grid-template-columns:260px minmax(240px,1fr) 260px}.sys{display:none}#tabs button,#rtabs button{padding:9px 2px;white-space:nowrap}}
+@media (max-width:1100px){#shell{grid-template-columns:260px minmax(240px,1fr) 260px}.sys{display:none}#tabs button,#rtabs button{padding:9px 2px;white-space:nowrap}#tabs button{font-size:12px}}
 /* an editing bench needs its controls; below this width the whole app scrolls sideways instead of collapsing */
 @media (max-width:1000px){html{overflow-x:auto}body{min-width:1000px}}
 

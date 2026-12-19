@@ -433,7 +433,7 @@ class Engine:
         provider = self.provider_factory() if self.provider_factory else None
         if provider is None and agent.manifest.resource_class == "llm":
             from ..brain.providers.base import get_provider
-            provider = get_provider(self.settings)
+            provider = get_provider(self.settings, role="agent")
         ctx = AgentContext(project=project, run_id=rid, task=task, plan=base, blackboard=run["blackboard"], toolbelt=None, rules=agent.rules, skill=agent.skill, settings=self.settings,
                            provider=provider, attempt=n, feedback=feedback, use_fallback=use_fb, cancel=cancel, deadline=deadline, emit=emit)
         ctx.toolbelt = ToolBelt(agent.manifest.id, agent.manifest.tools, project, lambda: ctx)

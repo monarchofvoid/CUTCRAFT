@@ -101,7 +101,7 @@ def test_a_warm_look_moves_red_up_and_blue_down_and_delta_e_sees_it():
 def test_agent_applies_the_requested_look_and_the_gates_pass(env):
     project, asset = env["project"], env["asset"]
     plan = _plan(asset.asset_id, src_out=asset.duration_ms)
-    belt = ToolBelt("colorist", ["measure_colour", "get_colour"], project)
+    belt = ToolBelt("colorist", ["measure_colour", "get_colour", "color_scopes"], project)
     task = {"objective": {"directives": [{"change_type": "color.look", "params": {"look": "warm"}}]}}
     out = Colorist().run(_ctx(plan, project, belt, task=task))
     assert out.ops and all(op["tool"] == "set_color" for op in out.ops)
@@ -113,7 +113,7 @@ def test_agent_applies_the_requested_look_and_the_gates_pass(env):
     assert graded.clips[0].color.look == "warm"
     assert graded.clips[0].color.intensity == RULES["look_intensity"]
 
-    for name in ("shots_matched", "skin_tone_in_range", "exposure_in_range", "product_color_preserved", "legal_range_ok"):
+    for name in ("color_scopes_valid", "shots_matched", "skin_tone_in_range", "exposure_in_range", "product_color_preserved", "legal_range_ok"):
         result = _gate(name, plan, graded, project)
         assert result.status in ("passed", "skipped"), (name, result)
 

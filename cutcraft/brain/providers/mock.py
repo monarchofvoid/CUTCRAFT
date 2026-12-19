@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .base import Beat, OpList, OpRequest, RevisionProposal, RunProposal, StorySelection
+from .base import Beat, OpList, OpRequest, ProviderUnsupported, RevisionProposal, RunProposal, StorySelection, ToolTurn
 
 _ST = set("the a an and of to in is it that this for on with as are was be you i we they".split())
 
@@ -54,6 +54,18 @@ class MockProvider:
     def chat_json(self, system: str, user: str) -> dict:
         """No model to ask: agents keep their deterministic behaviour."""
         return {}
+
+    def chat_structured(self, system: str, user: str, schema):
+        raise ProviderUnsupported("the offline mock provider has no model for structured output")
+
+    def chat_tools(self, system: str, user: str, tools: list[dict]) -> ToolTurn:
+        raise ProviderUnsupported("the offline mock provider has no model for native tool calling")
+
+    def describe_frames(self, images: list, prompt: str) -> str:
+        raise ProviderUnsupported("the offline mock provider has no vision model")
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        raise ProviderUnsupported("the offline mock provider has no embedding model")
 
     def propose_ops(self, s: dict, feedback: str, tools: list[dict], errors: list[str] | None = None) -> OpList:
         f = feedback.lower()

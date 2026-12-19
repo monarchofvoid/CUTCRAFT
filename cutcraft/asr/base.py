@@ -11,7 +11,7 @@ from ..core.schemas import Span, Transcript
 class ASRProvider(Protocol):
     name: str
 
-    def transcribe(self, audio: Path, asset_id: str, language: str | None = None, *, silences: list[Span] | None = None, duration_ms: int = 0, sidecar_for: Path | None = None) -> Transcript: ...
+    def transcribe(self, audio: Path, asset_id: str, language: str | None = None, *, silences: list[Span] | None = None, duration_ms: int = 0, sidecar_for: Path | None = None, vocabulary: list[str] | None = None) -> Transcript: ...
 
 
 MAX_WORD_MS = 3000  # same limit as the transcriber's word_timing_sane gate
