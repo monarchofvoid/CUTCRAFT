@@ -9,8 +9,10 @@ import re
 import subprocess
 import tempfile
 import zipfile
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -64,16 +66,16 @@ def ui_version() -> str:
 
 
 class NewProject(BaseModel):
-    name: str = "Untitled"
+    name: str = Field(default="Untitled", max_length=80)
 
 
 class OpBody(BaseModel):
-    tool: str
+    tool: str = Field(max_length=64)
     params: dict = Field(default_factory=dict)
 
 
 class GenerateBody(BaseModel):
-    brief: str = ""
+    brief: str = Field(default="", max_length=4000)
     target_duration_s: int | None = None
     aspect: str | None = None
 
@@ -95,12 +97,12 @@ class RenderBody(BaseModel):
 
 
 class ImportBody(BaseModel):
-    path: str
-    role: str = "footage"
+    path: str = Field(max_length=4096)
+    role: str = Field(default="footage", max_length=16)
 
 
 class SfxBody(BaseModel):
-    name: str
+    name: str = Field(max_length=80)
 
 
 class RenameBody(BaseModel):
@@ -112,7 +114,7 @@ class DuplicateBody(BaseModel):
 
 
 class CheckpointBody(BaseModel):
-    label: str = "checkpoint"
+    label: str = Field(default="checkpoint", max_length=120)
 
 
 class InstructBody(BaseModel):
@@ -120,7 +122,7 @@ class InstructBody(BaseModel):
     tags: list[dict] = Field(default_factory=list, max_length=12)
     autonomy: str = Field(default="auto", pattern="^(auto|review_after|review_before)$")
     intent_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_\-]{1,64}$")
-    answers: dict[str, str] = Field(default_factory=dict)
+    answers: dict[str, str] = Field(default_factory=dict, max_length=20)
     render_kind: str = Field(default="preview", pattern="^(preview|final)$")
     auto_repair: bool | None = None
 
@@ -144,6 +146,41 @@ class LockBody(BaseModel):
 
 
 RUN_ID = re.compile(r"^run_[A-Za-z0-9]{8}$")
+
+
+def _host_name(raw: str) -> str:
+    raw = (raw or "").strip().lower()
+    if not raw or any(c in raw for c in "/\\@ \t\r\n"):
+        return ""
+    try:
+        return (urlsplit(f"//{raw}").hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+
+
+def _host_allowed(host: str, s: Settings, configured: set[str]) -> bool:
+    """Host allowlist: stops DNS rebinding while still allowing local names, IP literals and explicit CUTCRAFT_ALLOWED_HOSTS."""
+    hostname = _host_name(host)
+    if not hostname:
+        return False
+    if hostname in ("localhost", "127.0.0.1", "::1") or hostname in configured:
+        return True
+    bound = (s.host or "").strip().lower().strip("[]")
+    if bound and bound not in ("0.0.0.0", "::") and hostname == bound:
+        return True
+    try:
+        ip_address(hostname)
+        return True
+    except ValueError:
+        return False
+
+
+def _same_origin(origin: str, host: str) -> bool:
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.netloc) and parts.netloc.lower() == (host or "").strip().lower()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -172,12 +209,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.ws, app.state.db, app.state.runner, app.state.settings = ws, db, runner, s
     app.state.engine, app.state.runs, app.state.director = engine, runs_store, director
 
+    allowed_hosts = {_host_name(h) for h in s.allowed_hosts} - {""}
+    max_json_bytes = max(1, s.max_json_mb) * 1024 * 1024
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        if request.method in ("POST", "PUT", "DELETE"):
+        host = request.headers.get("host", "")
+        if not _host_allowed(host, s, allowed_hosts):
+            return JSONResponse({"detail": "host not allowed"}, status_code=403)
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             origin = request.headers.get("origin")
-            if origin and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+            if origin and not _same_origin(origin, host):
                 return JSONResponse({"detail": "cross-origin request blocked"}, status_code=403)
+            ctype = request.headers.get("content-type", "")
+            cl = request.headers.get("content-length", "")
+            if ctype.lower().startswith("application/json") and cl.isdigit() and int(cl) > max_json_bytes:
+                return JSONResponse({"detail": "request body is too large"}, status_code=413)
         via_query = False
         if s.token:
             given = request.headers.get("x-cutcraft-token") or request.cookies.get("cc_token")

@@ -55,6 +55,7 @@ class Settings:
     token: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_TOKEN", ""))
     ffmpeg: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_FFMPEG") or shutil.which("ffmpeg") or "ffmpeg")
     ffprobe: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_FFPROBE") or shutil.which("ffprobe") or "ffprobe")
+    ffmpeg_timeout_s: float = field(default_factory=lambda: float(os.environ.get("CUTCRAFT_FFMPEG_TIMEOUT", "7200")))
     asr_provider: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_ASR", "auto"))  # auto|faster_whisper|mock
     whisper_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_WHISPER_MODEL", ""))
     whisper_device: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_WHISPER_DEVICE", "auto"))
@@ -74,6 +75,8 @@ class Settings:
     face_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_FACE_MODEL", ""))  # YuNet ONNX path; empty = motion fallback
     import_dirs: list[Path] = field(default_factory=lambda: _import_dirs())
     max_upload_mb: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_MAX_UPLOAD_MB", "4096")))
+    max_json_mb: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_MAX_JSON_MB", "16")))
+    allowed_hosts: list[str] = field(default_factory=lambda: [h.strip().lower() for h in os.environ.get("CUTCRAFT_ALLOWED_HOSTS", "").split(",") if h.strip()])
     plan_v3: bool = field(default_factory=lambda: os.environ.get("CUTCRAFT_PLAN_V3", "").strip().lower() in ("1", "true", "yes", "on"))
     max_source_minutes: int = 60
 

@@ -12,7 +12,7 @@ from cutcraft.core.schemas import Clip, EditPlan
 def _client(tmp_path):
     s = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock")
     app = create_app(s)
-    return TestClient(app), app.state.ws, app.state.db
+    return TestClient(app, base_url="http://127.0.0.1"), app.state.ws, app.state.db
 
 
 def _project_with_plan(c, ws, env, name="proj"):

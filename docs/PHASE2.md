@@ -30,7 +30,7 @@ approximated and what is still not built is stated below, not implied away.
 **Subject tracks** (`media/faces.py`, analysis stage `faces`, `analysis/faces_<asset>.json`). Frames are sampled at
 2.5 fps (capped at 600 samples) through FFmpeg into JPEGs. Two providers write the same data:
 - `yunet`: OpenCV `FaceDetectorYN` when `CUTCRAFT_FACE_MODEL` points at a YuNet ONNX file (the OpenCV Zoo model,
-  Apache-2.0). Up to three tracks, kept if they have 2+ hits, largest area first.
+  MIT). Up to three tracks, kept if they have 2+ hits, largest area first.
 - `motion`: no model configured - the centroid of moving pixels is tracked instead. Coarse, honest, keeps a subject
   roughly centred; the Visual Analyst says which provider ran.
 Tracks are `FaceTrack {track_id, asset_id, boxes: FaceBox {t_ms, x, y, w, h, score}}`, normalised 0..1, integer ms.

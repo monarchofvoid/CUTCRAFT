@@ -49,7 +49,7 @@ reports the bytes actually freed, removes files, history and job records).
 
 ## Run it
 
-**Windows (PC):** install Python 3.10+ and FFmpeg (`winget install Gyan.FFmpeg`), then double-click `run_windows.bat`
+**Windows (PC):** install Python 3.12+ and FFmpeg (`winget install Gyan.FFmpeg`), then double-click `run_windows.bat`
 (or `pip install -e ".[asr,scenes]"` then `cutcraft doctor` and `cutcraft serve`). Open http://127.0.0.1:8787.
 Runtime settings (LLM provider/model, ASR, …) live in a repo-root `.env` (`Copy-Item .env.example .env` to create one);
 the CLI loads it automatically — variables already set in your shell win over the file. In VS Code, **F5 → "CUTCRAFT: serve"** launches the server.

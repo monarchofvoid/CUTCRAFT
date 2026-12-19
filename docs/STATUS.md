@@ -1,5 +1,37 @@
 # Status (v0.5 milestone on code 0.8.0 - Editor Brain, slices 1-7: Intent v2, Media Brief, Edit Treatment, Playbooks, Reviewer, Tool loop, Style memory; Phase 1 data model v3: schema/migration, placement, ops, renderer, runtime flag; Phase 3 Wave A: intake HDR tone-map + A/V offset, parallel audio/ASR with proxy, transcriber energy-VAD word-edge alignment, custom vocabulary, code-switch language ID + per-language WER and transcript confidence UI + timeline confidence strip, transcript text-based cut/restore/move + real-browser transcript UI test, audio_analyst speech/music/noise classification, breath/lip-smack and laughter/emphasis candidates, music meter/downbeats and level sections, cross-cutting EBU R128 loudness measurement, cross-cutting colour scopes (luma histogram + vectorscope), cross-cutting text embeddings for story hints, cross-cutting cover-frame selection (`thumbnail_pick`), cross-cutting timeline interchange export (`export_timeline`), visual_analyst YuNet face-model auto-fetch with pinned checksum, Wave B mixer/renderer two-pass loudness mastering + true-peak limiter, Wave B assembler intra-clip switching on speaker turns with min-shot, wide-shot resets and breath-snapped cuts, Wave B fine_cutter alternating punch-in to hide jump cuts, visual_analyst per-shot vision-model keyframe captions, on-screen text OCR, spectral-residual saliency for non-face subjects and visual active-speaker detection, Wave B framer One-Euro headroom/lead-room safe-area path with scene-cut resets, multi-person wide framing and emphasis punch-ins on a motion-predicted one-to-one face tracker)
 
+**R0.2 baseline (repo hygiene, security hardening, licences, pinned deps, CI):**
+- **Pinned install:** `pyproject.toml` pins every runtime/dev dependency exactly and raises the floor to Python
+  `>=3.12` (`setuptools==82.0.0` build backend); optional extras `asr`, `scenes`, `uitest` stay optional. `LICENSE`
+  (MIT) and the reviewed register `THIRD_PARTY_NOTICES.md` cover dependencies, models, fonts and synthesised assets;
+  the local FFmpeg 9.1 Gyan build is `--enable-gpl --enable-version3` (flagged there, not bundled).
+- **Hygiene / dead code:** removed unloaded `cutcraft/ui/app.js` and the shadowing duplicate `crop_window`
+  (`core.timebase.crop_window` is the single implementation).
+- **Security / robustness:** API middleware enforces a Host allowlist (localhost, 127.0.0.1, ::1, configured hosts,
+  bind host, IP literals; rejects `evil.example`, `localhost.evil.example`, `evil@localhost`), a same-origin check on
+  mutating methods, a JSON body limit (`CUTCRAFT_MAX_JSON_MB`, default 16 MB, `413`) and Pydantic max-length limits;
+  non-local CLI binds still auto-generate a token. `media/ffmpeg.py` applies `CUTCRAFT_FFMPEG_TIMEOUT` (default 7200 s)
+  to every subprocess, kills the process on timeout/cancel, and the progress reader has a watchdog. `core/store.py`
+  writes JSON atomically (mkstemp + fsync + replace), repairs torn JSONL tails, rebuilds a stale `editplan.json` from
+  the history snapshot and orders `commit_plan` snapshot -> oplog -> `index.json` (commit point) -> `editplan.json`;
+  `learning.build` ignores oplog revisions not in committed history. `runs/engine.py` + `orchestrator/director.py`
+  run finish listeners synchronously inside the engine's finish-pending window and `wait_idle` waits for both repair
+  threads and finish listeners, closing the known `Director.wait_idle` flake.
+- **CI:** `.github/workflows/ci.yml` defines unit/integration (`pytest -m "not determinism"`), determinism
+  (`pytest -m determinism`) and UI Playwright (`test_phase1_ui.py`, `test_transcript_ui.py`) jobs on Python 3.12;
+  `nightly.yml` runs a real-LLM eval stub until `R2.10` wires real evals.
+Tests: new `tests/test_r02_hardening.py` (8) covers the Host allowlist, same-origin check, body/field limits, CLI
+auto-token, FFmpeg timeout/cancel, commit crash before the index (orphan oplog hidden from learning) and after the
+index (editplan healed), torn oplog repair, and `wait_idle` waiting for finish listeners. `TestClient` calls now use
+`base_url="http://127.0.0.1"`.
+**Verified (R0.2):** Windows 11, Python 3.14, FFmpeg 9.1 (gyan), CPU only; `pytest -m "not determinism"` =
+**541 passed, 2 deselected** (no skips; both real-browser tests ran); `pytest -m determinism` = **2 passed, 541
+deselected**; targeted rerun of every touched suite = 121 + 44 passed.
+**Not verified / limits (R0.2):** the CI workflows have not run on GitHub from this machine; the licence register was
+checked against installed package metadata and upstream model pages, not a full legal review or SBOM (the MIT project
+licence still needs owner confirmation); the Python 3.12 CI floor is inferred from metadata (only 3.14 was tested
+locally); the Host allowlist accepts IP literals by design (non-local binds remain token-protected).
+
 Wave B framer upgrade (v0.5 plan section 4 framer) adds:
 - **`agents/framer/impl.py`:** the crop path is now smoothed with a **One-Euro filter** (`_one_euro`, speed-adaptive
   cutoff; `stable_min_cutoff` while stabilising shaky footage, `motion_min_cutoff` for the motion fallback) instead of a
@@ -159,7 +191,7 @@ and then trim output.
 Wave A visual_analyst face-model auto-fetch (v0.5 plan section 4 visual_analyst) adds:
 - **`media/face_model.py`:** resolves `CUTCRAFT_FACE_MODEL`: empty (default) = motion-centroid fallback; a path = that
   YuNet ONNX file; `auto` = `<workspace>/models/face_detection_yunet_2023mar.onnx`, using it when present and its
-  SHA-256 matches, otherwise downloading from the pinned OpenCV Zoo URL (Apache-2.0, 232,589 bytes, bounded
+  SHA-256 matches, otherwise downloading from the pinned OpenCV Zoo URL (MIT, 232,589 bytes, bounded
   4,000,000-byte read, 30 s timeout) to a `.part` file, verifying the pinned SHA-256
   (`8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`) and replacing atomically. A checksum
   mismatch, failed/404 download or corrupt cached file returns status `failed` with the error, writes no model and

@@ -45,7 +45,7 @@ def test_qc_detects_injected_black_and_silence(env, tmp_path):
 
 def _client(tmp_path, **kw):
     s = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock", **kw)
-    return TestClient(create_app(s)), s
+    return TestClient(create_app(s), base_url="http://127.0.0.1"), s
 
 
 def _wait(c, jid, timeout=120):

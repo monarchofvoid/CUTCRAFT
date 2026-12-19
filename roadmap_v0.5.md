@@ -31,7 +31,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** decisions documented; no downstream task needs to guess a tier, platform or language.
 
 ### R0.2 — Repo hygiene, security audit, licences, pinned deps, CI
-**Size:** M · **Depends on:** none
+**Size:** M · **Depends on:** none · **Status (19 Dec 2026): DONE** — see `docs/STATUS.md` "R0.2 baseline" and `docs/V0.5_STATUS.md` "How this was verified" (541 + 2 tests passed; CI workflows added and unrun here).
 - Commit the dirty working tree (102 modified files) or split into reviewable commits; keep a clean baseline before editing.
 - Delete dead `cutcraft/ui/app.js` (not loaded by `index.html`); resolve the duplicate `crop_window` noted in the plan.
 - Verify and close Phase 0 review defects with regression tests: negation (`R2.2` still owns LLM-first intent), duration parsing, API Host allowlist, auto-generated token, constant-time token compare, input length limits, cross-origin POST, FFmpeg timeouts/watchdog, transactional `commit_plan`/crash recovery. Fix anything still open.

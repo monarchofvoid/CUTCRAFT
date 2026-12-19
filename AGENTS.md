@@ -1,6 +1,6 @@
 # CUTCRAFT — agent notes
 
-Python ≥3.10 + FFmpeg AI video editor (talking-head → editable vertical short). One codebase runs locally and on Kaggle. Read `README.md` for product detail, `docs/STATUS.md` for what is actually verified/unverified — don't trust marketing claims over `docs/STATUS.md`.
+Python ≥3.12 + FFmpeg AI video editor (talking-head → editable vertical short). One codebase runs locally and on Kaggle. Read `README.md` for product detail, `docs/STATUS.md` for what is actually verified/unverified — don't trust marketing claims over `docs/STATUS.md`.
 
 ## Single canonical copy (nested duplicate tree removed 2026-12-14)
 

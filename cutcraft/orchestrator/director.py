@@ -192,11 +192,11 @@ class Director:
                 self._threads = [t for t in self._threads if t.is_alive()]
                 pending = len(self._threads) > 0
             act = self.engine.store.active_run(project_id)
-            if not act and not pending:
+            if not act and not pending and not self.engine.finish_pending(project_id):
                 time.sleep(0.15)
                 with self._thread_lock:
                     pending = len(self._threads) > 0
-                if not pending and not self.engine.store.active_run(project_id):
+                if not pending and not self.engine.finish_pending(project_id) and not self.engine.store.active_run(project_id):
                     runs = self.engine.store.runs_for_project(project_id, 1)
                     return runs[0] if runs else None
             time.sleep(0.1)

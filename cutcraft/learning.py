@@ -84,7 +84,8 @@ def build(ws: Workspace) -> StyleProfile:
             continue
         prof.projects += 1
         prof.revisions += len(entries)
-        ops = _oplog(project)
+        committed = {e.get("rev") for e in entries}
+        ops = {rev: line for rev, line in _oplog(project).items() if rev in committed}  # ignore a crash's uncommitted tail
 
         last_human = next((e for e in reversed(entries) if e.get("actor") == "user"), None)
         plan = project.revision_plan(last_human["rev"]) if last_human else None

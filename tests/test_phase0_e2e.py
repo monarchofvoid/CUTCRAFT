@@ -233,7 +233,7 @@ def _wait_http(c, rid, timeout=300, until=("completed", "failed", "cancelled", "
 def test_http_run_flow_sse_resume_and_conflicts(world, tmp_path):
     s = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock")
     app = create_app(s)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     ag = c.get("/api/agents").json()
     assert {a["id"] for a in ag["agents"]} >= {"story_editor", "renderer"} and ag["templates"][0]["name"] == "shorts_talking_head"
     assert any(t["name"] == "render_video" for t in c.get("/api/tools").json())

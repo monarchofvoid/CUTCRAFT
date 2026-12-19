@@ -3,7 +3,7 @@
 CUTCRAFT_FACE_MODEL:
   - a path to a YuNet ONNX file: use it;
   - "auto": use <home>/models/face_detection_yunet_2023mar.onnx, downloading it from the pinned OpenCV Zoo
-    (Apache-2.0) URL and checking the pinned SHA-256 first when missing or stale;
+    (MIT) URL and checking the pinned SHA-256 first when missing or stale;
   - empty (default): no model, the motion-centroid fallback runs.
 
 Nothing is downloaded unless "auto" is set. A failed download or checksum mismatch returns status "failed" with the

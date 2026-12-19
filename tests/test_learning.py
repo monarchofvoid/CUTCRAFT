@@ -79,7 +79,7 @@ def test_the_story_model_reads_the_style_memory(env):
 def test_the_style_memory_is_served_over_the_api(tmp_path):
     s = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock")
     set_settings(s)
-    c = TestClient(create_app(s))
+    c = TestClient(create_app(s), base_url="http://127.0.0.1")
     assert c.get("/api/profile").json()["notes"] == ""
     pid = c.post("/api/projects", json={"name": "x"}).json()["id"]
     p = Workspace(s.home).open(pid)

@@ -14,6 +14,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import tempfile
 import zipfile
 import threading
 import time
@@ -45,9 +46,32 @@ def new_id(prefix: str) -> str:
 
 def atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _append_jsonl(path: Path, obj: Any) -> None:
+    """Append one JSON line; repair a torn trailing line first so a crash never corrupts the next entry."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+    with open(path, "a+b") as f:
+        f.seek(0, os.SEEK_END)
+        if f.tell() > 0:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                line = b"\n" + line
+        f.write(line)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def read_json(path: Path, default: Any = None) -> Any:
@@ -209,9 +233,29 @@ class Project:
             atomic_write_json(self.root / "editplan.json", out)
         return out
 
+    def _synced_plan_doc(self) -> dict | None:
+        """History index is the commit point. If a crash happened after it moved but before editplan.json was
+        replaced, rebuild editplan.json from that revision's snapshot before reading."""
+        path = self.root / "editplan.json"
+        try:
+            d = read_json(path)
+        except (ValueError, OSError):
+            d = None
+        h = self._hist()
+        entries = h.get("entries") or []
+        cur = h.get("cursor", -1)
+        if 0 <= cur < len(entries):
+            e = entries[cur]
+            if not isinstance(d, dict) or d.get("revision") != e["rev"]:
+                snap = read_json(self.root / "history" / e["file"], None)
+                if isinstance(snap, dict):
+                    atomic_write_json(path, snap)
+                    return snap
+        return d if isinstance(d, dict) else None
+
     def plan_v3(self) -> EditPlanV3 | None:
         """Load (and on first read migrate + back up, then persist) the plan as v3. Independent of the flag."""
-        d = read_json(self.root / "editplan.json")
+        d = self._synced_plan_doc()
         if not d:
             return None
         if d.get("schema_version") != SCHEMA_VERSION_V3:
@@ -221,7 +265,7 @@ class Project:
     def plan(self) -> EditPlan | None:
         """Legacy 1.7 view for the existing API/ops/agents. With CUTCRAFT_PLAN_V3=1 a legacy file is migrated to
         v3 on first read; a stored v3 file is always shown through the lossless 1.7 compatibility view."""
-        d = read_json(self.root / "editplan.json")
+        d = self._synced_plan_doc()
         if not d:
             return None
         if d.get("schema_version") == SCHEMA_VERSION_V3:
@@ -259,15 +303,18 @@ class Project:
                 plan = EditPlanV3.model_validate(migrate_plan_v3(plan.model_dump())[0])
             plan = plan.model_copy(update={"revision": (keep[-1]["rev"] + 1) if keep else 1})
             fname = f"{plan.revision:05d}.json"
-            atomic_write_json(self.root / "history" / fname, plan.model_dump())
-            keep.append({"rev": plan.revision, "file": fname, "label": label, "actor": actor, "ts": time.time(), **(meta or {})})
+            doc = plan.model_dump()
+            # Snapshot -> oplog -> history index (commit point) -> editplan view. A crash before the index leaves
+            # an unreferenced snapshot/oplog tail; a crash after it heals from the snapshot on next read.
+            atomic_write_json(self.root / "history" / fname, doc)
+            entry = {"rev": plan.revision, "file": fname, "label": label, "actor": actor, "ts": time.time(), **(meta or {})}
+            _append_jsonl(self.root / "oplog.jsonl", {"rev": plan.revision, "label": label, "actor": actor, "op": op, "ts": time.time(), **(meta or {})})
+            keep.append(entry)
             h = {"cursor": len(keep) - 1, "entries": keep}
             atomic_write_json(self.root / "history" / "index.json", h)
-            atomic_write_json(self.root / "editplan.json", plan.model_dump())
-            with open(self.root / "oplog.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps({"rev": plan.revision, "label": label, "actor": actor, "op": op, "ts": time.time(), **(meta or {})}) + "\n")
+            atomic_write_json(self.root / "editplan.json", doc)
             if legacy_in and isinstance(plan, EditPlanV3):
-                return EditPlan.model_validate(legacy_from_v3(plan))
+                return EditPlan.model_validate(legacy_from_v3(doc))
             return plan
 
     def _move(self, delta: int) -> EditPlan | None:

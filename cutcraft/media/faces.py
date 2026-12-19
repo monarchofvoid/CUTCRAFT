@@ -1,5 +1,5 @@
 """Stage 5 - subject/face tracks (Phase 2). YuNet face detection when a model is resolved (CUTCRAFT_FACE_MODEL path,
-or "auto" which uses/fetches the pinned OpenCV Zoo YuNet ONNX, Apache-2.0), otherwise a coarse motion-centroid
+or "auto" which uses/fetches the pinned OpenCV Zoo YuNet ONNX, MIT), otherwise a coarse motion-centroid
 fallback. Both write the same FaceTrack data, so the Framer never cares which one ran."""
 from __future__ import annotations
 

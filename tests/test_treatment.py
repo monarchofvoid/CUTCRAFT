@@ -71,7 +71,7 @@ def test_the_master_schedules_the_specialists_the_treatment_asked_for(env):
 def test_the_treatment_can_be_read_and_edited_over_the_api(tmp_path):
     s = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock")
     set_settings(s)
-    c = TestClient(create_app(s))
+    c = TestClient(create_app(s), base_url="http://127.0.0.1")
     pid = c.post("/api/projects", json={"name": "t"}).json()["id"]
     assert c.get(f"/api/projects/{pid}/treatment").json() is None
     body = Treatment(project_id="someone-else", request="hand edited", target_s=20,

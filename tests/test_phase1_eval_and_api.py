@@ -49,7 +49,7 @@ def api(tmp_path):
     s = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock")
     set_settings(s)
     app = create_app(s)
-    return TestClient(app), app
+    return TestClient(app, base_url="http://127.0.0.1"), app
 
 
 def _project_with_plan(c, app):

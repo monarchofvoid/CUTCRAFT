@@ -253,7 +253,7 @@ def test_analysis_payload_surfaces_the_low_confidence_threshold_and_word_fields(
     from cutcraft.agents.registry import get_registry
     from cutcraft.api.app import create_app
 
-    c = TestClient(create_app(env["settings"]))
+    c = TestClient(create_app(env["settings"]), base_url="http://127.0.0.1")
     an = c.get(f"/api/projects/{env['project'].id}/analysis").json()
     low = get_registry().get("transcriber").rules["low_confidence"]
     assert an["low_confidence"] == low == 0.5

@@ -93,13 +93,6 @@ def colour_filters(color) -> str:
     return ",".join(out)
 
 
-def crop_window(iw: int, ih: int, aspect: float, zoom: float) -> tuple[int, int]:
-    """Largest even window of the target aspect inside the frame, divided by the zoom."""
-    base_w = min(float(iw), ih * aspect)
-    cw, ch = _even(base_w / zoom), _even(base_w / aspect / zoom)
-    return min(cw, _even(iw)), min(ch, _even(ih))
-
-
 def _focus_expr(clip: Clip, axis: str) -> str:
     """Piecewise-linear focus path as an FFmpeg expression in OUTPUT time (crop runs after setpts)."""
     keys = [k for k in clip.crop.path if clip.src_in_ms - 1 <= k.t_ms <= clip.src_out_ms + 1]

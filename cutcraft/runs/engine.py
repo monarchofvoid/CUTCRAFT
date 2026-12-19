@@ -45,19 +45,23 @@ class Engine:
         self._running: dict[str, set] = {}
         self._stop = False
         self._finish_listeners: list[Callable[[str], None]] = []
+        self._finish_lock = threading.Lock()
+        self._finish_pending: dict[str, int] = {}  # project_id -> runs still notifying listeners
 
     def add_finish_listener(self, fn: Callable[[str], None]) -> None:
-        """Called (on its own thread, after the run is marked completed) with the run id. Used by the Director's repair loop."""
+        """Called synchronously after the run is marked completed, before the scheduler reports idle."""
         self._finish_listeners.append(fn)
+
+    def finish_pending(self, project_id: str) -> bool:
+        with self._finish_lock:
+            return self._finish_pending.get(project_id, 0) > 0
 
     def _notify_finished(self, rid: str) -> None:
         for fn in list(self._finish_listeners):
-            def go(fn=fn):
-                try:
-                    fn(rid)
-                except Exception:  # noqa: BLE001 - a listener must never take the engine down
-                    traceback.print_exc()
-            threading.Thread(target=go, name=f"finish-{rid}", daemon=True).start()
+            try:
+                fn(rid)
+            except Exception:  # noqa: BLE001 - a listener must never take the engine down
+                traceback.print_exc()
 
     # ================================================================== public API
     def start(self, project_id: str, plan: RunPlan, intent: dict | None = None) -> str:
@@ -274,9 +278,20 @@ class Engine:
                     self._emit(rid, "run.status", {"status": "awaiting_user", "needs": "decision", "task_id": failed[0]["task_id"], "error": failed[0]["message"]})
                 return False
             verdict = (run["blackboard"].get("qa") or {}).get("verdict")
-            self.store.set_run(rid, status="completed", verdict=verdict, result_revision=self._rev(run))
-            self._emit(rid, "run.completed", {"revision": self._rev(run), "verdict": verdict})
-            self._notify_finished(rid)
+            pid = run["project_id"]
+            with self._finish_lock:
+                self._finish_pending[pid] = self._finish_pending.get(pid, 0) + 1
+            try:
+                self.store.set_run(rid, status="completed", verdict=verdict, result_revision=self._rev(run))
+                self._emit(rid, "run.completed", {"revision": self._rev(run), "verdict": verdict})
+                self._notify_finished(rid)
+            finally:
+                with self._finish_lock:
+                    left = self._finish_pending.get(pid, 1) - 1
+                    if left > 0:
+                        self._finish_pending[pid] = left
+                    else:
+                        self._finish_pending.pop(pid, None)
             return True
         if flag["paused"]:
             return False

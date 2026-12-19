@@ -71,7 +71,7 @@ def test_a_weak_opening_and_placeholder_transcript_are_reported(env, monkeypatch
 def test_the_latest_review_is_served_over_the_api(tmp_path):
     s = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock")
     set_settings(s)
-    c = TestClient(create_app(s))
+    c = TestClient(create_app(s), base_url="http://127.0.0.1")
     pid = c.post("/api/projects", json={"name": "review"}).json()["id"]
     assert c.get(f"/api/projects/{pid}/review").status_code == 404
     save_review(Workspace(s.home).open(pid),
