@@ -36,6 +36,44 @@ checked against installed package metadata and upstream model pages, not a full 
 licence still needs owner confirmation); the Python 3.12 CI floor is inferred from metadata (only 3.14 was tested
 locally); the Host allowlist accepts IP literals by design (non-local binds remain token-protected).
 
+**R0.3 golden set + evaluation harness + metrics:**
+- **Golden fixture (`golden/manifest.json`, `golden/README.md`):** 40 reproducible synthetic clips across 8 scenarios
+  (talking_head 10, podcast_two_person 5, screen_voice 4, vlog_broll 5, music_led 4, tutorial 5, noisy 4, hdr 3),
+  English/Hindi/Hinglish, 9:16 + 16:9, short/long durations. Each clip stores a deterministic source generator spec,
+  authored transcript lines + speakers, brief, expected properties, `rights: cc0-synthetic-v1` (cleared, no
+  third-party media) and honest `ratings.status=waived` / `reference_edits.status=none` with reasons per R0.1
+  decision 6. No binary assets are committed; `materialize_clip` generates clips on demand from FFmpeg lavfi.
+- **Runner (`cutcraft/eval/golden.py`):** strict manifest validation, deterministic FFmpeg lavfi generation
+  (testsrc2/testsrc/smptehdbars/rgbtestsrc, tone bursts aligned to word spans, noise/music beds, 10-bit HLG/BT.2020
+  HDR variant), authored transcript -> proportional word timings, synthetic face sidecars, project ingest/plan/render
+  through the normal planner, `evaluate_clip`, `run_golden`, `format_summary`. `cutcraft eval-golden`
+  (`--manifest/--out/--ids/--limit/--kind preview|final/--home/--llm`) runs the suite, writes a machine-readable
+  report (default `<home>/golden_report.json`, schema `golden-report-v1`), prints a readable summary and exits 1 on
+  any failed/error clip.
+- **Metrics (`cutcraft/eval/metrics.py`):** mid-word cuts; click detector at cut boundaries; A/V start-sync error;
+  integrated loudness/true peak (reuses `media/loudness.measure`); caption metrics parsing the real ASS output
+  (safe-zone margins, font px normalized to 1080 short edge, primary/outline contrast, reading speed, missing glyphs
+  across fontTools cmaps + system fallback fonts, PUA/control fallback); face-in-frame share (reuses
+  `qa/perceptual._out_xy`); undisguised jump-cut rate; longest silence (timeline words); render time/RTF; LLM token
+  cost/latency; human tuning effort (AI vs user revisions, restores/reverts, op-level diffs by actor).
+- **Provider accounting:** `Settings` env-only price fields `CUTCRAFT_LLM_COST_IN_PER_MTOK_USD` /
+  `CUTCRAFT_LLM_COST_OUT_PER_MTOK_USD` (default 0); `OpenAICompatProvider.calls` records per HTTP chat/structured/
+  tools/vision/embed request role, model, latency, prompt/completion/total tokens and cost from response `usage` or
+  a chars/4 estimate flagged `estimated_tokens` when servers omit usage.
+- **Tests:** new `tests/test_r03_golden_metrics.py` (23) covers manifest completeness/validation and seeded defects
+  for every metric, provider usage/cost estimation, tuning effort accounting, and the CLI JSON/readable report.
+**Verified (R0.3):** Windows 11, Python 3.14, FFmpeg 9.1, CPU only; full golden preview (fresh workspace) =
+**40/40 passed, 0 failed, 0 errors; 626 checks passed / 0 failed / 6 skipped** (4 face checks on screen_voice clips
+with no face expected, 2 caption checks on clips authored with captions off); new tests 23 passed; full suite
+`pytest -m "not determinism"` = **564 passed, 2 deselected** (10 warnings, 542 s); `pytest -m determinism` =
+**2 passed, 564 deselected** (59 s).
+**Not verified / limits (R0.3):** golden clips are synthetic test patterns/tones, not real footage or real speech -
+they prove the pipeline/metrics are wired, not real-world ASR or perceptual quality; human ratings and reference
+edits are waived (no editor panel) so R0.5 Reviewer calibration is adapted/waived; `--llm` was not run against a real
+provider here (offline mock default); missing-glyph coverage relies on optional `fontTools` + system fallback fonts
+(PUA/control detection still works without it); A/V sync uses container stream start times, not lip-sync; the click
+detector checks only declared cut times; tuning effort counts revisions/restores/oplog entries, not wall-clock time.
+
 Wave B framer upgrade (v0.5 plan section 4 framer) adds:
 - **`agents/framer/impl.py`:** the crop path is now smoothed with a **One-Euro filter** (`_one_euro`, speed-adaptive
   cutoff; `stable_min_cutoff` while stabilising shaky footage, `motion_min_cutoff` for the motion fallback) instead of a

@@ -72,6 +72,14 @@ def main(argv: list[str] | None = None) -> int:
     ea.add_argument("reference", help="reference transcript JSON ({'words': [...]} or a list of words with text/start_ms)")
     ea.add_argument("hypothesis", help="CUTCRAFT transcript JSON (project analysis/transcript_<asset>.json)")
     ea.add_argument("--max-wer", type=float, default=0.15)
+    eg = sub.add_parser("eval-golden", help="run the reproducible golden clip suite and write a JSON report")
+    eg.add_argument("--manifest", help="golden manifest JSON (default: golden/manifest.json in this repo)")
+    eg.add_argument("--out", help="machine-readable report path (default: <home>/golden_report.json)")
+    eg.add_argument("--ids", nargs="+", help="only run these clip ids")
+    eg.add_argument("--limit", type=int, help="only run the first N clips")
+    eg.add_argument("--kind", choices=["preview", "final"], default="preview")
+    eg.add_argument("--home", help="workspace folder for the run")
+    eg.add_argument("--llm", action="store_true", help="use the configured LLM provider instead of the offline planner")
     cf = sub.add_parser("conformance", help="test a local LLM against what CUTCRAFT needs from it")
     cf.add_argument("--url", help="OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1")
     cf.add_argument("--model", help="model name, e.g. qwen3:8b")
@@ -92,6 +100,20 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(_rep(_P(a.reference), _P(a.hypothesis), a.max_wer), indent=2))
         return 0
+    if a.cmd == "eval-golden":
+        from .brain.providers.base import get_provider
+        from .brain.providers.mock import MockProvider
+        from .eval.golden import default_out_path, format_summary, run_golden
+
+        s = get_settings()
+        out = Path(a.out) if a.out else default_out_path(s.home)
+        report = run_golden(Path(a.manifest) if a.manifest else None, out=out, ids=a.ids, limit=a.limit,
+                            kind=a.kind, home=s.home, provider=get_provider(s) if a.llm else MockProvider())
+        summary = format_summary(report)
+        enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(summary.encode(enc, "replace").decode(enc))  # Hindi detail must not crash cp1252 consoles
+        print(f"report: {out}")
+        return 0 if not (report["summary"]["failed"] or report["summary"]["errors"]) else 1
     if a.cmd == "agents":
         from .agents.registry import get_registry
 

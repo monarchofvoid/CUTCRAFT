@@ -40,8 +40,8 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - Add `LICENSE` and `THIRD_PARTY_NOTICES.md` review: verify every dependency/model/font/music/SFX candidate licence (GPL/AGPL/non-commercial/gated); record decisions before adding assets.
 - **Exit:** clean repo, CI green on push, dead code removed, security fixes tested, licence register started, pinned install reproducible.
 
-### R0.3 — Golden set + evaluation harness + metric suite
-**Size:** L · **Depends on:** R0.1
+### R0.3 - Golden set + evaluation harness + metric suite
+**Size:** L · **Depends on:** R0.1 · **Status (19 Dec 2026): DONE** — 40 reproducible synthetic clips in `golden/manifest.json` (all 8 scenarios, en/hi/hinglish, 9:16+16:9, CC0-cleared, ratings/reference edits waived per R0.1 decision 6); `cutcraft/eval/golden.py` runner + `cutcraft/eval/metrics.py` metric suite; `cutcraft eval-golden` writes the JSON report and readable summary; `tests/test_r03_golden_metrics.py` (23) has a seeded-defect test per metric; full golden preview 40/40 passed (626 checks). See `docs/STATUS.md` "R0.3" and `golden/README.md`.
 - Build `golden/` fixture/project set of 30–50 representative clips with documented rights: English/Hindi/Hinglish talking head, two-person podcast, screen recording + voice, vlog + b-roll, music-led video, tutorial, noisy, HDR, vertical and landscape; store source, brief, expected properties and human ratings/reference edits.
 - Extend `cutcraft/eval/` with a golden runner and automatic metrics: mid-word cuts, click detector (cut boundary click/step detection), A/V sync error, integrated loudness/true peak, caption legibility + safe zone + missing glyph, face-in-frame share, jump-cut rate, longest silence, render time, token cost/latency, and human tuning effort (AI revision vs final human revision, op-level diffs by actor).
 - Add deterministic seeded-defect tests for every metric (the metric must catch a deliberately broken render/clip).

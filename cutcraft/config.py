@@ -68,6 +68,8 @@ class Settings:
     vlm: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_VLM", ""))
     llm_timeout_s: float = field(default_factory=lambda: float(os.environ.get("CUTCRAFT_LLM_TIMEOUT", "300")))
     llm_api_key: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_KEY", "not-needed"))
+    llm_cost_in_per_mtok_usd: float = field(default_factory=lambda: float(os.environ.get("CUTCRAFT_LLM_COST_IN_PER_MTOK_USD", "0")))
+    llm_cost_out_per_mtok_usd: float = field(default_factory=lambda: float(os.environ.get("CUTCRAFT_LLM_COST_OUT_PER_MTOK_USD", "0")))
     embed_provider: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_EMBED_PROVIDER", "auto"))  # auto|openai_compat|none
     embed_base_url: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_EMBED_URL", ""))  # empty = llm_base_url
     embed_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_EMBED_MODEL", "nomic-embed-text"))

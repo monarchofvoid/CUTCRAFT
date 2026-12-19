@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from pathlib import Path
 
 import httpx
@@ -49,7 +50,31 @@ class OpenAICompatProvider:
         self.model = s.model_for(role)
         self.key = s.llm_api_key
         self.timeout = s.embed_timeout_s if role == "embed" else s.llm_timeout_s
+        self.price_in = s.llm_cost_in_per_mtok_usd
+        self.price_out = s.llm_cost_out_per_mtok_usd
+        self.calls: list[dict] = []  # one record per HTTP chat/embed request (usage/cost/latency)
         self.name = f"openai_compat:{self.model}"
+
+    def _log_call(self, role: str, t0: float, r=None, *, prompt_chars: int = 0, completion_chars: int = 0) -> None:
+        data = None
+        if r is not None:
+            try:
+                data = r.json()
+            except Exception:  # noqa: BLE001 - a malformed body is still a failed/estimated call
+                data = None
+        usage = data.get("usage") if isinstance(data, dict) else None
+        measured = isinstance(usage, dict) and (usage.get("prompt_tokens") is not None or usage.get("total_tokens") is not None)
+        if measured:
+            pt, ct = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+            tt = int(usage.get("total_tokens") or (pt + ct))
+        else:  # servers that omit `usage`: record that tokens are a chars/4 estimate
+            pt, ct, tt = max(0, prompt_chars // 4), max(0, completion_chars // 4), 0
+            tt = pt + ct
+        self.calls.append({
+            "role": role, "model": self.model, "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            "prompt_tokens": pt, "completion_tokens": ct, "total_tokens": tt, "estimated_tokens": not measured,
+            "cost_usd": round(pt / 1e6 * self.price_in + ct / 1e6 * self.price_out, 6),
+        })
 
     def reachable(self) -> bool:
         try:
@@ -61,13 +86,20 @@ class OpenAICompatProvider:
         last = ""
         for attempt in range(retries + 1):
             msg = user if attempt == 0 else f"{user}\n\nYour previous reply was invalid ({last}). Reply with valid JSON only."
+            t0 = time.perf_counter()
             r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"},
                            json={"model": self.model, "temperature": 0.2, "response_format": {"type": "json_object"},
                                  "messages": [{"role": "system", "content": system}, {"role": "user", "content": msg}]})
-            r.raise_for_status()
             try:
-                return extract_json(r.json()["choices"][0]["message"]["content"])
+                r.raise_for_status()
+                j = r.json()
+                content = j["choices"][0]["message"]["content"]
+                self._log_call("chat", t0, r, prompt_chars=len(system) + len(msg), completion_chars=len(content or ""))
+                return extract_json(content)
             except Exception as e:  # noqa: BLE001
+                self._log_call("chat", t0, r if r.status_code < 400 else None, prompt_chars=len(system) + len(msg))
+                if r.status_code >= 400:
+                    r.raise_for_status()
                 last = str(e)[:120]
         raise ValueError(f"model returned no valid JSON after {retries + 1} attempts: {last}")
 
@@ -134,14 +166,17 @@ class OpenAICompatProvider:
             msg = user if attempt == 0 else f"{user}\n\nYour previous reply was invalid ({last}). Reply with valid JSON only."
             body = {"model": self.model, "temperature": 0.2, "response_format": rf,
                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": msg}]}
+            t0, p_chars = time.perf_counter(), len(system) + len(msg)
             r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
             if r.status_code in (400, 422) and rf.get("type") == "json_schema":
                 rf = {"type": "json_object"}  # server does not know json_schema; validate client-side instead
                 body["response_format"] = rf
                 r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
             r.raise_for_status()
+            content = r.json()["choices"][0]["message"]["content"]
+            self._log_call("structured", t0, r, prompt_chars=p_chars, completion_chars=len(content or ""))
             try:
-                return schema.model_validate(extract_json(r.json()["choices"][0]["message"]["content"]))
+                return schema.model_validate(extract_json(content))
             except Exception as e:  # noqa: BLE001
                 last = str(e)[:120]
         raise ValueError(f"model returned no valid {getattr(schema, '__name__', 'answer')} after 3 attempts: {last}")
@@ -151,9 +186,12 @@ class OpenAICompatProvider:
         parameters against its own registry and tool belt before doing anything."""
         body = {"model": self.model, "temperature": 0.2, "tools": _openai_tools(tools), "tool_choice": "auto",
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        t0 = time.perf_counter()
         r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
         r.raise_for_status()
         msg = r.json()["choices"][0]["message"]
+        self._log_call("tools", t0, r, prompt_chars=len(system) + len(user) + len(json.dumps(tools)),
+                       completion_chars=len(json.dumps(msg)))
         calls: list[ToolCall] = []
         for tc in msg.get("tool_calls") or []:
             fn = tc.get("function") or {}
@@ -179,9 +217,11 @@ class OpenAICompatProvider:
         content += [{"type": "image_url", "image_url": {"url": image_url(img)}} for img in images]
         body = {"model": self.model, "temperature": 0.2,
                 "messages": [{"role": "user", "content": content}]}
+        t0 = time.perf_counter()
         r = httpx.post(f"{self.base}/chat/completions", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
         r.raise_for_status()
         text = r.json()["choices"][0]["message"].get("content")
+        self._log_call("vision", t0, r, prompt_chars=len(prompt) + len(content), completion_chars=len(text or ""))
         return text if isinstance(text, str) else ""
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
@@ -189,8 +229,10 @@ class OpenAICompatProvider:
         if not texts:
             return []
         body = {"model": self.model, "input": texts}
+        t0 = time.perf_counter()
         r = httpx.post(f"{self.base}/embeddings", timeout=self.timeout, headers={"Authorization": f"Bearer {self.key}"}, json=body)
         r.raise_for_status()
+        self._log_call("embed", t0, r, prompt_chars=sum(len(t) for t in texts))
         rows = r.json().get("data")
         if not isinstance(rows, list) or len(rows) != len(texts):
             count = len(rows) if isinstance(rows, list) else "no"
