@@ -48,7 +48,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** one command runs the golden suite and emits a machine-readable report; every metric has a seeded test; golden clips are reproducible and rights-cleared.
 
 ### R0.4 — Intent suite (500+ phrases) + duration-parser test suite
-**Size:** M · **Depends on:** R0.3 (harness patterns)
+**Size:** M · **Depends on:** R0.3 (harness patterns) · **Status (19 Dec 2026): DONE** — 685 authored CC0 phrases in `eval/intent_suite/phrases.jsonl`, `cutcraft/eval/intent_suite.py` + `cutcraft eval-intent` report, 77 tests in `tests/test_r04_intent_suite.py`; offline rules-fallback baseline **587/685 passed (85.69%), 98 failed, 0 errors**, failure groups and parser gaps documented in `eval/intent_suite/README.md` and `docs/STATUS.md` "R0.4 intent suite" (full suite 641 passed, 4 xfailed, 2 deselected; determinism 2 passed).
 - Write 500+ phrase dataset (`tests` or `eval/intent_suite/`) covering negations, durations (word numbers, `mm:ss`, compounds, ranges, under/about), scopes (clip/range/element/caption words/frame), vague taste, references (“the second clip”, “where I talk about taxes”), unsupported asks, English + Hindi/Hinglish if launch requires.
 - Record expected directives (or clarification/unsupported expectations) from the closed `SUPPORTED_CHANGES` vocabulary.
 - Run offline against current regex fallback now; record pass rate; wire a nightly model run later (`R2.2`).

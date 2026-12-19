@@ -80,6 +80,13 @@ def main(argv: list[str] | None = None) -> int:
     eg.add_argument("--kind", choices=["preview", "final"], default="preview")
     eg.add_argument("--home", help="workspace folder for the run")
     eg.add_argument("--llm", action="store_true", help="use the configured LLM provider instead of the offline planner")
+    ei = sub.add_parser("eval-intent", help="run the offline intent-phrase suite and write a JSON report")
+    ei.add_argument("--dataset", help="phrases JSONL (default: eval/intent_suite/phrases.jsonl in this repo)")
+    ei.add_argument("--out", help="machine-readable report path (default: <home>/intent_suite_report.json)")
+    ei.add_argument("--category", help="only run this category")
+    ei.add_argument("--ids", nargs="+", help="only run these phrase ids")
+    ei.add_argument("--limit", type=int, help="only run the first N phrases")
+    ei.add_argument("--min-pass-rate", type=float, default=0.0, help="exit 1 when pass rate is below this (0..1)")
     cf = sub.add_parser("conformance", help="test a local LLM against what CUTCRAFT needs from it")
     cf.add_argument("--url", help="OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1")
     cf.add_argument("--model", help="model name, e.g. qwen3:8b")
@@ -114,6 +121,24 @@ def main(argv: list[str] | None = None) -> int:
         print(summary.encode(enc, "replace").decode(enc))  # Hindi detail must not crash cp1252 consoles
         print(f"report: {out}")
         return 0 if not (report["summary"]["failed"] or report["summary"]["errors"]) else 1
+    if a.cmd == "eval-intent":
+        from .eval.intent_suite import default_out_path, format_summary, run_intent_suite
+
+        s = get_settings()
+        out = Path(a.out) if a.out else default_out_path(s.home)
+        try:
+            report = run_intent_suite(Path(a.dataset) if a.dataset else None, out=out, category=a.category,
+                                      ids=a.ids, limit=a.limit, min_pass_rate=a.min_pass_rate,
+                                      full=a.dataset is None)
+        except ValueError as e:
+            print(f"error: {e}")
+            return 1
+        summary = format_summary(report)
+        enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(summary.encode(enc, "replace").decode(enc))
+        print(f"report: {out}")
+        s = report["summary"]
+        return 0 if not s["errors"] and s["meets_min_pass_rate"] else 1
     if a.cmd == "agents":
         from .agents.registry import get_registry
 

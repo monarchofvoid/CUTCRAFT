@@ -67,6 +67,61 @@ locally); the Host allowlist accepts IP literals by design (non-local binds rema
 with no face expected, 2 caption checks on clips authored with captions off); new tests 23 passed; full suite
 `pytest -m "not determinism"` = **564 passed, 2 deselected** (10 warnings, 542 s); `pytest -m determinism` =
 **2 passed, 564 deselected** (59 s).
+**R0.4 intent suite (500+ phrases) + duration-parser test suite:**
+- **Dataset (`eval/intent_suite/phrases.jsonl`, `eval/intent_suite/README.md`):** 685 unique authored CC0-1.0 phrases
+  (176 `create`, 509 `revise`; 612 `en`, 38 `hi`, 35 `hinglish`) across 12 categories covering negations, vague taste,
+  word-number / `mm:ss` / compound / range / under / about durations, clip/range/element/caption-word/frame scopes,
+  ordinal/intro-outro/spoken-topic references, unsupported asks and clarification. Every expected revise directive
+  comes from the closed `SUPPORTED_CHANGES` vocabulary (all 25 types expected at least once; all 5
+  `UNSUPPORTED_KINDS` expected), every row validates with `ScopeRef`-checked scopes and an optional deterministic
+  `standard4` fixture (4×6 s clips `c0..c3`, transcript topic words pricing/taxes).
+- **Runner (`cutcraft/eval/intent_suite.py`):** strict dataset validator (500-row floor, unique ids, closed
+  categories/langs/tags/change_type/unsupported/question vocabularies, create/revise schema, coverage of all 12
+  categories, 3 languages and 20 required tags, every change type and unsupported kind exercised); `standard4`
+  fixture + deterministic transcript; runs create via `interpret_create(..., rules_only=True)` and revise via
+  `interpret_revision(..., provider=None)` offline; set-compares directives with params and resolved scope, exact
+  create fields, list-equal questions and substring assumptions; deterministic JSON report
+  (`intent-suite-report-v1`, no timestamps) with per-phrase mismatches and pass rates by category/language, no
+  dependency on model/network. `cutcraft eval-intent` (`--dataset/--out/--category/--ids/--limit/--min-pass-rate`)
+  defaults to `<home>/intent_suite_report.json`, prints a Unicode-safe summary and exits 1 on errors or below
+  threshold.
+- **Duration parser tests:** parametrized `parse_duration` coverage of plain digits/units, 3 s floor, all 16 cap
+  phrasings (under/below/less than/no more than/at most/within/up to/shorter than/max/maximum/limited to/not longer
+  than/two contractions), word numbers, compounds, `mm:ss`/`h:mm:ss` + timeline cues (`from/at 1:15` non-duration),
+  ranges (hyphen/en-dash/to/between/until), about/around/decimals/half forms and non-durations, plus 4 xfailed
+  known gaps (`a minute and a half`, `a 30-second short` hyphen compound, `between 20s and 30s`, `20 minutes-30
+  minutes`).
+- **Tests:** new `tests/test_r04_intent_suite.py` (77 passed incl. 4 xfailed known parser gaps): committed dataset
+  coverage contract and 18 malformed-row rejections; full-mode size/coverage/change-type/unsupported checks; runner
+  report pass/fail/scope-tag handling (malformed/out-of-range tags ignored with warning, global-only changes override
+  tags and note it, element tags resolve whole), deterministic JSON and readable summary, filters/limit/ids/default
+  path and threshold; CLI subprocess report/threshold exit/validation error; CLI survives a non-UTF-8 console on
+  Hindi rows with `PYTHONIOENCODING=ascii`.
+- **Baseline (19 Dec 2026, current regex fallback, offline):** **587/685 passed (85.69%), 98 failed, 0 errors** in
+  ~0.6 s. `en 560/612`, `hinglish 25/35`, `hi 2/38`. Categories: `create_content 37/39`, `create_duration 67/70`,
+  `create_format 47/49`, `hindi_hinglish 27/73`, `revise_audio 64/78`, `revise_captions 61/67`,
+  `revise_references 30/41`, `revise_scopes 33/33`, `revise_timing 68/72`, `revise_visual 78/80`, `taste_negation
+  30/38`, `unsupported_clarify 45/45`. Failures are genuine recorded fallback gaps (not waived): Hindi/Hinglish rules
+  absent (46), audio/music/SFX triggers + cleanup cross-talk (14), reference phrase over-triggering + topic regex
+  requiring "about" and stopping at sentence end (11), negation/clarification (8 + 6 captions, e.g. `don't highlight`,
+  `never use captions`, `bigger but not yellow`), timing/visual (`slow it down`, `ramp it down`, `loosen the pacing`,
+  `improve the opening`, `too warm`, `add more contrast`; 6), create gaps (`a minute and a half`→60,
+  `9:16` parsed as duration 556 s, `with music and captions`/`must have captions`, cap phrases leaking into
+  `must_nots`, `cover pricing and taxes` dropping `taxes`; 7). Dataset expectation bugs found while measuring were
+  corrected (element tags resolve whole, place-named phrases scope to that clip/range, contradictory `create_format_0119`
+  text).
+**Verified (R0.4):** Windows 11, Python 3.14.2, CPU only; `python -X utf8 -m cutcraft eval-intent` = 587/685 passed
+(85.69%) in <1 s with deterministic report; targeted `tests/test_r04_intent_suite.py` = **77 passed, 4 xfailed**;
+full suite `pytest -m "not determinism"` = **641 passed, 4 xfailed, 2 deselected** (10 warnings, 497.66 s);
+`pytest -m determinism` = **2 passed, 645 deselected** (58.94 s); `pytest -m "not determinism" --collect-only` =
+645 selected / 647 collected.
+**Not verified / limits (R0.4):** suite measures the deterministic rules fallback only — no LLM-first path (`R2.2`);
+Hindi/Hinglish grammar is authored but the fallback has no Hindi rules, so 73 Hindi/Hinglish phrases record gaps
+rather than proving multilingual behavior; expectations encode current scope contract (element tags resolve to whole
+video because clip-based scope resolution has no element mapping; place/topic words resolve to clip/range), so
+resolving elements differently later is a documented expectation update; the 4 known duration-parser quirks are
+xfailed, not fixed; reports are English-semantics fixtures, not real transcripts or a model benchmark.
+
 **Not verified / limits (R0.3):** golden clips are synthetic test patterns/tones, not real footage or real speech -
 they prove the pipeline/metrics are wired, not real-world ASR or perceptual quality; human ratings and reference
 edits are waived (no editor panel) so R0.5 Reviewer calibration is adapted/waived; `--llm` was not run against a real
