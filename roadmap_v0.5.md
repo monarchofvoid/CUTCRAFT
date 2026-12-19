@@ -25,7 +25,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 ## Phase 0 — Decisions, measurement & baseline (must finish first)
 
 ### R0.1 — Close open product decisions & scope lock
-**Size:** S · **Depends on:** none
+**Size:** S · **Depends on:** none · **Status (19 Dec 2026): DONE** — answers recorded in `docs/V0.5_DECISIONS.md` (CPU-first/GPU optional, solo + teams, English + Hindi/Hinglish required, short-form + long-form, local app, synthetic/public-domain golden set with no editor panel).
 - Get answers to plan §10: target hardware tier(s) (CPU/consumer GPU/Kaggle/hosted), primary users, Hindi/Hinglish launch requirement, platforms (Shorts/Reels/TikTok vs long-form/podcasts), distribution (local/self-hosted/hosted), access to 30–50 golden clips and 3–5 working editors.
 - Record the answers in a short `docs/V0.5_DECISIONS.md`; they bound model tiers (`R2.1`), fonts/language (`R4.4`), presets (`R4.6/R4.7`), and asset licensing (`R0.2`).
 - **Exit:** decisions documented; no downstream task needs to guess a tier, platform or language.
