@@ -5,7 +5,7 @@ import pytest
 
 from cutcraft.config import Settings, get_settings, set_settings
 from cutcraft.core.migrations import migrate_plan_v3
-from cutcraft.core.schemas import Brief, Clip, EditPlan, EditPlanV3, Marker, Overlay, SoundItem
+from cutcraft.core.schemas import Brief, Clip, EditPlan, EditPlanV3, Marker, Overlay, SCHEMA_VERSION_V3, SoundItem
 from cutcraft.core.store import Workspace
 from cutcraft.qa.suite import build_baseline
 from cutcraft.render.ffmpeg_renderer import plan_hash
@@ -51,7 +51,7 @@ def test_v3_flag_migrates_persists_and_round_trips_through_legacy_calls(tmp_path
     view = p.plan()
     assert isinstance(view, EditPlan) and not isinstance(view, EditPlanV3)
     assert view.model_dump() == draft.model_copy(update={"revision": 1}).model_dump()
-    assert _raw(p)["schema_version"] == "3.0"
+    assert _raw(p)["schema_version"] == SCHEMA_VERSION_V3
     assert _raw(p) == migrate_plan_v3(draft.model_copy(update={"revision": 1}).model_dump())[0]
     assert (p.root / "editplan.pre-3.0.bak.json").exists()
     v3 = p.plan_v3()
@@ -60,18 +60,18 @@ def test_v3_flag_migrates_persists_and_round_trips_through_legacy_calls(tmp_path
     # a legacy commit while the flag is on is stored as v3 and still returns the 1.7 view
     edited = p.commit_plan(view.model_copy(update={"title": "edited"}), "edit", "user")
     assert isinstance(edited, EditPlan) and edited.title == "edited" and edited.revision == 2
-    assert _raw(p)["schema_version"] == "3.0" and _raw(p)["title"] == "edited"
-    assert json.loads((p.root / "history" / "00002.json").read_text(encoding="utf-8"))["schema_version"] == "3.0"
+    assert _raw(p)["schema_version"] == SCHEMA_VERSION_V3 and _raw(p)["title"] == "edited"
+    assert json.loads((p.root / "history" / "00002.json").read_text(encoding="utf-8"))["schema_version"] == SCHEMA_VERSION_V3
 
     # undo across the pre-v3 history entry keeps editplan.json on v3 while the flag is on
-    assert p.undo().title == "" and _raw(p)["schema_version"] == "3.0"
-    assert p.redo().title == "edited" and _raw(p)["schema_version"] == "3.0"
+    assert p.undo().title == "" and _raw(p)["schema_version"] == SCHEMA_VERSION_V3
+    assert p.redo().title == "edited" and _raw(p)["schema_version"] == SCHEMA_VERSION_V3
 
     # with the flag off the same v3 project still opens through the legacy view and is not downgraded
     flag(False)
     off = p.plan()
     assert isinstance(off, EditPlan) and off.title == "edited"
-    assert _raw(p)["schema_version"] == "3.0"
+    assert _raw(p)["schema_version"] == SCHEMA_VERSION_V3
 
     # archives keep working with the migration backup present
     z = tmp_path / "v3.zip"

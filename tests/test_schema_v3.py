@@ -1,12 +1,14 @@
 """Draft data model v3 (plan section 5): models, lossless 1.7 migration, round-trip and compat guards."""
+import copy
+
 import pytest
 from pydantic import ValidationError
 
 from cutcraft.core.migrations import legacy_from_v3, migrate_plan_v3
 from cutcraft.core.schemas import (
     SCHEMA_VERSION, SCHEMA_VERSION_V3, AdjustmentItem, AudioMix, Brief, CaptionItem, CaptionStyle, Clip, ClipItem, ColorSpec,
-    CropKey, CropSpec, EditPlan, EditPlanV3, GraphicItem, Keyframe, Lock, Marker, OutputProfile, Overlay, Provenance, ScopeRef,
-    SoundItem, SoundTrackItem, Track, Transform, Transition, Word, WordFix,
+    CropKey, CropSpec, CurvePoint, EditPlan, EditPlanV3, GraphicItem, GraphicShape, Keyframe, Lock, Marker, OutputProfile,
+    Overlay, Provenance, ScopeRef, SoundItem, SoundTrackItem, Track, Transform, Transition, Word, WordFix,
 )
 
 
@@ -72,7 +74,7 @@ def test_migration_round_trips_losslessly_to_1_7():
     back = legacy_from_v3(v3)
     assert back == legacy
     assert EditPlan.model_validate(back).model_dump() == legacy
-    # idempotent: an already-3.0 plan comes back unchanged
+    # idempotent: an already-current plan comes back unchanged
     again, changed = migrate_plan_v3(v3)
     assert not changed and again == v3
 
@@ -152,3 +154,230 @@ def test_v3_models_validate_keyframes_items_and_strictness():
     with pytest.raises(ValidationError):  # strict: no unknown persisted fields
         EditPlanV3(project_id="p", extra="nope")
     assert EditPlan(project_id="p").schema_version == SCHEMA_VERSION
+
+
+def test_v31_defaults_round_trip_and_keep_legacy_conversion():
+    assert SCHEMA_VERSION_V3 == "3.1"
+    plan = EditPlanV3.model_validate(migrate_plan_v3(_v17_plan())[0])
+    tracks = {t.id: t for t in plan.tracks}
+    clip = tracks["video"].items[0]
+    assert (clip.volume, clip.speed_curve, clip.color_keys) == (1.0, None, {})
+    graphic = tracks["titles"].items[0]
+    assert (graphic.template, graphic.image_asset_id, graphic.shape, graphic.params, graphic.animation_ease) == ("", None, None, {}, "linear")
+    sound = tracks["music"].items[0]
+    assert (sound.volume, sound.ducking_depth_db, sound.ducking_envelope) == (1.0, -12.0, [])
+    assert EditPlanV3.model_validate(plan.model_dump()) == plan
+    assert legacy_from_v3(plan) == _v17_plan()
+
+
+@pytest.mark.parametrize("version", ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"])
+def test_every_legacy_version_chains_to_current_v3(version):
+    out, changed = migrate_plan_v3({"schema_version": version, "project_id": "old"})
+    assert changed and out["schema_version"] == SCHEMA_VERSION_V3
+    plan = EditPlanV3.model_validate(out)
+    assert [t.id for t in plan.tracks] == ["titles", "video", "dialogue", "captions", "music", "sfx"]
+
+
+def test_v30_plan_migrates_to_v31_purely_with_new_defaults():
+    old = {
+        "schema_version": "3.0",
+        "project_id": "old",
+        "tracks": [
+            {"id": "video", "kind": "video", "items": [{"item_type": "clip", "id": "c1", "asset_id": "a", "src_in_ms": 0, "src_out_ms": 1000}]},
+            {"id": "captions", "kind": "caption", "items": [{"item_type": "caption", "id": "cap", "text": "hi", "start_ms": 0, "end_ms": 800,
+                                                              "words": [{"text": "hi", "start_ms": 0, "end_ms": 800}]}]},
+            {"id": "titles", "kind": "graphics", "items": [{"item_type": "graphic", "id": "g1", "text": "Title", "start_ms": 0, "end_ms": 1000}]},
+            {"id": "music", "kind": "music", "items": [{"item_type": "sound", "id": "s1", "asset_id": "m", "start_ms": 0, "duration_ms": 1000}]},
+            {"id": "audio", "kind": "audio", "items": [{"item_type": "adjustment", "id": "a1", "start_ms": 0, "end_ms": 1000, "effect": "grade"}]},
+        ],
+    }
+    before = copy.deepcopy(old)
+    out, changed = migrate_plan_v3(old)
+    assert changed and old == before and out["schema_version"] == SCHEMA_VERSION_V3
+    plan = EditPlanV3.model_validate(out)
+    tracks = {t.id: t for t in plan.tracks}
+    clip = tracks["video"].items[0]
+    assert (clip.volume, clip.speed_curve, clip.color_keys) == (1.0, None, {})
+    word = tracks["captions"].items[0].words[0]
+    assert word.emphasis is False and word.emoji == ""
+    graphic = tracks["titles"].items[0]
+    assert (graphic.template, graphic.image_asset_id, graphic.shape, graphic.params, graphic.animation_ease) == ("", None, None, {}, "linear")
+    sound = tracks["music"].items[0]
+    assert (sound.volume, sound.ducking_depth_db, sound.ducking_envelope) == (1.0, -12.0, [])
+    adj = tracks["audio"].items[0]
+    assert adj.keyframes == {} and adj.curves == {}
+    again, changed_again = migrate_plan_v3(out)
+    assert not changed_again and again == out
+
+
+def test_v31_fields_round_trip():
+    clip = ClipItem(
+        id="c1", asset_id="a", src_in_ms=0, src_out_ms=4000,
+        transform=Transform(x=[Keyframe(t_ms=0, value=0.4, ease="ease_out"), Keyframe(t_ms=500, value=0.6, ease="ease_in_out")],
+                            y=0.5, scale=1.2, rotation=0.0, opacity=[Keyframe(t_ms=0, value=0.0), Keyframe(t_ms=300, value=1.0, ease="hold")]),
+        volume=[Keyframe(t_ms=0, value=1.0), Keyframe(t_ms=500, value=0.2, ease="ease_in"), Keyframe(t_ms=1000, value=0.0, ease="hold")],
+        speed_curve=[Keyframe(t_ms=0, value=0.0, ease="hold"), Keyframe(t_ms=500, value=0.5, ease="ease_in"), Keyframe(t_ms=2000, value=2.0)],
+        color_keys={"exposure": [Keyframe(t_ms=0, value=0.0), Keyframe(t_ms=900, value=0.2)], "saturation": 1.1},
+        provenance=Provenance(actor="ai", agent="colorist", run_id="run_1", rationale="match", confidence=0.9, user_touched=True),
+    )
+    caption = CaptionItem(id="cap", text="hi there", start_ms=0, end_ms=900, style=CaptionStyle(preset="boxed", size=64),
+                          words=[Word(text="hi", start_ms=0, end_ms=400, emphasis=True, emoji="🔥"),
+                                 Word(text="there", start_ms=400, end_ms=900)])
+    graphic = GraphicItem(
+        id="g1", kind="lower_third", text="Ava", start_ms=100, end_ms=1500, template="lower_third_basic", image_asset_id="img1",
+        shape=GraphicShape(kind="rect", fill="#112233", stroke="#ffffff", stroke_width=2.5, radius=0.2),
+        params={"x": [Keyframe(t_ms=0, value=0.1, ease="ease_out"), Keyframe(t_ms=400, value=0.5)],
+                "slide": 0.4, "progress": [Keyframe(t_ms=0, value=0.0), Keyframe(t_ms=1000, value=1.0, ease="ease_in_out")]},
+        animation="pop", animation_ms=300, animation_ease="ease_in_out", provenance=Provenance(actor="ai", agent="graphics_designer"),
+    )
+    sound = SoundTrackItem(
+        id="s1", asset_id="m1", kind="music", start_ms=0, duration_ms=12000, fade_in_ms=200, fade_out_ms=500, loop=True, ducking=True,
+        volume=[Keyframe(t_ms=0, value=1.0), Keyframe(t_ms=600, value=0.5, ease="ease_in_out")], ducking_depth_db=-14.0,
+        ducking_envelope=[Keyframe(t_ms=0, value=0.0), Keyframe(t_ms=1000, value=-14.0, ease="ease_out"), Keyframe(t_ms=2500, value=0.0)],
+    )
+    adj = AdjustmentItem(
+        id="a1", start_ms=0, end_ms=2000, effect="grade", params={"lut": "lut_teal", "mix": 0.8, "curves": True, "passes": 2},
+        keyframes={"intensity": [Keyframe(t_ms=0, value=0.0), Keyframe(t_ms=500, value=0.8, ease="ease_in_out")]},
+        curves={"luma": [CurvePoint(x=0.0, y=0.03), CurvePoint(x=0.5, y=0.52), CurvePoint(x=1.0, y=0.98)],
+                "r": [CurvePoint(x=0.2, y=0.18)]},
+        provenance=Provenance(actor="user", user_touched=True),
+    )
+    plan = EditPlanV3(
+        project_id="p",
+        tracks=[Track(id="video", kind="video", items=[clip]), Track(id="captions", kind="caption", items=[caption]),
+                Track(id="titles", kind="graphics", items=[graphic]), Track(id="music", kind="music", items=[sound]),
+                Track(id="audio", kind="audio", items=[adj])],
+        markers=[Marker(id="m1", t_ms=500, label="note", kind="ai_note")],
+    )
+    dump = plan.model_dump()
+    assert dump["schema_version"] == SCHEMA_VERSION_V3 and dump["markers"][0]["kind"] == "ai_note"
+    again = EditPlanV3.model_validate(dump)
+    assert again == plan
+    assert again.tracks[0].items[0].volume[1].ease == "ease_in"
+    assert again.tracks[1].items[0].words[0].emphasis is True and again.tracks[1].items[0].words[0].emoji == "🔥"
+    assert again.tracks[2].items[0].shape.fill == "#112233" and again.tracks[2].items[0].animation_ease == "ease_in_out"
+    assert again.tracks[3].items[0].ducking_envelope[1].value == -14.0
+    assert again.tracks[4].items[0].curves["luma"][1] == CurvePoint(x=0.5, y=0.52)
+
+
+def test_v31_validation_bounds_easing_defaults_and_strictness():
+    def clip(**kw):
+        return ClipItem(id="c", asset_id="a", src_in_ms=0, src_out_ms=1000, **kw)
+
+    for kwargs in [
+        {"volume": []}, {"volume": [Keyframe(t_ms=0, value=1.0), Keyframe(t_ms=0, value=0.5)]},
+        {"volume": [Keyframe(t_ms=10, value=1.0), Keyframe(t_ms=5, value=0.5)]}, {"volume": -0.1}, {"volume": float("nan")},
+        {"speed_curve": []}, {"speed_curve": -0.01}, {"speed_curve": 4.01},
+        {"speed_curve": [Keyframe(t_ms=0, value=0.5), Keyframe(t_ms=100, value=1.5), Keyframe(t_ms=100, value=2.0)]},
+        {"color_keys": {"hue": 1.0}}, {"color_keys": {"exposure": []}}, {"color_keys": {"exposure": float("inf")}},
+        {"color_keys": {"exposure": [Keyframe(t_ms=2, value=0.0), Keyframe(t_ms=1, value=1.0)]}},
+    ]:
+        with pytest.raises(ValidationError):
+            clip(**kwargs)
+    with pytest.raises(ValidationError):
+        Transform(scale=[Keyframe(t_ms=0, value=1.0), Keyframe(t_ms=0, value=2.0)])
+    with pytest.raises(ValidationError):
+        Keyframe(t_ms=0, value=1.0, ease="bounce")
+    assert Keyframe(t_ms=0, value=1.0).ease == "linear" and Keyframe(t_ms=0, value=1.0, ease="hold").ease == "hold"
+    with pytest.raises(ValidationError):
+        Keyframe(t_ms=0, value=float("nan"))
+    with pytest.raises(ValidationError):
+        Keyframe(t_ms=0, value=1.0, extra="nope")
+
+    base_g = {"id": "g", "text": "t", "start_ms": 0, "end_ms": 1000}
+    assert GraphicItem(**base_g).animation_ease == "linear" and GraphicShape().kind == "rect"
+    for kwargs in [{"params": {"": 1.0}}, {"params": {"x": []}},
+                   {"params": {"x": [Keyframe(t_ms=5, value=0.0), Keyframe(t_ms=5, value=1.0)]}},
+                   {"animation_ease": "bounce"}]:
+        with pytest.raises(ValidationError):
+            GraphicItem(**base_g, **kwargs)
+    with pytest.raises(ValidationError):
+        GraphicShape(fill="red")
+    with pytest.raises(ValidationError):
+        GraphicShape(stroke_width=-1)
+    with pytest.raises(ValidationError):
+        GraphicShape(radius=1.1)
+    with pytest.raises(ValidationError):
+        GraphicShape(kind="star")
+    with pytest.raises(ValidationError):
+        GraphicItem(**base_g, extra="nope")
+
+    base_s = {"id": "s", "asset_id": "a", "start_ms": 0, "duration_ms": 1000}
+    for kwargs in [{"volume": -1.0}, {"ducking_depth_db": 0.5}, {"ducking_depth_db": -49.0},
+                   {"ducking_envelope": [Keyframe(t_ms=1, value=-3.0), Keyframe(t_ms=0, value=0.0)]},
+                   {"ducking_envelope": [Keyframe(t_ms=0, value=1.0)]}, {"ducking_envelope": [Keyframe(t_ms=0, value=-49.0)]}]:
+        with pytest.raises(ValidationError):
+            SoundTrackItem(**base_s, **kwargs)
+
+    base_a = {"id": "a", "start_ms": 0, "end_ms": 1000, "effect": "grade"}
+    assert AdjustmentItem(**base_a).params == {} and AdjustmentItem(**base_a).curves == {}
+    for kwargs in [{"params": {"": 1.0}}, {"params": {"x": float("nan")}}, {"keyframes": {"": 1.0}},
+                   {"keyframes": {"intensity": []}}, {"curves": {"luma": []}},
+                   {"curves": {"": [CurvePoint(x=0.5, y=0.5)]}},
+                   {"curves": {"luma": [CurvePoint(x=0.6, y=0.5), CurvePoint(x=0.4, y=0.4)]}},
+                   {"curves": {"luma": [CurvePoint(x=0.5, y=0.5), CurvePoint(x=0.5, y=0.6)]}}]:
+        with pytest.raises(ValidationError):
+            AdjustmentItem(**base_a, **kwargs)
+    with pytest.raises(ValidationError):
+        CurvePoint(x=1.1, y=0.5)
+    with pytest.raises(ValidationError):
+        CurvePoint(x=0.5, y=-0.1)
+    with pytest.raises(ValidationError):
+        CurvePoint(x=0.5, y=0.5, extra=1)
+    with pytest.raises(ValidationError):
+        AdjustmentItem(**base_a, extra="nope")
+
+    assert Word(text="hi", start_ms=0, end_ms=10).emphasis is False and Word(text="hi", start_ms=0, end_ms=10).emoji == ""
+    with pytest.raises(ValidationError):
+        Word(text="hi", start_ms=0, end_ms=10, emoji="x" * 17)
+    with pytest.raises(ValidationError):
+        CaptionItem(id="c", text="hi", start_ms=0, end_ms=1000,
+                    words=[Word(text="b", start_ms=500, end_ms=600), Word(text="a", start_ms=100, end_ms=200)])
+    with pytest.raises(ValidationError):
+        CaptionItem(id="c", text="hi", start_ms=0, end_ms=1000, words=[Word(text="a", start_ms=200, end_ms=100)])
+    with pytest.raises(ValidationError):
+        ClipItem(id="c", asset_id="a", src_in_ms=0, src_out_ms=1000, extra="nope")
+
+
+def test_v31_unique_ids_across_tracks_items_and_markers():
+    c1 = ClipItem(id="dup", asset_id="a", src_in_ms=0, src_out_ms=1000)
+    with pytest.raises(ValidationError, match="duplicate item or marker ids"):
+        EditPlanV3(project_id="p", tracks=[Track(id="video", kind="video", items=[c1]), Track(id="broll", kind="video", items=[c1])])
+    with pytest.raises(ValidationError, match="duplicate track ids"):
+        EditPlanV3(project_id="p", tracks=[Track(id="video", kind="video"), Track(id="video", kind="graphics")])
+    with pytest.raises(ValidationError, match="duplicate item or marker ids"):
+        EditPlanV3(project_id="p", markers=[Marker(id="dup", t_ms=0), Marker(id="dup", t_ms=500)])
+    with pytest.raises(ValidationError, match="duplicate item or marker ids"):
+        EditPlanV3(project_id="p", tracks=[Track(id="video", kind="video", items=[c1])], markers=[Marker(id="dup", t_ms=0)])
+    with pytest.raises(ValidationError):
+        Track(id="x", kind="caption", items=[c1])
+
+
+def test_v31_only_fields_are_refused_by_the_1_7_view():
+    plan = EditPlanV3.model_validate(migrate_plan_v3(_v17_plan())[0])
+    clip = next(t for t in plan.tracks if t.id == "video").items[0]
+    graphic = next(t for t in plan.tracks if t.id == "titles").items[0]
+    sound = next(t for t in plan.tracks if t.id == "music").items[0]
+
+    def replace(track_id, item):
+        return plan.model_copy(update={"tracks": [t.model_copy(update={"items": [item]}) if t.id == track_id else t for t in plan.tracks]})
+
+    bad = [
+        replace("video", clip.model_copy(update={"volume": 0.5})),
+        replace("video", clip.model_copy(update={"volume": [Keyframe(t_ms=0, value=1.0)]})),
+        replace("video", clip.model_copy(update={"speed_curve": 1.5})),
+        replace("video", clip.model_copy(update={"speed_curve": [Keyframe(t_ms=0, value=0.0, ease="hold"), Keyframe(t_ms=500, value=1.0)]})),
+        replace("video", clip.model_copy(update={"color_keys": {"exposure": 0.2}})),
+        replace("titles", graphic.model_copy(update={"template": "lower_third_basic"})),
+        replace("titles", graphic.model_copy(update={"image_asset_id": "img1"})),
+        replace("titles", graphic.model_copy(update={"shape": GraphicShape(fill="#112233")})),
+        replace("titles", graphic.model_copy(update={"params": {"x": 0.2}})),
+        replace("titles", graphic.model_copy(update={"animation_ease": "ease_out"})),
+        replace("music", sound.model_copy(update={"volume": 0.5})),
+        replace("music", sound.model_copy(update={"volume": [Keyframe(t_ms=0, value=0.5)]})),
+        replace("music", sound.model_copy(update={"ducking_depth_db": -18.0})),
+        replace("music", sound.model_copy(update={"ducking_envelope": [Keyframe(t_ms=0, value=-12.0)]})),
+    ]
+    for b in bad:
+        with pytest.raises(ValueError, match="1.7"):
+            legacy_from_v3(b)

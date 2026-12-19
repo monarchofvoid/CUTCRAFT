@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from ..config import get_settings
-from .migrations import legacy_from_v3, migrate_plan, migrate_plan_v3
+from .migrations import is_v3_schema, legacy_from_v3, migrate_plan, migrate_plan_v3
 from .schemas import (
     BeatGrid, BrandKit, Candidate, Diarisation, EditPlan, EditPlanV3, FaceTrack, MediaAsset, MulticamGroup,
     SCHEMA_VERSION, SCHEMA_VERSION_V3, Scene, ShotColour, ShotInfo, Span, Transcript, Treatment,
@@ -268,7 +268,9 @@ class Project:
         d = self._synced_plan_doc()
         if not d:
             return None
-        if d.get("schema_version") == SCHEMA_VERSION_V3:
+        if is_v3_schema(d.get("schema_version")):
+            if d.get("schema_version") != SCHEMA_VERSION_V3:
+                d = self._migrate_to_v3(d)
             return EditPlan.model_validate(legacy_from_v3(d))
         if get_settings().plan_v3:
             d = self._migrate_to_v3(d)
@@ -283,7 +285,8 @@ class Project:
 
     def load_snapshot(self, fname: str) -> EditPlan:
         d = read_json(self.root / "history" / fname)
-        if d.get("schema_version") == SCHEMA_VERSION_V3:
+        if is_v3_schema(d.get("schema_version")):
+            d, _ = migrate_plan_v3(d)
             return EditPlan.model_validate(legacy_from_v3(d))
         d, _ = migrate_plan(d)
         return EditPlan.model_validate(d)
@@ -325,7 +328,8 @@ class Project:
                 return None
             h["cursor"] = c
             d = read_json(self.root / "history" / h["entries"][c]["file"])
-            if d.get("schema_version") == SCHEMA_VERSION_V3:
+            if is_v3_schema(d.get("schema_version")):
+                d, _ = migrate_plan_v3(d)
                 shared = EditPlanV3.model_validate(d)
                 view = EditPlan.model_validate(legacy_from_v3(shared))
                 doc = shared.model_dump()

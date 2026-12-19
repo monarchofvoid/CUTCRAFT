@@ -1,6 +1,8 @@
 """Schema migrations. Projects must never break because the EditPlan grew a field (plan section 2.3 / risk table)."""
 from __future__ import annotations
 
+import copy
+
 from .schemas import (
     SCHEMA_VERSION, SCHEMA_VERSION_V3, TRACK_KINDS, ClipItem, EditPlan, EditPlanV3, GraphicItem, Provenance,
     SoundTrackItem, Transform,
@@ -84,7 +86,7 @@ def _v17_to_v3(d: dict) -> dict:
     """1.7 -> 3.0: clips become the video track, overlays the titles (graphics) track, sounds the music/sfx tracks.
 
     Global captions stay the plan-level default style because word timings live in the transcript, not the plan;
-    the `captions` and `dialogue` tracks exist and start empty.
+    the `captions` and `dialogue` tracks exist and start empty. Later 3.x steps add the newer fields.
     """
     out = {k: v for k, v in d.items() if k not in ("clips", "overlays", "sounds")}
     items: dict[str, list[dict]] = {tid: [] for tid in TRACK_KINDS}
@@ -95,24 +97,73 @@ def _v17_to_v3(d: dict) -> dict:
     for s in d.get("sounds") or []:
         items["music" if s.get("kind") == "music" else "sfx"].append({**s, "item_type": "sound"})
     out["tracks"] = [{"id": tid, "kind": kind, "items": items[tid]} for tid, kind in TRACK_KINDS.items()]
-    out["schema_version"] = SCHEMA_VERSION_V3
+    out["schema_version"] = "3.0"
     return out
 
 
+def _v30_to_v31(d: dict) -> dict:
+    """3.0 -> 3.1: keyframed volume/speed/colour/graphic/adjustment params, caption emphasis/emoji, graphic
+    template/image/shape and sound volume/ducking depth/envelope defaults."""
+    for t in d.get("tracks", []):
+        for it in t.get("items", []):
+            kind = it.get("item_type")
+            if kind == "clip":
+                it.setdefault("volume", 1.0)
+                it.setdefault("speed_curve", None)
+                it.setdefault("color_keys", {})
+            elif kind == "caption":
+                for w in it.get("words", []):
+                    w.setdefault("emphasis", False)
+                    w.setdefault("emoji", "")
+            elif kind == "graphic":
+                it.setdefault("template", "")
+                it.setdefault("image_asset_id", None)
+                it.setdefault("shape", None)
+                it.setdefault("params", {})
+                it.setdefault("animation_ease", "linear")
+            elif kind == "sound":
+                it.setdefault("volume", 1.0)
+                it.setdefault("ducking_depth_db", -12.0)
+                it.setdefault("ducking_envelope", [])
+            elif kind == "adjustment":
+                it.setdefault("keyframes", {})
+                it.setdefault("curves", {})
+    d["schema_version"] = "3.1"
+    return d
+
+
+V3_MIGRATIONS = {"3.0": _v30_to_v31}
+
+
+def is_v3_schema(v: str | None) -> bool:
+    return isinstance(v, str) and v.startswith("3.")
+
+
 def migrate_plan_v3(d: dict) -> tuple[dict, bool]:
-    """Returns (plan dict at 3.0, changed?). Pure. Project.plan_v3() persists this when CUTCRAFT_PLAN_V3 is on
-    (plan 5.4)."""
+    """Returns (plan dict at the current 3.x version, changed?). Pure. Project.plan_v3() persists this when
+    CUTCRAFT_PLAN_V3 is on (plan 5.4)."""
     v = d.get("schema_version", "1.0")
-    if v == SCHEMA_VERSION_V3:
-        return dict(d), False
-    if v != SCHEMA_VERSION and v not in MIGRATIONS:
-        raise ValueError(f"cannot open a plan with schema_version {v}: this CUTCRAFT understands up to {SCHEMA_VERSION_V3}")
-    legacy, _ = migrate_plan(d)
-    return _v17_to_v3(legacy), True
+    out = copy.deepcopy(d)  # migrations mutate nested tracks/items; never touch the caller's dict
+    changed = False
+    if v != SCHEMA_VERSION_V3 and v not in V3_MIGRATIONS:
+        if v != SCHEMA_VERSION and v not in MIGRATIONS:
+            raise ValueError(f"cannot open a plan with schema_version {v}: this CUTCRAFT understands up to {SCHEMA_VERSION_V3}")
+        legacy, _ = migrate_plan(out)
+        out = _v17_to_v3(legacy)
+        changed = True
+        v = out["schema_version"]
+    while v != SCHEMA_VERSION_V3:
+        fn = V3_MIGRATIONS.get(v)
+        if fn is None:
+            raise ValueError(f"cannot open a plan with schema_version {v}: this CUTCRAFT understands up to {SCHEMA_VERSION_V3}")
+        out = fn(dict(out))
+        v = out["schema_version"]
+        changed = True
+    return out, changed
 
 
 def legacy_from_v3(d: dict | EditPlanV3) -> dict:
-    """3.0 -> 1.7 compatibility view for migrated plans (no v3-only features yet). Raises ValueError otherwise, so
+    """3.x -> 1.7 compatibility view for migrated/1.7-representable plans. Raises ValueError otherwise, so
     nothing is silently dropped. Sound item order becomes music then sfx; ids and contents are untouched."""
     plan = d if isinstance(d, EditPlanV3) else EditPlanV3.model_validate(d)
     if plan.markers:
@@ -135,9 +186,20 @@ def legacy_from_v3(d: dict | EditPlanV3) -> dict:
                 raise ValueError(f"{it.item_type} item {it.id!r} on track {tid!r} cannot be shown in schema 1.7")
             if it.provenance != Provenance():
                 raise ValueError(f"per-item provenance on {it.id!r} cannot be shown in schema 1.7")
-            if isinstance(it, ClipItem) and it.transform != Transform():
-                raise ValueError(f"transform on {it.id!r} cannot be shown in schema 1.7")
-            strip = {"item_type", "provenance", "transform"} if isinstance(it, ClipItem) else {"item_type", "provenance"}
+            if isinstance(it, ClipItem):
+                if it.transform != Transform():
+                    raise ValueError(f"transform on {it.id!r} cannot be shown in schema 1.7")
+                if it.volume != 1.0 or it.speed_curve is not None or it.color_keys:
+                    raise ValueError(f"clip keyframes/volume on {it.id!r} cannot be shown in schema 1.7")
+                strip = {"item_type", "provenance", "transform", "volume", "speed_curve", "color_keys"}
+            elif isinstance(it, GraphicItem):
+                if it.template or it.image_asset_id is not None or it.shape is not None or it.params or it.animation_ease != "linear":
+                    raise ValueError(f"graphic template/shape/params on {it.id!r} cannot be shown in schema 1.7")
+                strip = {"item_type", "provenance", "template", "image_asset_id", "shape", "params", "animation_ease"}
+            else:
+                if it.volume != 1.0 or it.ducking_depth_db != -12.0 or it.ducking_envelope:
+                    raise ValueError(f"sound volume/ducking envelope on {it.id!r} cannot be shown in schema 1.7")
+                strip = {"item_type", "provenance", "volume", "ducking_depth_db", "ducking_envelope"}
             out.append(it.model_dump(exclude=strip))
     for tid in ("dialogue", "captions"):
         if tid in by_id and by_id[tid].items:

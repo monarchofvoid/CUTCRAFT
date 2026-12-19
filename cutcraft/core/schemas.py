@@ -8,12 +8,13 @@ Rules (Phase 1 plan, section 7.4):
 from __future__ import annotations
 
 import re
+from math import isfinite
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SCHEMA_VERSION = "1.7"
-SCHEMA_VERSION_V3 = "3.0"  # data model v3 (plan section 5); persisted only when CUTCRAFT_PLAN_V3 is on
+SCHEMA_VERSION_V3 = "3.1"  # data model v3 (plan section 5); persisted only when CUTCRAFT_PLAN_V3 is on
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}  # PQ, HLG
 
@@ -69,6 +70,8 @@ class Word(Strict):
     end_ms: int
     prob: float = 1.0
     speaker: Optional[str] = None
+    emphasis: bool = False  # caption emphasis (v3.1); transcript words leave this False
+    emoji: str = Field(default="", max_length=16)
 
 
 class Transcript(Strict):
@@ -562,7 +565,7 @@ class EditPlan(Strict):
     warnings: list[str] = Field(default_factory=list)
 
 
-# ----------------------------------------------------------------------------- edit plan v3 (draft, plan section 5)
+# ----------------------------------------------------------------------------- edit plan v3 (plan 5.2)
 # v3 keeps the global caption defaults and master mix at plan level; placed things live as items on tracks.
 # Keyframe times are item-local milliseconds (0 = the item starts playing). Source time stays on the item's
 # src_in_ms/src_out_ms, as in v1.7.
@@ -574,8 +577,30 @@ class Keyframe(Strict):
     value: float
     ease: Ease = "linear"
 
+    @field_validator("value")
+    @classmethod
+    def _finite(cls, v: float) -> float:
+        if not isfinite(v):
+            raise ValueError("keyframe value must be finite")
+        return v
 
-Prop = float | list[Keyframe]
+
+def _check_prop(v) -> object:
+    if isinstance(v, list):
+        if not v:
+            raise ValueError("keyframes cannot be empty; use a constant value instead")
+        if any(a.t_ms >= b.t_ms for a, b in zip(v, v[1:])):
+            raise ValueError("keyframes must be strictly ordered by t_ms")
+    elif not isfinite(float(v)):
+        raise ValueError("property value must be finite")
+    return v
+
+
+Prop = Annotated[float | list[Keyframe], AfterValidator(_check_prop)]
+
+
+def _prop_values(v: Prop) -> list[float]:
+    return [k.value for k in v] if isinstance(v, list) else [float(v)]
 
 
 class Transform(Strict):
@@ -586,16 +611,6 @@ class Transform(Strict):
     scale: Prop = 1.0
     rotation: Prop = 0.0
     opacity: Prop = 1.0
-
-    @field_validator("x", "y", "scale", "rotation", "opacity")
-    @classmethod
-    def _keyframes_ordered(cls, v: Prop) -> Prop:
-        if isinstance(v, list):
-            if not v:
-                raise ValueError("keyframes cannot be empty; use a constant value instead")
-            if any(a.t_ms >= b.t_ms for a, b in zip(v, v[1:])):
-                raise ValueError("transform keyframes must be strictly ordered by t_ms")
-        return v
 
 
 class Provenance(Strict):
@@ -612,7 +627,33 @@ class Provenance(Strict):
 class ClipItem(Clip):
     item_type: Literal["clip"] = "clip"
     transform: Transform = Field(default_factory=Transform)
+    volume: Prop = 1.0  # linear gain envelope layered on gain_db (item-local ms); 0 = silent
+    speed_curve: Optional[Prop] = None  # constant/keyframed speed multiplier overriding Clip.speed; 0 = freeze frame
+    color_keys: dict[str, Prop] = Field(default_factory=dict)  # keyframed grade params (ColorSpec field names)
     provenance: Provenance = Field(default_factory=Provenance)
+
+    @field_validator("volume")
+    @classmethod
+    def _volume_nonneg(cls, v: Prop) -> Prop:
+        if any(x < 0 for x in _prop_values(v)):
+            raise ValueError("volume must be >= 0")
+        return v
+
+    @field_validator("speed_curve")
+    @classmethod
+    def _speed_range(cls, v: Optional[Prop]) -> Optional[Prop]:
+        if v is not None and any(x < 0 or x > 4.0 for x in _prop_values(v)):
+            raise ValueError("speed values must be within 0..4")
+        return v
+
+    @field_validator("color_keys")
+    @classmethod
+    def _colour_keys_known(cls, v: dict[str, Prop]) -> dict[str, Prop]:
+        allowed = {"exposure", "contrast", "saturation", "temperature", "intensity"}
+        bad = set(v) - allowed
+        if bad:
+            raise ValueError(f"unknown colour keyframe properties: {sorted(bad)}")
+        return v
 
 
 class CaptionItem(Strict):
@@ -623,7 +664,7 @@ class CaptionItem(Strict):
     text: str = Field(default="", max_length=500)
     start_ms: int = Field(ge=0)  # timeline time
     end_ms: int = Field(gt=0)
-    words: list[Word] = Field(default_factory=list)  # optional word timings for karaoke highlight
+    words: list[Word] = Field(default_factory=list)  # optional word timings (emphasis/emoji live on Word)
     style: Optional[CaptionStyle] = None
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -633,17 +674,81 @@ class CaptionItem(Strict):
             raise ValueError("caption end must be after start")
         return self
 
+    @field_validator("words")
+    @classmethod
+    def _words_ordered(cls, v: list[Word]) -> list[Word]:
+        if any(w.end_ms < w.start_ms for w in v):
+            raise ValueError("caption word end must not precede start")
+        if any(a.start_ms > b.start_ms for a, b in zip(v, v[1:])):
+            raise ValueError("caption words must be ordered by start_ms")
+        return v
+
+
+class GraphicShape(Strict):
+    """Vector shape drawn behind a graphic's text/image."""
+
+    kind: Literal["rect", "ellipse", "line", "arrow"] = "rect"
+    fill: Optional[str] = None
+    stroke: Optional[str] = None
+    stroke_width: float = Field(default=0.0, ge=0.0, le=100.0)
+    radius: float = Field(default=0.0, ge=0.0, le=1.0)  # corner radius as a share of the short side
+
+    @field_validator("fill", "stroke")
+    @classmethod
+    def _hex(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and not HEX.match(v):
+            raise ValueError("expected #RRGGBB")
+        return None if v is None else v.upper()
+
 
 class GraphicItem(Overlay):
-    """A title / lower third on the graphics track; Overlay.kind is its template id for now."""
+    """A title / lower third / template graphic on a graphics track; Overlay.kind stays the legacy kind."""
 
     item_type: Literal["graphic"] = "graphic"
+    template: str = Field(default="", max_length=40)  # template id; empty = Overlay.kind
+    image_asset_id: Optional[str] = None
+    shape: Optional[GraphicShape] = None
+    params: dict[str, Prop] = Field(default_factory=dict)  # keyframed template params (item-local ms)
+    animation_ease: Ease = "linear"
     provenance: Provenance = Field(default_factory=Provenance)
+
+    @field_validator("params")
+    @classmethod
+    def _param_names(cls, v: dict[str, Prop]) -> dict[str, Prop]:
+        if any(not k or len(k) > 40 for k in v):
+            raise ValueError("graphic parameter names must be 1..40 chars")
+        return v
 
 
 class SoundTrackItem(SoundItem):
     item_type: Literal["sound"] = "sound"
+    volume: Prop = 1.0  # linear gain envelope layered on gain_db (item-local ms)
+    ducking_depth_db: float = Field(default=-12.0, ge=-48.0, le=0.0)
+    ducking_envelope: list[Keyframe] = Field(default_factory=list)  # editable keyframed ducking (0 = no dip, negative dB)
     provenance: Provenance = Field(default_factory=Provenance)
+
+    @field_validator("volume")
+    @classmethod
+    def _volume_nonneg(cls, v: Prop) -> Prop:
+        if any(x < 0 for x in _prop_values(v)):
+            raise ValueError("volume must be >= 0")
+        return v
+
+    @field_validator("ducking_envelope")
+    @classmethod
+    def _envelope_valid(cls, v: list[Keyframe]) -> list[Keyframe]:
+        if any(a.t_ms >= b.t_ms for a, b in zip(v, v[1:])):
+            raise ValueError("ducking envelope keyframes must be strictly ordered by t_ms")
+        if any(k.value > 0.0 or k.value < -48.0 for k in v):
+            raise ValueError("ducking envelope values must be negative dB within -48..0")
+        return v
+
+
+class CurvePoint(Strict):
+    """One control point of a tone curve (input x -> output y, both 0..1)."""
+
+    x: float = Field(ge=0.0, le=1.0)
+    y: float = Field(ge=0.0, le=1.0)
 
 
 class AdjustmentItem(Strict):
@@ -653,9 +758,39 @@ class AdjustmentItem(Strict):
     id: str
     start_ms: int = Field(ge=0)
     end_ms: int = Field(gt=0)
-    effect: str = Field(max_length=40)
-    params: dict[str, float] = Field(default_factory=dict)
+    effect: str = Field(max_length=40)  # "grade" renders today; other effect ids are validated by ops/tools
+    params: dict[str, float | int | str | bool] = Field(default_factory=dict)
+    keyframes: dict[str, Prop] = Field(default_factory=dict)  # keyframed effect params (item-local ms)
+    curves: dict[str, list[CurvePoint]] = Field(default_factory=dict)  # per-channel tone curves
     provenance: Provenance = Field(default_factory=Provenance)
+
+    @field_validator("params")
+    @classmethod
+    def _params_valid(cls, v: dict[str, float | int | str | bool]) -> dict[str, float | int | str | bool]:
+        if any(not k or len(k) > 40 for k in v):
+            raise ValueError("adjustment parameter names must be 1..40 chars")
+        if any(isinstance(x, float) and not isfinite(x) for x in v.values()):
+            raise ValueError("adjustment numeric parameters must be finite")
+        return v
+
+    @field_validator("keyframes")
+    @classmethod
+    def _keyframe_names(cls, v: dict[str, Prop]) -> dict[str, Prop]:
+        if any(not k or len(k) > 40 for k in v):
+            raise ValueError("adjustment parameter names must be 1..40 chars")
+        return v
+
+    @field_validator("curves")
+    @classmethod
+    def _curves_ordered(cls, v: dict[str, list[CurvePoint]]) -> dict[str, list[CurvePoint]]:
+        for name, pts in v.items():
+            if not name or len(name) > 40:
+                raise ValueError("curve names must be 1..40 chars")
+            if not pts:
+                raise ValueError("curves cannot be empty")
+            if any(a.x >= b.x for a, b in zip(pts, pts[1:])):
+                raise ValueError("curve points must be strictly ordered by x")
+        return v
 
     @model_validator(mode="after")
     def _order(self) -> "AdjustmentItem":

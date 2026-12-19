@@ -97,6 +97,32 @@ has zero LLM calls so real-model cost/latency is unmeasured; blind pairwise, hum
 ratings are waived (no editor panel), so the ≥65% pairwise target and automatic-improve calibration are not met;
 the nightly workflow has not run on GitHub from this machine.
 
+**R1.1 complete v3 schema (3.1):**
+- **Schema (`core/schemas.py`):** `SCHEMA_VERSION_V3 = "3.1"`; keyframed `ClipItem.volume` / `speed_curve` / `color_keys`
+  (volume >= 0, speed 0..4, colour limited to `ColorSpec` numeric fields), `Word.emphasis` / `emoji` (defaults keep
+  transcript words unchanged), `CaptionItem.words` timing/order validation beside `style`, `GraphicShape` (hex colours,
+  kind/stroke/radius bounds) + `GraphicItem.template` / `image_asset_id` / `shape` / `params` (keyframed) /
+  `animation_ease`, `SoundTrackItem.volume` / `ducking_depth_db` (-48..0) / `ducking_envelope` (ordered, -48..0), and
+  `AdjustmentItem.params` (float/int/str/bool, finite) / `keyframes` / `curves` (`CurvePoint` 0..1, ordered, non-empty).
+  `Keyframe.value` and scalar `Prop` must be finite; `Prop` keyframes are non-empty, strictly ordered, and ease is the
+  closed enum `linear/ease_in/ease_out/ease_in_out/hold`.
+- **Migrations (`core/migrations.py`):** `migrate_plan_v3()` deep-copies its input (no caller mutation) and now chains
+  every 1.0-1.7 plan through 1.7→3.0 and the new 3.0→3.1 default step (clip/word/graphic/sound/adjustment defaults);
+  current 3.1 plans return unchanged. `legacy_from_v3()` refuses every v3.1 field with a non-default value (volume/
+  speed/colour keyframes, graphic template/image/shape/params/easing, sound volume/ducking depth/envelope) alongside
+  its previous refusals; default-filled migrated plans strip back to the exact 1.7 dump.
+- **Runtime:** `core/store.py` treats any `3.x` schema as v3 (migrates 3.0 files to 3.1 on read, keeps 3.1 on
+  undo/redo/snapshots) instead of checking only `3.0`.
+- **Tests:** `tests/test_schema_v3.py` now 20 tests: strict models/extra-field rejection, unique track/item/marker ids
+  and track-kind fit, ordered/finite keyframes, easing enum, bounds, defaults, rich v3.1 round-trip, pure 3.0→3.1
+  migration, all 1.0-1.7→3.1 chain, and `legacy_from_v3` refusal for each new field. Targeted v3 suites
+  (`test_schema_v3`, `test_schema_v3_layout`, `test_ops_v3`, `test_store_v3`, `test_render_v3`, `test_intake_hdr`,
+  `test_asr`, `test_core`) = 59 passed; `cutcraft doctor` = 17 agents, 0 degraded. The new fields are schema-only:
+  ops/renderer still consume only transform keyframes and `grade` adjustments until R1.2/R1.3.
+**Verified (R1.1):** Windows 11, Python 3.14.2, FFmpeg 9.1, CPU only; `pytest -m "not determinism"` = **657 passed,
+4 xfailed, 2 deselected** (517.71 s; the real-browser tests passed this run); `pytest -m determinism` = **2 passed,
+661 deselected** (59.48 s); `cutcraft doctor` = 17 agents, 0 degraded; `tests/test_schema_v3.py` = 20 passed.
+
 **R0.4 intent suite (500+ phrases) + duration-parser test suite:**
 - **Dataset (`eval/intent_suite/phrases.jsonl`, `eval/intent_suite/README.md`):** 685 unique authored CC0-1.0 phrases
   (176 `create`, 509 `revise`; 612 `en`, 38 `hi`, 35 `hinglish`) across 12 categories covering negations, vague taste,
@@ -1029,16 +1055,28 @@ Provider upgrades and model-tier conformance (v0.5 plan sections 3.4 / 6.1) add:
   new methods are tested only against a simulated OpenAI-compatible server, not a real model or VLM; no agent uses
   native tool calls yet.
 
-Data model v3 (draft, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
-- **`core/schemas.py`**: `Keyframe`, `Transform` (normalised 0..1 position + keyframed scale/rotation/opacity/ease),
+Data model v3 (3.1, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
+- **`core/schemas.py`**: `Keyframe` + `Ease` (`linear/ease_in/ease_out/ease_in_out/hold`), `Prop` (constant or strictly
+  ordered, non-empty finite keyframes), `Transform` (normalised 0..1 position + keyframed scale/rotation/opacity),
   `Provenance` (actor/agent/run/rationale/confidence/user_touched), typed items (`ClipItem`, `CaptionItem`,
   `GraphicItem`, `SoundTrackItem`, `AdjustmentItem`), `Track` (kind-checked items, locked/muted), `Marker`, and
-  `EditPlanV3` (`SCHEMA_VERSION_V3 = "3.0"`) with the six canonical tracks already used by locks: `titles`, `video`,
-  `dialogue`, `captions`, `music`, `sfx`. Plan-level caption defaults and the audio mix stay at plan level.
-- **`core/migrations.py`**: pure `migrate_plan_v3()` chains any 1.0-1.7 plan to 3.0 (v1.7 -> v3 moves clips to the video track,
-  overlays to titles, sounds to music/sfx by kind; old projects chain through the existing 1.x steps) and
-  `legacy_from_v3()` returns the 1.7 compatibility view, refusing anything v1.7 cannot represent (markers, extra/muted/locked
-  tracks, per-item provenance, transforms, keyframes, caption/audio-track items, adjustments) rather than dropping it.
+  `EditPlanV3` (`SCHEMA_VERSION_V3 = "3.1"`) with the six canonical tracks already used by locks: `titles`, `video`,
+  `dialogue`, `captions`, `music`, `sfx`. Plan-level caption defaults and the audio mix stay at plan level. v3.1 adds:
+  `ClipItem.volume` / `speed_curve` / `color_keys` keyframes (speed 0..4, `color_keys` limited to `ColorSpec` numeric
+  fields); `Word.emphasis` / `emoji` for caption emphasis (defaults leave transcript words unchanged); explicit
+  `CaptionItem.words` timing-order validation beside `style` override; `GraphicShape` and `GraphicItem.template` /
+  `image_asset_id` / `shape` / `params` (keyframed) / `animation_ease`; `SoundTrackItem.volume` (keyframed),
+  `ducking_depth_db` and ordered `ducking_envelope` (negative dB within -48..0) beside inherited fades/loop/mute;
+  `AdjustmentItem.params` (float/int/str/bool), keyframed `keyframes` and ordered `curves` (`CurvePoint` 0..1).
+  Strict models forbid extra fields; unique track/item/marker ids, keyframe/curve ordering, finite values, easing
+  enum and defaults are validated.
+- **`core/migrations.py`**: pure `migrate_plan_v3()` deep-copies its input and chains any 1.0-1.7 plan through the
+  existing 1.x steps and `1.7 -> 3.0` (clips to the video track, overlays to titles, sounds to music/sfx by kind)
+  then `3.0 -> 3.1` (adds the new v3.1 defaults to persisted 3.0 items), while any current 3.x plan returns unchanged.
+  `legacy_from_v3()` returns the 1.7 compatibility view and refuses anything v1.7 cannot represent (markers,
+  extra/locked/muted tracks, per-item provenance, transforms, volume/speed/colour/graphic/sound/ducking keyframes,
+  graphic template/image/shape/params/ease, caption/audio-track items, adjustments) rather than dropping it; plans
+  whose v3.1 fields are all defaults strip back to the exact 1.7 dump.
 - **Generalised placement (`core/timebase.py`):** `layout_v3()` places items per track: the video track ripples like
   v1.7 `layout()` (clips back to back, transitions bounded by half the shorter neighbour; video-track adjustments keep
   their own times and do not move the cursor), while captions, graphics, sounds and adjustments are placed at their
@@ -1070,11 +1108,11 @@ Data model v3 (draft, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
 - **Runtime switch behind `CUTCRAFT_PLAN_V3=1` (plan 5.4; `config.py`, `.env.example`, `core/store.py`,
   `worker/runner.py`, `tools/registry.py`, `qa/suite.py`):** `Settings.plan_v3` is env-only (default off). With the flag
   off nothing changes: `Project.plan()` still reads/persists 1.7 `EditPlan`. With the flag on, the first `plan()` read of a
-  1.7 file migrates it to 3.0 via `migrate_plan_v3()`, backs it up once to `editplan.pre-3.0.bak.json`, persists the v3
+  1.7 file migrates it to the current v3 schema (3.1) via `migrate_plan_v3()`, backs it up once to `editplan.pre-3.0.bak.json`, persists the v3
   file and returns the lossless 1.7 compatibility view; `Project.plan_v3()` loads/migrates v3 directly. `commit_plan()`
   given a legacy `EditPlan` while the flag is on stores a v3 snapshot (history too) and still returns the 1.7 view so
   existing callers/API/planner/ops/agents are unchanged; undo/redo restores full v3 snapshots and keeps `editplan.json`
-  on 3.0 while the flag is on. The worker render job and the `render_video` tool render `plan_v3()` through the v3
+  on 3.1 while the flag is on. The worker render job and the `render_video` tool render `plan_v3()` through the v3
   compositor when the flag is on; QA baseline matching accepts both 1.7 and migrated-v3 `plan_hash` values. With the flag
   off, a stored v3 project still opens through the 1.7 view and is not downgraded on read. `import_archive` also accepts
   `editplan.pre-*.bak.json` migration backups so archived projects stay importable. Tests: `tests/test_store_v3.py` (4):
@@ -1091,12 +1129,14 @@ are separate from `ops.REGISTRY`; no agent/LLM manifest integration or UI/API sw
 is on are re-migrated from the 1.7 view into the canonical tracks (content preserved, track structure normalised;
 interleaved legacy sound order still normalises to music-then-sfx); migrated plans still use plan-level caption style and
 transcript words (no caption items are generated), explicit `CaptionItem.words` are not rendered as karaoke, and
-graphics remain ASS text/boxes (no image/shape templates); `SoundItem` order across tracks normalises to music-then-sfx
+graphics remain ASS text/boxes (no image/shape/template rendering); `SoundItem` order across tracks normalises to music-then-sfx
 in the 1.7 view and v3 mixing iterates track order, so a legacy plan with interleaved music/sfx sound order can produce a
 reordered (not sample-identical) graph; AAC re-encoding is not byte-identical across runs at the tail, so legacy/v3 audio
 parity is asserted as decoded PCM residual (measured ~-67 dB relative, max sample diff 47) alongside exact graph equality,
-not bit-exact null; `set_keyframe` covers the five ClipItem transform properties only (no volume/speed/colour keyframes);
-rotation uses a fixed diagonal bounding box and opacity keyframes use `geq`; `AdjustmentItem` only supports `grade` on
+not bit-exact null; the v3.1 schema fields (volume/speed/colour/graphic/adjustment keyframes, sound ducking envelope,
+graphic template/image/shape/params, curves, caption emphasis/emoji) are persisted, validated and migrated but are not yet
+consumed by `set_keyframe`, ops or the renderer - `set_keyframe` still covers only the five ClipItem transform properties
+and `AdjustmentItem` still renders only `grade`; rotation uses a fixed diagonal bounding box and opacity keyframes use `geq`; `AdjustmentItem` only supports `grade` on
 video/graphics tracks (already applied before ASS captions/graphics; audio adjustments and other effects raise
 `ValueError`); extra video track audio has no ducking/track-level gain; v3 timeline length can exceed the video track and
 V1 is padded with black frames; extra/non-canonical track ids cannot be targeted by `ScopeRef.track` yet (canonical six
