@@ -1,7 +1,8 @@
 """Track-aware editing ops for data model v3 (plan section 5.2 'Ops').
 
-Separate registry from the v1.7 `core/ops.py` until the store switches over behind a feature flag; the same strict,
-typed params and same rule apply: the model requests an op, deterministic code validates and applies it.
+v3 is the default data model; legacy ops reach v3 plans through a lossless bridge.
+The same strict, typed params and same rule apply: the model requests an op,
+deterministic code validates and applies it.
 """
 from __future__ import annotations
 

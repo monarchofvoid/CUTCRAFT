@@ -14,7 +14,7 @@ from typing import Annotated, Literal, Optional
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SCHEMA_VERSION = "1.7"
-SCHEMA_VERSION_V3 = "3.1"  # data model v3 (plan section 5); persisted only when CUTCRAFT_PLAN_V3 is on
+SCHEMA_VERSION_V3 = "3.1"  # data model v3 (plan section 5); default data model (legacy 1.7 view via CUTCRAFT_PLAN_V3=0)
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}  # PQ, HLG
 
@@ -840,7 +840,7 @@ def _default_tracks() -> list[Track]:
 class EditPlanV3(Strict):
     """Data model v3 (plan 5.2 / Appendix C): tracks of typed items, markers, keyframes and per-item provenance.
 
-    Persisted and loaded behind CUTCRAFT_PLAN_V3; the legacy API/ops see the 1.7 compatibility view. See docs/STATUS.md.
+    Default data model (loaded via Project.plan_v3()); the legacy API/ops see the 1.7 compatibility view. See docs/STATUS.md.
     """
 
     schema_version: str = SCHEMA_VERSION_V3

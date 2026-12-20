@@ -532,13 +532,7 @@ def _qa_suite(project, p: QASuiteIn, ctx):
     from ..intent.ledger import load_ledger
     from ..qa.suite import build_baseline, run_qa
 
-    plan = None
-    try:
-        plan = project.plan()
-    except ValueError:  # v3-only: fall back to the 1.7 compatibility view when possible
-        from ..core.migrations import legacy_from_v3
-        from ..core.schemas import EditPlan
-        plan = EditPlan.model_validate(legacy_from_v3(project.plan_v3().model_dump()))
+    plan = project.plan_v3()
     base = build_baseline(project, p.baseline_revision, p.scope_clip_ids, p.whole, p.change_types)
     return run_qa(project, plan, _manifest(project, p.render_id), load_ledger(project), base, p.cycle).model_dump()
 

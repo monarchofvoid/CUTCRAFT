@@ -140,8 +140,8 @@ def is_v3_schema(v: str | None) -> bool:
 
 
 def migrate_plan_v3(d: dict) -> tuple[dict, bool]:
-    """Returns (plan dict at the current 3.x version, changed?). Pure. Project.plan_v3() persists this when
-    CUTCRAFT_PLAN_V3 is on (plan 5.4)."""
+    """Returns (plan dict at the current 3.x version, changed?). Pure. Project.plan_v3() persists this;
+    v3 is now the default data model (legacy 1.7 view available via CUTCRAFT_PLAN_V3=0)."""
     v = d.get("schema_version", "1.0")
     out = copy.deepcopy(d)  # migrations mutate nested tracks/items; never touch the caller's dict
     changed = False

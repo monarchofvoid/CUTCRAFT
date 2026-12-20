@@ -265,8 +265,9 @@ class Project:
         return EditPlanV3.model_validate(d)
 
     def plan(self) -> EditPlan | None:
-        """Legacy 1.7 view for the existing API/ops/agents. With CUTCRAFT_PLAN_V3=1 a legacy file is migrated to
-        v3 on first read; a stored v3 file is always shown through the lossless 1.7 compatibility view."""
+        """Legacy 1.7 view for the existing API/ops/agents. With CUTCRAFT_PLAN_V3=1 (the default) a legacy file is
+        migrated to v3 on first read; a stored v3 file is always shown through the lossless 1.7 compatibility view.
+        With CUTCRAFT_PLAN_V3=0 legacy 1.7 plans are read directly without migration."""
         d = self._synced_plan_doc()
         if not d:
             return None
@@ -298,8 +299,9 @@ class Project:
 
     def commit_plan(self, plan: EditPlan | EditPlanV3, label: str, actor: str, op: dict | None = None,
                     meta: dict | None = None) -> EditPlan | EditPlanV3:
-        """Persist a new revision. Truncates any redo tail, appends to oplog.jsonl. With CUTCRAFT_PLAN_V3=1 a legacy
-        EditPlan is stored as v3 and the legacy view is returned so existing callers/APIs do not change."""
+        """Persist a new revision. Truncates any redo tail, appends to oplog.jsonl. With CUTCRAFT_PLAN_V3=1 (the
+        default) a legacy EditPlan is stored as v3 and the legacy view is returned so existing callers/APIs do not
+        change."""
         legacy_in = isinstance(plan, EditPlan)
         with self._lock:
             h = self._hist()

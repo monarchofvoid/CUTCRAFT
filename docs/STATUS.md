@@ -1124,12 +1124,12 @@ Data model v3 (3.1, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
   `tests/test_store_v3.py` (4): flag-on migration/backup/round-trip/undo/redo/flag-off read + archive import with backup,
   v3-only plan refusal in legacy view, runner/tool render routing both flag states, v3 render hash in QA baseline.
 
-**Not verified / limits:** v3 is now the default; the flag remains only as a legacy-read escape hatch
-(`CUTCRAFT_PLAN_V3=0`). Golden-project migration parity sweep done (R1.5): `tests/test_render_v3.py` adds 3 regression
-tests — round-trip losslessness (legacy→v3→1.7 preserves all fields), migration backup (`editplan.pre-3.0.bak.json`
-written once), and render parity (SSIM ≥ 0.999 video, PCM residual ≤ −50 dB) for a rich golden plan. Remaining:
-speed keyframes, graphic template `params`, auto `CaptionItem` generation, adjustment effects beyond `grade`, and the
-flag's eventual removal once golden parity passes. `set_keyframe` still covers only the five `ClipItem` transform
+**Not verified / limits:** v3 is now the default; `CUTCRAFT_PLAN_V3=0` remains as a legacy-read escape hatch
+(reads 1.7 plans without migration). Golden-project migration parity sweep done (R1.5): `tests/test_render_v3.py`
+adds 3 regression tests — round-trip losslessness (legacy→v3→1.7 preserves all fields), migration backup
+(`editplan.pre-3.0.bak.json` written once), and render parity (SSIM ≥ 0.999 video, PCM residual ≤ −50 dB) for a
+rich golden plan. Remaining renderer work: speed keyframes, graphic template `params`, auto `CaptionItem`
+generation, adjustment effects beyond `grade`. `set_keyframe` still covers only the five `ClipItem` transform
 properties and `AdjustmentItem` still renders only `grade`; rotation uses a fixed diagonal bounding box and opacity
 keyframes use `geq`; `AdjustmentItem` only supports `grade` on video/graphics tracks (already applied before ASS
 captions/graphics; audio adjustments and other effects raise `ValueError`); extra video track audio has no

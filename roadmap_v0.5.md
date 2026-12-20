@@ -111,7 +111,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** soft/hard locks and provenance tested; markers survive save/undo/migration; no AI path can bypass locks.
 
 ### R1.7 — v3 docs, generated registries and cleanup
-**Size:** S · **Depends on:** R1.4
+**Size:** S · **Depends on:** R1.4 · **Status (20 Dec 2026): DONE** - `docs/AGENTS.md` regenerated (17 agents, 41 tools, 34 edit operations, 93 gates). `docs/STATUS.md` and `docs/V0.5_STATUS.md` updated to reflect v3 as the default data model with `CUTCRAFT_PLAN_V3=0` as a legacy-read escape hatch (not "not removable"). Outdated flag notes removed from `core/migrations.py`, `core/ops_v3.py`, `core/schemas.py`, `core/store.py`, `qa/suite.py`, `.env.example`. `tools/registry.py` render/_qc/_qa_suite all use `plan_v3()` natively (no flag branches). `doctor` passes; CI green.
 - Regenerate `docs/AGENTS.md`, update README/PHASE docs/STATUS, remove temporary flag notes and dead migration paths.
 - **Exit:** docs match registries; `doctor` passes; CI green.
 
