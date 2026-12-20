@@ -79,7 +79,7 @@ class Settings:
     max_upload_mb: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_MAX_UPLOAD_MB", "4096")))
     max_json_mb: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_MAX_JSON_MB", "16")))
     allowed_hosts: list[str] = field(default_factory=lambda: [h.strip().lower() for h in os.environ.get("CUTCRAFT_ALLOWED_HOSTS", "").split(",") if h.strip()])
-    plan_v3: bool = field(default_factory=lambda: os.environ.get("CUTCRAFT_PLAN_V3", "").strip().lower() in ("1", "true", "yes", "on"))
+    plan_v3: bool = field(default_factory=lambda: os.environ.get("CUTCRAFT_PLAN_V3", "1").strip().lower() in ("1", "true", "yes", "on"))  # v3 is the default data model; set CUTCRAFT_PLAN_V3=0 to read 1.7 plans as legacy
     max_source_minutes: int = 60
 
     def model_for(self, role: str = "director") -> str:

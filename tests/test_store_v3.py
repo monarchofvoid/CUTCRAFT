@@ -42,6 +42,7 @@ def _raw(p):
 
 def test_v3_flag_migrates_persists_and_round_trips_through_legacy_calls(tmp_path, flag):
     p = _ws(tmp_path).create("v3 flag")
+    flag(False)  # legacy default for this test: 1.7 file stored as 1.7 until the flag is switched on
     draft = _legacy(p.id)
     p.commit_plan(draft, "draft", "user")
     assert _raw(p)["schema_version"] == "1.7"
@@ -110,7 +111,7 @@ def test_v3_flag_routes_runner_and_tool_renders_to_v3(tmp_path, monkeypatch, fla
     flag(False)
     runner_mod.JobRunner._render(p, {"kind": "preview"}, lambda *a: None)
     ToolBelt("tester", ["render_video"], p).call("render_video", kind="preview")
-    assert all(isinstance(x, EditPlan) for x in seen) and len(seen) == 2
+    assert all(isinstance(x, EditPlanV3) for x in seen) and len(seen) == 2  # render is v3-native regardless of flag
 
     flag(True)
     seen.clear()

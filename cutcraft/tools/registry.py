@@ -462,21 +462,15 @@ def _lc(project, p: Empty, ctx):
 # ---- render / QA media tools
 @tool("render_video", "media", RenderIn, "Render the current plan to MP4 (preview = half-size proxy render, final = full quality).", cpu="high", io="high", timeout_s=3600, idempotent=False)
 def _render(project, p: RenderIn, ctx):
-    from ..config import get_settings
     from ..core.timebase import plan_duration_ms
     from ..render.ffmpeg_renderer import render
 
-    plan = None
-    try:
-        plan = project.plan()
-    except ValueError:  # v3-only content has no lossless 1.7 view
-        plan = project.plan_v3()
+    plan = project.plan_v3()
     if plan is None:
         raise OpError("there is nothing to render yet")
-    render_plan = project.plan_v3() if get_settings().plan_v3 else plan
-    if plan_duration_ms(render_plan) <= 0:
+    if plan_duration_ms(plan) <= 0:
         raise OpError("there is nothing to render yet")
-    return render(project, render_plan, p.kind, (lambda f: ctx.progress("render", f * 0.95, f"encoding {p.kind}")) if ctx else None, cancel=ctx.cancel if ctx else None)
+    return render(project, plan, p.kind, (lambda f: ctx.progress("render", f * 0.95, f"encoding {p.kind}")) if ctx else None, cancel=ctx.cancel if ctx else None)
 
 
 @tool("probe_output", "media", RenderRefIn, "ffprobe the rendered file: size, codecs, stream durations.", io="low")
@@ -520,13 +514,7 @@ def _export_timeline(project, p: RenderRefIn, ctx):
 def _qc(project, p: RenderRefIn, ctx):
     from ..qc.checks import run_qc
 
-    plan = None
-    try:
-        plan = project.plan()
-    except ValueError:  # v3-only: fall back to the 1.7 compatibility view when possible
-        from ..core.migrations import legacy_from_v3
-        from ..core.schemas import EditPlan
-        plan = EditPlan.model_validate(legacy_from_v3(project.plan_v3().model_dump()))
+    plan = project.plan_v3()
     return run_qc(project, plan, _manifest(project, p.render_id)).model_dump()
 
 

@@ -1110,40 +1110,31 @@ Data model v3 (3.1, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
   SSIM >= 0.999 and decoded audio residual <= -50 dB vs legacy, caption style/mute rules, extra track keyframed
   transform/rotation/opacity + grade adjustment, colour keyframes, caption word karaoke, run_qc v3 acceptance, V1 overhang
   padding, unsupported adjustment failure, empty timeline rejection.
-- **Runtime switch behind `CUTCRAFT_PLAN_V3=1` (plan 5.4; `config.py`, `.env.example`, `core/store.py`,
-  `worker/runner.py`, `tools/registry.py`, `qa/suite.py`):** `Settings.plan_v3` is env-only (default off). With the flag
-  off nothing changes: `Project.plan()` still reads/persists 1.7 `EditPlan`. With the flag on, the first `plan()` read of a
-  1.7 file migrates it to the current v3 schema (3.1) via `migrate_plan_v3()`, backs it up once to `editplan.pre-3.0.bak.json`, persists the v3
-  file and returns the lossless 1.7 compatibility view; `Project.plan_v3()` loads/migrates v3 directly. `commit_plan()`
-  given a legacy `EditPlan` while the flag is on stores a v3 snapshot (history too) and still returns the 1.7 view so
-  existing callers/API/planner/ops/agents are unchanged; undo/redo restores full v3 snapshots and keeps `editplan.json`
-  on 3.1 while the flag is on. The worker render job and the `render_video` tool render `plan_v3()` through the v3
-  compositor when the flag is on; QA baseline matching accepts both 1.7 and migrated-v3 `plan_hash` values. With the flag
-  off, a stored v3 project still opens through the 1.7 view and is not downgraded on read. `import_archive` also accepts
-  `editplan.pre-*.bak.json` migration backups so archived projects stay importable. Tests: `tests/test_store_v3.py` (4):
-  flag-on migration/backup/round-trip/undo/redo/flag-off read + archive import with backup, v3-only plan refusal in legacy
-  view, runner/tool render routing both flag states, v3 render hash in QA baseline.
+- **Runtime switch behind `CUTCRAFT_PLAN_V3` (plan 5.4; `config.py`, `.env.example`, `core/store.py`,
+  `worker/runner.py`, `tools/registry.py`, `qa/suite.py`):** `Settings.plan_v3` is env-only and defaults to `1` (v3 is
+  the default data model; set `CUTCRAFT_PLAN_V3=0` to read legacy plans through the 1.7 compat view). `Project.plan_v3()`
+  loads/migrates v3 directly and is now the path used by render, `render_video`, QC, QA and the run engine. `Project.plan()`
+  still returns the lossless 1.7 compatibility view as a read-only escape hatch for old tests/APIs; no active edit or render
+  path requires it for v3-only projects. `commit_plan()` stores v3 snapshots (history too); undo/redo restores full v3
+  snapshots; QA baseline matching accepts both 1.7 and migrated-v3 `plan_hash` values. `editplan.pre-3.0.bak.json` migration
+  backup is written once on first v3 migration; archive round-trip accepts `editplan.pre-*.bak.json`. Tests:
+  `tests/test_store_v3.py` (4): flag-on migration/backup/round-trip/undo/redo/flag-off read + archive import with backup,
+  v3-only plan refusal in legacy view, runner/tool render routing both flag states, v3 render hash in QA baseline.
 
-**Not verified / limits:** the runtime switch covers persistence and render routing behind `CUTCRAFT_PLAN_V3=1`; v3 plans are
-now editable through unified dispatch so the API, agent tools, worker and engine can run both legacy and v3 ops on v3 plans
-with lock enforcement. Remaining: the planner/QC/UI still primarily read the 1.7 compatibility view (`Project.plan()` raises
-`ValueError` for v3-only content such as markers, extra/muted/locked tracks, transforms, per-item provenance, caption/
-audio-track items, adjustments — such projects are edited via `plan_v3()`); the flag is not yet removable; QC (`run_qc`)
-now accepts `EditPlanV3` directly (legacy view used only as a fallback for v3-only plans). New schema keyframes consumed
-by the renderer: `ClipItem.color_keys` (exposure/contrast/saturation/temperature) and `CaptionItem.words` (per-word karaoke);
-speed keyframes, graphic template `params`, sound ducking envelope, adjustment keyframes/curves and other effects are not
-yet rendered (`AdjustmentItem` still only `grade`). Migrated plans don't auto-produce `CaptionItem`s, and graphics remain
-ASS text/boxes (no image/shape/template rendering).
+**Not verified / limits:** v3 is now the default; the flag remains only as a legacy-read escape hatch
+(`CUTCRAFT_PLAN_V3=0`). Remaining: speed keyframes, graphic template `params`, auto `CaptionItem` generation,
+adjustment effects beyond `grade`, golden-project parity sweep, and the flag's eventual removal once golden parity
+passes. `set_keyframe` still covers only the five `ClipItem` transform properties and `AdjustmentItem` still renders
+only `grade`; rotation uses a fixed diagonal bounding box and opacity keyframes use `geq`; `AdjustmentItem` only
+supports `grade` on video/graphics tracks (already applied before ASS captions/graphics; audio adjustments and other
+effects raise `ValueError`); extra video track audio has no ducking/track-level gain; v3 timeline length can exceed the
+video track and V1 is padded with black frames; extra/non-canonical track ids cannot be targeted by `ScopeRef.track`
+yet (canonical six only; whole/element/clip/range locks and `Track.locked` apply).
+
 parity is asserted as decoded PCM residual (measured ~-67 dB relative, max sample diff 47) alongside exact graph equality,
 not bit-exact null; the v3.1 schema fields (volume/speed/graphic/adjustment keyframes, sound ducking envelope, graphic
 template/image/shape/params, curves, caption emphasis/emoji) are persisted, validated and migrated but `ClipItem.color_keys`
-(exposure/contrast/saturation/temperature) and `CaptionItem.words` are now consumed by the renderer; `set_keyframe` still
-covers only the five `ClipItem` transform properties and `AdjustmentItem` still renders only `grade`; rotation uses a fixed
-diagonal bounding box and opacity keyframes use `geq`; `AdjustmentItem` only supports `grade` on video/graphics tracks
-(already applied before ASS captions/graphics; audio adjustments and other effects raise `ValueError`); extra video track
-audio has no ducking/track-level gain; v3 timeline length can exceed the video track and V1 is padded with black frames;
-extra/non-canonical track ids cannot be targeted by `ScopeRef.track` yet (canonical six
-only; whole/element/clip/range locks and `Track.locked` apply).
+(exposure/contrast/saturation/temperature) and `CaptionItem.words` are now consumed by the renderer.
 
 **Verified on Windows 11, Python 3.14, FFmpeg 9.1 (gyan), CPU only:** `pytest -m "not determinism"` = **456 passed,
 1 skipped, 2 deselected** (no failures this run); an earlier full run hit an intermittent `RuntimeError: cannot join

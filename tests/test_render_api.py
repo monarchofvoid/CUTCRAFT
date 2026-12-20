@@ -186,11 +186,15 @@ def test_mix_with_music_duck_sfx_and_free_music_renders(env):
     from cutcraft.media import ingest
     p = env["project"]
     a = ingest.ingest_file(p, sfx.make_sfx("impact", env["tmp"]), "sfx_impact.wav", role="sfx", move=False)
+    music = env["music"]
     plan = planner.generate_plan(p, "30 second short about pricing", MockProvider())
     ctx = planner.make_ctx(p, "user")
     plan, *_ = ops.execute(plan, "add_sound", {"asset_id": a.asset_id, "start_ms": 1000}, ctx)
-    plan, *_ = ops.execute(plan, "add_sound", {"asset_id": env["music"].asset_id, "start_ms": 2000, "duration_ms": 6000}, ctx)
-    plan, *_ = ops.execute(plan, "update_sound", {"sound_id": plan.sounds[1].id, "ducking": False, "fade_in_ms": 500}, ctx)
+    plan, *_ = ops.execute(plan, "add_sound", {"asset_id": music.asset_id, "start_ms": 2000, "duration_ms": 6000}, ctx)
+    # v3 storage normalises sound order to music-then-sfx, so locate sounds by asset_id instead of index
+    sfx_sound = next(s for s in plan.sounds if s.asset_id == a.asset_id)
+    music_sound = next(s for s in plan.sounds if s.asset_id == music.asset_id)
+    plan, *_ = ops.execute(plan, "update_sound", {"sound_id": music_sound.id, "ducking": False, "fade_in_ms": 500}, ctx)
     plan = p.commit_plan(plan, "mix", "user")
     man = render(p, plan, "preview")
     rep = run_qc(p, plan, man)
@@ -200,7 +204,7 @@ def test_mix_with_music_duck_sfx_and_free_music_renders(env):
     def rms(path):
         out = subprocess.run(["ffmpeg", "-hide_banner", "-ss", "1.0", "-t", "0.6", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
         return float(re.search(r"max_volume: (-?[0-9.]+)", out).group(1))
-    plan2, *_ = ops.execute(plan, "remove_sound", {"sound_id": plan.sounds[0].id}, ctx)
+    plan2, *_ = ops.execute(plan, "remove_sound", {"sound_id": sfx_sound.id}, ctx)
     man2 = render(p, p.commit_plan(plan2, "no sfx", "user"), "preview")
     assert rms(p.resolve(man["path"])) > rms(p.resolve(man2["path"])) + 1.0
 

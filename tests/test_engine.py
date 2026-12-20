@@ -10,7 +10,7 @@ from cutcraft.config import Settings
 from cutcraft.core import ops
 from cutcraft.core.contracts import AgentManifest
 from cutcraft.core.ops import OpContext, OpError, ToolBeltViolation
-from cutcraft.core.schemas import Clip, EditPlan, ScopeRef, SoundItem, Overlay, SCHEMA_VERSION
+from cutcraft.core.schemas import Clip, EditPlan, ScopeRef, SoundItem, Overlay, SCHEMA_VERSION, SCHEMA_VERSION_V3
 from cutcraft.core.store import Workspace, JobDB
 from cutcraft.core.txn import BatchError, LockViolation, execute_batch, find_lock_violations, plan_diff
 from cutcraft.events.reducer import reduce_events, view_from_snapshot, view_projection
@@ -472,7 +472,8 @@ def test_old_plan_files_migrate_with_a_backup(tmp_path):
     (p.root / "editplan.json").write_text(json.dumps(d))
     plan = p.plan()
     assert plan.schema_version == SCHEMA_VERSION and plan.locks == [] and plan.word_fixes == [] and plan.clips[0].crop.path == []
-    assert (p.root / f"editplan.pre-{SCHEMA_VERSION}.bak.json").exists() and json.loads((p.root / "editplan.json").read_text())["schema_version"] == SCHEMA_VERSION
+    # flag is now on by default: the 1.0 file migrates the full chain to v3 (3.1) with a v3 backup
+    assert (p.root / "editplan.pre-3.0.bak.json").exists() and json.loads((p.root / "editplan.json").read_text())["schema_version"] == SCHEMA_VERSION_V3
     d["schema_version"] = "9.9"
     (p.root / "editplan.json").write_text(json.dumps(d))
     with pytest.raises(ValueError, match="understands up to"):

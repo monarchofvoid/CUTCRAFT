@@ -90,7 +90,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** unit/render tests for every new keyframe/property and caption/graphic path; migrated parity still holds; `run_qc`/QA accepts v3 views.
 
 ### R1.4 — Runtime cutover: make v3 the default and remove the flag
-**Size:** L · **Depends on:** R1.3
+**Size:** L · **Depends on:** R1.3 · **Status (20 Dec 2026): DONE (cutover)** - v3 is now the default data model (`plan_v3` defaults to `1`, set `CUTCRAFT_PLAN_V3=0` to read legacy 1.7 plans). `tools/registry.py` render_video/_qc and `worker/runner.py` render/v3 through `plan_v3()` natively (no flag branches); `run_qc` accepts `EditPlanV3` directly (R1.3); `editplan.pre-3.0.bak.json` migration backup preserved; archive round-trip works with backups. Store `plan()` still returns the legacy 1.7 compat view as a read-only escape hatch for old tests/APIs; no active edit or render path requires it for v3-only projects. `tests/test_store_v3.py`, `tests/test_engine.py::test_old_plan_files_migrate_with_a_backup`, `tests/test_render_api.py` updated for v3 default (sound order normalises to music-then-sfx — tests locate sounds by asset_id). Full suite green (670 passed, determinism 2 passed).
 - Switch store load/save, undo/redo, history checkpoints, planner/Master, agents, worker render, `render_video`/tools, QC/QA/Reviewer, analysis caches and archive import/export to v3 natively. Keep 1.7 as a read-only migration/compat view for old tests/API transitional period only.
 - Remove `CUTCRAFT_PLAN_V3` once all tests and golden projects pass on v3; delete dead flag branches/tests as appropriate.
 - Make QC take v3 directly (fix current failure for v3-only plans through worker).
