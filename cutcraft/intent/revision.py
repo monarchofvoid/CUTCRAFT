@@ -340,16 +340,36 @@ def interpret_revision(text: str, plan: EditPlan | None, ctx: IntentContext | No
                        provider=None) -> IntentSpec:
     ctx = ctx or IntentContext()
     raw = (text or "").strip()
-    directives, unsup = classify(raw)
     res: Resolved = resolve_tags(plan, tags, transcripts)
     notes: list[str] = list(res.warnings)
+
+    use_llm = provider is not None and getattr(provider, "supports", lambda f: False)("json_choices")
+
+    if use_llm:
+        # LLM-first: model proposes directives from the closed change set; rules fill gaps for anything
+        # the model missed. Model takes precedence on the same change type.
+        model_dirs = _model_directives(provider, raw, plan, [], notes)
+        model_cts = {d.change_type for d in model_dirs}
+        rule_dirs, unsup = classify(raw)
+        rule_dirs = [d for d in rule_dirs if d.change_type not in model_cts]
+        directives = model_dirs + rule_dirs
+        source = "llm+rules" if model_dirs else "rules"
+    else:
+        # Rules-first: deterministic extraction, then the optional model pass adds what rules missed.
+        directives, unsup = classify(raw)
+        extra = _model_directives(provider, raw, plan, directives, notes)
+        directives = directives + extra
+        source = "llm+rules" if extra else "rules"
+
     taste, why = _taste_moves(raw, {d.change_type for d in directives})
+    existing_cts = {d.change_type for d in directives}
     for ct, params in taste.items():
-        directives.append(Directive(change_type=ct, params=params, text=raw))
+        if ct not in existing_cts:
+            directives.append(Directive(change_type=ct, params=params, text=raw))
+            existing_cts.add(ct)
     if why:
         notes.append(f"Read that as {why}.")
-    extra = _model_directives(provider, raw, plan, directives, notes)
-    directives = _sanitize(raw, directives + extra, notes)
+    directives = _sanitize(raw, directives, notes)
     questions: list[Question] = []
     if not tags:
         t = resolve_text(plan, raw, transcripts)
@@ -377,7 +397,7 @@ def interpret_revision(text: str, plan: EditPlan | None, ctx: IntentContext | No
     if not out_d and not unsup:
         questions.append(Question(id="q_unclear", text="I could not tell what to change. Try: 'bigger captions', 'tighten the pauses', 'quieter music', 'stronger hook', or 'make it 20 seconds'.", options=[], default="", blocking=True))
     spec = IntentSpec(intent_id=new_id("intent"), raw_text=raw, mode="revise", scope=scope, directives=out_d, unsupported=unsup, assumptions=notes, open_questions=questions[:2],
-                      source="llm+rules" if extra else "rules")
+                      source=source)
     from .ledger import build_revision_requirements
 
     spec.requirements = build_revision_requirements(spec, raw)

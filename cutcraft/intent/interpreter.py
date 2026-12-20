@@ -164,7 +164,8 @@ def interpret_create(text: str, ctx: IntentContext | None = None, provider: Any 
                       captions=captions, music=music, must_haves=must, opens_with=opens, must_nots=nots, assumptions=assumptions, keywords=brief.keywords,
                       scope=ScopeRef(kind="whole"))
     if provider is not None and not rules_only:
-        spec = _llm_refine(provider, raw, spec)
+        if getattr(provider, "supports", lambda f: False)("structured_output"):
+            spec = _llm_refine(provider, raw, spec)
         spec = _model_directives_pass(provider, raw, spec)
     from .clarify import detect_questions
     from .ledger import build_requirements
@@ -209,8 +210,8 @@ def _llm_refine(provider: Any, raw: str, spec: IntentSpec) -> IntentSpec:
         return [x.strip()[:80] for x in v if isinstance(x, str) and 2 < len(x.strip())][:n] if isinstance(v, list) else []
 
     upd: dict[str, Any] = {}
-    mh = list(dict.fromkeys(spec.must_haves + strs(d.get("must_haves"))))
-    mn = list(dict.fromkeys(spec.must_nots + strs(d.get("must_nots"))))
+    mh = list(dict.fromkeys(strs(d.get("must_haves")) + spec.must_haves))
+    mn = list(dict.fromkeys(strs(d.get("must_nots")) + spec.must_nots))
     if mh != spec.must_haves or mn != spec.must_nots:
         upd.update(must_haves=mh[:10], must_nots=mn[:10])
     if not spec.tone and isinstance(d.get("tone"), str) and 0 < len(d["tone"].strip()) <= 30:

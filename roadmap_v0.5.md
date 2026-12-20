@@ -128,7 +128,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** feature flags driven by measured tier; no path assumes a capability never verified; tests for fallback/degradation.
 
 ### R2.2 — Intent engine v2: LLM-first with deterministic validation
-**Size:** L · **Depends on:** R0.4, R2.1
+**Size:** L · **Depends on:** R0.4, R2.1 · **Status (20 Dec 2026): DONE** - `interpret_revision` runs LLM-first when `provider.supports("json_choices")` (model proposes directives from the closed change set, rules fill gaps); `interpret_create` runs `_llm_refine` first when `provider.supports("structured_output")` (model values take precedence in must_haves/must_nots/tone/category merge). Regex rules remain the offline fallback + fast path. All directives validated via `safe_params`, pool checking, and `_sanitize` negation handling. UI-selection/playhead/reference resolution already in place via `resolve_tags`/`resolve_text`. Tests: existing intent/schedule/conformance suites all pass (85 tests).
 - Replace regex-first primary path with schema-constrained LLM call over `SUPPORTED_CHANGES` + context (text, UI selection, playhead, recent turns, plan summary). Model outputs directives/clarification/unsupported only; timestamps/paths never from model.
 - Keep deterministic validator (types, ranges, scopes, negation sanity) and the existing `_sanitize`/`_taste_moves`/`resolve_text` helpers; regex becomes offline fallback + fast path for exact UI commands.
 - Implement UI-selection/playhead/reference resolution per plan 3.5; ask only when a wrong guess is costly.
