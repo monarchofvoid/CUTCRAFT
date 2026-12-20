@@ -18,7 +18,7 @@ from .schemas import (
 )
 from .store import new_id
 from .timebase import layout_v3, plan_duration_ms
-from .txn import find_lock_violations_v3, _v3_lookup
+from .txn import find_lock_violations_v3, find_soft_lock_violations_v3, _v3_lookup
 
 
 @dataclass
@@ -159,6 +159,10 @@ class AddMarker(P):
     kind: Literal["ai_note", "beat", "review", "user"] = "user"
 
 
+class RemoveMarker(P):
+    marker_id: str
+
+
 class AddLockV3(P):
     scope: dict
     reason: str = Field(default="", max_length=120)
@@ -197,13 +201,23 @@ def _mark_provenance_v3(old: EditPlanV3, new: EditPlanV3, ctx: OpContext) -> Edi
     new_tracks = []
     for t in new.tracks:
         items = []
-        for it in t.items:
+        old_track = next((ot for ot in old.tracks if ot.id == t.id), None)
+        old_order = [it.id for it in old_track.items] if old_track else []
+        for new_idx, it in enumerate(t.items):
             prov = getattr(it, "provenance", None)
             if prov is None:
                 items.append(it)
                 continue
             prev = oi.get(it.id)
             changed = prev is None or prev[0] != t.id or prev[1].model_dump() != it.model_dump()
+            # also detect reordering within the track (item moved to a different position)
+            if not changed and old_track is not None:
+                try:
+                    old_idx = old_order.index(it.id)
+                except ValueError:
+                    old_idx = -1
+                if old_idx != new_idx:
+                    changed = True
             if changed:
                 prov = prov.model_copy(update={"actor": "user" if actor == "user" else "ai",
                                                "user_touched": touched})
@@ -417,6 +431,14 @@ def _p_add_marker(plan: EditPlanV3, p: AddMarker, ctx: OpContext) -> str:
     return f"added {p.kind} marker at {p.t_ms / 1000:.1f}s"
 
 
+def _p_remove_marker(plan: EditPlanV3, p: RemoveMarker, ctx: OpContext) -> str:
+    n = len(plan.markers)
+    plan.markers = [m for m in plan.markers if m.id != p.marker_id]
+    if len(plan.markers) == n:
+        raise OpError(f"no marker {p.marker_id}")
+    return "marker removed"
+
+
 for _name, _params, _fn, _doc, _targets in [
     ("add_track", AddTrack, _p_add_track, "Add an empty track (video, audio, caption, graphics, music or sfx).", lambda p: []),
     ("move_item", MoveItem, _p_move_item, "Move an item to a track and position", lambda p: [p.item_id]),
@@ -429,6 +451,7 @@ for _name, _params, _fn, _doc, _targets in [
     ("add_graphic", AddGraphic, _p_add_graphic, "Add a title or lower third to a graphics track", lambda p: []),
     ("add_caption_item", AddCaptionItem, _p_add_caption_item, "Add a caption item to a caption track", lambda p: []),
     ("add_marker", AddMarker, _p_add_marker, "Add a timeline marker (note, beat, review flag or user marker)", lambda p: []),
+    ("remove_marker", RemoveMarker, _p_remove_marker, "Remove a timeline marker by its id.", lambda p: []),
     ("add_lock", AddLockV3, _p_add_lock_v3, "Lock a scope (clip, time range, track, element or whole plan) for AI.", lambda p: []),
     ("remove_lock", RemoveLockV3, _p_remove_lock_v3, "Remove a lock by its id.", lambda p: []),
 ]:
@@ -478,6 +501,11 @@ def execute_v3(plan: EditPlanV3, name: str, params: dict, ctx: OpContext) -> tup
     new = plan.model_copy(deep=True)
     msg = t.fn(new, p, ctx)
     if ctx.actor == "ai":
+        # Soft locks: AI cannot modify items the user has touched (user_touched provenance).
+        soft = find_soft_lock_violations_v3(plan, new, ctx.actor)
+        if soft:
+            raise OpError("; ".join(soft[:3]))
+        # Hard locks: user-set locks via add_lock/remove_lock.
         bad = find_lock_violations_v3(plan, new)
         if bad:
             raise OpError("; ".join(bad[:3]))

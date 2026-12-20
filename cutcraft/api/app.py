@@ -528,9 +528,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ValueError:  # v3-only content has no lossless 1.7 view
             pl = p.plan_v3()
         from ..core.ops_v3 import catalog_v3
-        return {"plan": pl.model_dump() if pl else None, "history": p.history(), "checkpoints": p.checkpoints(),
+        result = {"plan": pl.model_dump() if pl else None, "history": p.history(), "checkpoints": p.checkpoints(),
                 "tools": [{"tool": t["tool"], "description": t["description"]} for t in ops.catalog()]
                 + [{"tool": t["tool"], "description": t["description"]} for t in catalog_v3()]}
+        # include v3-only markers in the plan payload (markers are not representable in legacy 1.7 view)
+        try:
+            stored = read_json(p.root / "editplan.json")
+        except ValueError:
+            stored = None
+        if isinstance(stored, dict) and stored.get("schema_version") == SCHEMA_VERSION_V3:
+            v3_plan = p.plan_v3()
+            result["plan"]["markers"] = [m.model_dump() for m in v3_plan.markers]
+        return result
 
     @app.get("/api/projects/{pid}/plan")
     def get_plan(pid: str) -> dict:
@@ -887,6 +896,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ops.OpError as e:
             raise HTTPException(404, str(e))
         p.commit_plan(new, msg, "user", {"tool": "remove_lock"})
+        return plan_payload(p)
+
+    @app.get("/api/projects/{pid}/markers")
+    def list_markers(pid: str) -> dict:
+        p = proj(pid)
+        plan = _editable_plan(p)
+        markers = getattr(plan, "markers", [])
+        return {"markers": [m.model_dump() for m in markers]}
+
+    @app.post("/api/projects/{pid}/markers")
+    def add_marker(pid: str, b: dict) -> dict:
+        p = proj(pid)
+        plan = _editable_plan(p)
+        params = {"t_ms": b.get("t_ms"), "label": b.get("label", ""), "kind": b.get("kind", "user")}
+        try:
+            new, msg, _w = execute_one(plan, "add_marker", params, planner.make_ctx(p, "user"))
+        except ops.OpError as e:
+            raise HTTPException(422, str(e))
+        p.commit_plan(new, msg, "user", {"tool": "add_marker"})
+        return plan_payload(p)
+
+    @app.delete("/api/projects/{pid}/markers/{mid}")
+    def remove_marker(pid: str, mid: str) -> dict:
+        p = proj(pid)
+        plan = _editable_plan(p)
+        try:
+            new, msg, _w = execute_one(plan, "remove_marker", {"marker_id": mid}, planner.make_ctx(p, "user"))
+        except ops.OpError as e:
+            raise HTTPException(404, str(e))
+        p.commit_plan(new, msg, "user", {"tool": "remove_marker"})
         return plan_payload(p)
 
     @app.get("/")

@@ -110,9 +110,7 @@ def test_v3_only_features_are_refused_by_the_1_7_view():
         return plan.model_copy(update={"tracks": [new(t) if t.id == "video" else t for t in plan.tracks]})
 
     bad = [
-        plan.model_copy(update={"markers": [Marker(id="m1", t_ms=0, label="review")]}),
         plan.model_copy(update={"tracks": [*plan.tracks, Track(id="broll", kind="video")]}),
-        with_tracks(lambda t: t.model_copy(update={"items": [clip.model_copy(update={"provenance": Provenance(actor="ai", agent="story_editor")})]})),
         with_tracks(lambda t: t.model_copy(update={"items": [clip.model_copy(update={"transform": Transform(scale=[Keyframe(t_ms=0, value=1.0), Keyframe(t_ms=1000, value=1.2, ease="ease_in")])})]})),
         with_tracks(lambda t: t.model_copy(update={"items": [*t.items, AdjustmentItem(id="adj1", start_ms=0, end_ms=1000, effect="grade")]})),
         with_tracks(lambda t: t.model_copy(update={"items": [], "muted": True})),
@@ -122,6 +120,16 @@ def test_v3_only_features_are_refused_by_the_1_7_view():
     for b in bad:
         with pytest.raises(ValueError, match="1.7"):
             legacy_from_v3(b)
+
+    # markers are v3-only metadata: stripped for the legacy 1.7 view (not refused)
+    mk_plan = plan.model_copy(update={"markers": [Marker(id="m1", t_ms=0, label="review")]})
+    back = legacy_from_v3(mk_plan)
+    assert "markers" not in back
+
+    # non-default provenance is v3-only metadata: stripped for the legacy 1.7 view (not refused)
+    prov_plan = with_tracks(lambda t: t.model_copy(update={"items": [clip.model_copy(update={"provenance": Provenance(actor="ai", agent="story_editor")})]}))
+    back = legacy_from_v3(prov_plan)
+    assert "provenance" not in back["clips"][0]
 
 
 def test_v3_models_validate_keyframes_items_and_strictness():

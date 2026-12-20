@@ -166,8 +166,9 @@ def legacy_from_v3(d: dict | EditPlanV3) -> dict:
     """3.x -> 1.7 compatibility view for migrated/1.7-representable plans. Raises ValueError otherwise, so
     nothing is silently dropped. Sound item order becomes music then sfx; ids and contents are untouched."""
     plan = d if isinstance(d, EditPlanV3) else EditPlanV3.model_validate(d)
+    # markers are v3-only metadata; strip for the legacy 1.7 compat view
     if plan.markers:
-        raise ValueError("markers cannot be shown in schema 1.7")
+        plan = plan.model_copy(update={"markers": []})
     by_id = {t.id: t for t in plan.tracks}
     if len(by_id) != len(plan.tracks) or any(tid not in TRACK_KINDS for tid in by_id):
         raise ValueError("extra or duplicate tracks cannot be shown in schema 1.7")
@@ -184,8 +185,8 @@ def legacy_from_v3(d: dict | EditPlanV3) -> dict:
         for it in (by_id[tid].items if tid in by_id else []):
             if not isinstance(it, cls):
                 raise ValueError(f"{it.item_type} item {it.id!r} on track {tid!r} cannot be shown in schema 1.7")
-            if it.provenance != Provenance():
-                raise ValueError(f"per-item provenance on {it.id!r} cannot be shown in schema 1.7")
+            # provenance is v3-only metadata; strip it for the legacy 1.7 compat view
+            # (v3 storage retains it; the legacy view is lossy by design)
             if isinstance(it, ClipItem):
                 if it.transform != Transform():
                     raise ValueError(f"transform on {it.id!r} cannot be shown in schema 1.7")

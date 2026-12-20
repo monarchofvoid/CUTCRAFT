@@ -59,6 +59,12 @@ def _legacy_op_on_v3(plan: EditPlanV3, name: str, params: dict, ctx: OpContext):
     new_legacy, msg, warnings = ops.execute(legacy, name, params, ctx)
     v3_dict, _ = migrate_plan_v3(new_legacy.model_dump())
     new = EditPlanV3.model_validate(v3_dict)
+    if ctx.actor == "ai":
+        soft = find_soft_lock_violations_v3(plan, new, ctx.actor)
+        if soft:
+            raise OpError("; ".join(soft[:3]))
+    from .ops_v3 import _mark_provenance_v3
+    new = _mark_provenance_v3(plan, new, ctx)
     new.warnings = warnings
     return new, msg, warnings
 
@@ -308,6 +314,27 @@ def find_lock_violations_v3(old: EditPlanV3, new: EditPlanV3) -> list[str]:
             if st < hi and en > lo and _changed(iid, True):
                 bad.append(f"locked range {lo / 1000:.1f}-{hi / 1000:.1f}s would change item {iid[-6:]}")
                 break
+    return bad
+
+
+def find_soft_lock_violations_v3(old: EditPlanV3, new: EditPlanV3, actor: str) -> list[str]:
+    """Soft locks: AI cannot modify items the user has touched (Provenance.user_touched=True).
+    Human ops always pass. Checks the OLD plan's provenance so it isn't masked by the new marking."""
+    if actor != "ai":
+        return []
+    oi, ni = _v3_lookup(old), _v3_lookup(new)
+    bad: list[str] = []
+    for iid, (tid, it) in ni.items():
+        if iid not in oi:
+            continue  # brand-new item, not a modification of a user-touched item
+        prev_tid, prev_it = oi[iid]
+        # compare item content excluding provenance (legacy bridge strips/restores it)
+        prev_dump = prev_it.model_dump(exclude={"provenance"})
+        cur_dump = it.model_dump(exclude={"provenance"})
+        if prev_tid != tid or prev_dump != cur_dump:
+            prov = getattr(prev_it, "provenance", None)
+            if prov is not None and prov.user_touched:
+                bad.append(f"AI cannot modify user-touched item {iid[-6:]} (soft-locked by human)")
     return bad
 
 

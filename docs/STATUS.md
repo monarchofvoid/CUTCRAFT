@@ -1086,14 +1086,17 @@ Data model v3 (3.1, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
   non-empty, strictly ordered keyframes.
 - **Track-aware ops (`core/ops_v3.py`):** `V3_REGISTRY` now has 13 ops - the 11 planned ops (`add_track`, `move_item`,
   `ripple_delete`, `roll_edit`, `slip_clip`, `slide_clip`, `set_keyframe`, `set_transform`, `add_graphic`,
-  `add_caption_item`, `add_marker`) plus `add_lock`/`remove_lock` - with strict pydantic params, `execute_v3()`
-  (validate -> apply on a copy -> mark provenance -> check locks for the AI -> revalidate + warnings). `EditPlanV3`
-  enforces unique track/item/marker ids. `txn.find_lock_violations_v3` extends lock scopes to v3: per-clip `locked`,
-  clip scope, track scope (any track id, items plus matching plan-level caption/audio settings), element scope
-  (graphic/sound/caption/adjustment/marker), time-range scope across every track including newly placed items, and whole
-  plan; the user is never blocked. `txn.execute_one()`/`execute_batch()` are the unified dispatch: v3 plans route v3 ops
-  through `execute_v3` and legacy ops through a lossless bridge; both are used by the API, agent tools and the run engine.
-  Tests: `tests/test_ops_v3.py` and `tests/test_r12_ops_locks.py` (lock matrix, provenance, undo/redo, deterministic split ids).
+  `add_caption_item`, `add_marker`, `remove_marker`) plus `add_lock`/`remove_lock` - with strict pydantic params,
+  `execute_v3()` (validate -> apply on a copy -> mark provenance -> check soft locks for AI -> check hard locks for AI
+  -> revalidate + warnings). `EditPlanV3` enforces unique track/item/marker ids. `txn.find_lock_violations_v3` extends
+  lock scopes to v3: per-clip `locked`, clip scope, track scope (any track id, items plus matching plan-level
+  caption/audio settings), element scope (graphic/sound/caption/adjustment/marker), time-range scope across every track
+  including newly placed items, and whole plan; the user is never blocked. `txn.find_soft_lock_violations_v3` adds
+  soft-lock enforcement: AI agents cannot modify items with `Provenance.user_touched=True` (touched by a human op).
+  `txn.execute_one()`/`execute_batch()` are the unified dispatch: v3 plans route v3 ops through `execute_v3` and legacy
+  ops through a lossless bridge; both are used by the API, agent tools and the run engine. Tests:
+  `tests/test_ops_v3.py` and `tests/test_r12_ops_locks.py` (lock matrix, soft-lock matrix, provenance, undo/redo,
+  deterministic split ids, marker API endpoints).
 - **v3 renderer (`render/ffmpeg_renderer.py`, `render/captions_ass.py`, `core/timebase.py`):** `build_graph` and `render`
   accept `EditPlanV3`; `plan_hash` hashes v3 content (ids/provenance/revision/warnings/locks/title/story/markers excluded,
   `word_fixes` included). The main video track (id `video`, else the first video track) ripples exactly like v1.7; extra

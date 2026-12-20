@@ -25,8 +25,10 @@ from typing import Any, Iterator
 from ..config import get_settings
 from .migrations import is_v3_schema, legacy_from_v3, migrate_plan, migrate_plan_v3
 from .schemas import (
-    BeatGrid, BrandKit, Candidate, Diarisation, EditPlan, EditPlanV3, FaceTrack, MediaAsset, MulticamGroup,
-    SCHEMA_VERSION, SCHEMA_VERSION_V3, Scene, ShotColour, ShotInfo, Span, Transcript, Treatment,
+    AdjustmentItem, BeatGrid, BrandKit, Candidate, ClipItem, Diarisation, EditPlan, EditPlanV3,
+    FaceTrack, GraphicItem, MediaAsset, MulticamGroup, Provenance, SCHEMA_VERSION,
+    SCHEMA_VERSION_V3, Scene, ShotColour, ShotInfo, Span, SoundTrackItem, Transform, Transcript,
+    Treatment,
 )
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -331,7 +333,36 @@ class Project:
             if is_v3_schema(d.get("schema_version")):
                 d, _ = migrate_plan_v3(d)
                 shared = EditPlanV3.model_validate(d)
-                view = EditPlan.model_validate(legacy_from_v3(shared))
+                try:
+                    view = EditPlan.model_validate(legacy_from_v3(shared))
+                except ValueError:
+                    # v3-only content (transforms, provenance, keyframes, etc.) can't be shown
+                    # in the legacy 1.7 view; strip v3-only fields for the compat view.
+                    safe = shared.model_copy(deep=True)
+                    safe.markers = []
+                    for t in safe.tracks:
+                        for it in t.items:
+                            if isinstance(it, ClipItem):
+                                it.transform = Transform()
+                                it.volume = 1.0
+                                it.speed_curve = None
+                                it.color_keys = {}
+                                it.provenance = Provenance()
+                            elif isinstance(it, GraphicItem):
+                                it.template = ""
+                                it.image_asset_id = None
+                                it.shape = None
+                                it.params = {}
+                                it.animation_ease = "linear"
+                                it.provenance = Provenance()
+                            elif isinstance(it, SoundTrackItem):
+                                it.volume = 1.0
+                                it.ducking_depth_db = -12.0
+                                it.ducking_envelope = []
+                                it.provenance = Provenance()
+                            elif isinstance(it, AdjustmentItem):
+                                it.provenance = Provenance()
+                    view = EditPlan.model_validate(legacy_from_v3(safe))
                 doc = shared.model_dump()
             else:
                 doc, _ = migrate_plan(d)

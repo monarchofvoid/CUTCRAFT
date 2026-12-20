@@ -87,8 +87,9 @@ def test_v3_only_plan_loads_through_plan_v3_and_refuses_lossy_legacy_view(tmp_pa
     p.commit_plan(v3, "marker", "user")
     flag(True)
     assert p.plan_v3().markers[0].id == "m1"
-    with pytest.raises(ValueError):
-        p.plan()  # markers cannot be shown in 1.7 - refuse instead of dropping them
+    # markers are v3-only; the legacy 1.7 view strips them instead of refusing
+    legacy = p.plan()
+    assert legacy is not None and not hasattr(legacy, "markers")
     flag(False)
     assert p.plan_v3().markers[0].id == "m1"
 

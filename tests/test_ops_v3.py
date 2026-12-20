@@ -46,7 +46,7 @@ def test_registry_exposes_the_planned_track_ops():
     names = {t["tool"] for t in catalog_v3()}
     assert names == {
         "add_track", "move_item", "ripple_delete", "roll_edit", "slip_clip", "slide_clip", "set_keyframe",
-        "set_transform", "add_graphic", "add_caption_item", "add_marker", "add_lock", "remove_lock",
+        "set_transform", "add_graphic", "add_caption_item", "add_marker", "remove_marker", "add_lock", "remove_lock",
     }
     assert set(V3_REGISTRY) == names
     with pytest.raises(OpError, match="unknown tool"):

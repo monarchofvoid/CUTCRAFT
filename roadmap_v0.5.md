@@ -104,7 +104,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** golden parity report passes; migration is lossless for all golden projects; plan §5.3 proven on the real set (not only synthetic fixtures).
 
 ### R1.6 — Provenance, soft locks and markers semantics
-**Size:** M · **Depends on:** R1.2
+**Size:** M · **Depends on:** R1.2 · **Status (20 Dec 2026): DONE** - provenance plumbing: human ops set `Provenance.user_touched=true` (v3-native and legacy-bridge ops); AI ops record actor/agent/run_id. Soft-lock enforcement: AI agents cannot modify `user_touched` items (checked in `execute_v3` and the legacy bridge); hard locks remain enforced via `find_lock_violations_v3`. Markers: `add_marker`/`remove_marker` ops in `V3_REGISTRY`, GET/POST/DELETE marker API endpoints, markers survive save/undo/migration (stripped from legacy 1.7 view, retained in v3 storage). Tests in `tests/test_r12_ops_locks.py` (17): lock matrix (ai/user × clip/track/element/range/whole), soft-lock matrix, provenance propagation across split/move/speed, undo/redo provenance preservation, marker API endpoints.
 - Human ops set `Provenance.user_touched=true`; AI agents cannot modify soft-locked/user-touched items unless policy allows or the change is requested; hard locks remain untouched by `actor="ai"`.
 - Persist `Markers` (AI notes, beats, review flags, user markers) and expose read/write APIs needed by UI (`R6.3/R6.6`).
 - Add tests for lock matrix (actor ai/user × scope kinds × v3 tracks/items) and provenance propagation across split/move/speed ops.
