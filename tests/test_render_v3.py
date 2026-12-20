@@ -1,15 +1,18 @@
 """Data model v3 renderer (plan sections 5.2-5.3): migration parity with v1.7 plus v3-only compositing."""
 import array
 import json
+import math
+import os
 import re
 
 import pytest
 
 from cutcraft import demo
-from cutcraft.core.migrations import migrate_plan_v3
+from cutcraft.config import Settings, set_settings
+from cutcraft.core.migrations import legacy_from_v3, migrate_plan_v3
 from cutcraft.core.schemas import (
     AdjustmentItem, AudioMix, CaptionItem, CaptionStyle, Clip, ClipItem, ColorSpec, CropSpec, EditPlan, EditPlanV3,
-    GraphicItem, Keyframe, OutputProfile, Overlay, SoundItem, Track, Transform, Transition, Word,
+    GraphicItem, Keyframe, OutputProfile, Overlay, SCHEMA_VERSION, SCHEMA_VERSION_V3, SoundItem, Track, Transform, Transition, Word,
 )
 from cutcraft.core.store import Workspace, atomic_write_json
 from cutcraft.media import ingest
@@ -301,3 +304,136 @@ def test_run_qc_accepts_v3_plan(short):
     rep = run_qc(p, v3, man)  # v3 plan passed directly, not the legacy view
     assert rep.status in ("passed", "passed_with_warnings", "failed")
     assert {c.name for c in rep.checks} >= {"streams", "duration", "profile", "word_boundaries"}
+
+
+# ----------------------------------------------------------------------------- R1.5 golden migration parity
+def _golden_legacy_plan(short) -> EditPlan:
+    """A rich legacy (1.7) plan exercising every legacy feature: multiple clips with transitions,
+    speed, crop, color, an overlay, sfx + music sounds, and captions enabled."""
+    a, m = short["asset"], short["music"]
+    return EditPlan(
+        project_id=short["project"].id,
+        title="Golden migration parity",
+        story=["hook", "body", "payoff"],
+        clips=[
+            Clip(id="c1", asset_id=a.asset_id, src_in_ms=0, src_out_ms=1800, speed=1.25,
+                 crop=CropSpec(zoom=1.2, focus_x=0.45),
+                 color=ColorSpec(exposure=0.1, look="warm", intensity=0.5),
+                 fx="clean_voice", fade_in_ms=120, fade_out_ms=120,
+                 gain_db=2.0, audio_chain=["eq"]),
+            Clip(id="c2", asset_id=a.asset_id, src_in_ms=3500, src_out_ms=5200,
+                 transition_in=Transition(kind="fade", duration_ms=300), speed=0.9),
+        ],
+        overlays=[Overlay(id="ov1", kind="title", text="Pricing truth", start_ms=200, end_ms=1400,
+                          color="#FFD400", size=64)],
+        sounds=[
+            SoundItem(id="sf1", asset_id=m.asset_id, kind="sfx", start_ms=500, duration_ms=600, gain_db=-6),
+        ],
+        audio=AudioMix(music_asset_id=m.asset_id, music_gain_db=-20, ducking=True, dialogue_gain_db=1.0),
+        captions=CaptionStyle(enabled=True, preset="pop"),
+    )
+
+
+def _render_pair(p, legacy: EditPlan, v3: EditPlanV3, tmp_path):
+    """Render legacy and v3 versions of the same plan; return (legacy_path, v3_path, old_man, new_man)."""
+    old = render(p, legacy, "preview")
+    new = render(p, v3, "preview")
+    assert new["expected_ms"] == old["expected_ms"]
+    assert new["plan_hash"] == plan_hash(v3)
+    return p.resolve(old["path"]), p.resolve(new["path"]), old, new
+
+
+def _ssim(op, np_):
+    r = ffmpeg(["-i", str(op), "-i", str(np_), "-filter_complex",
+                "[0:v][1:v]ssim[v]", "-map", "[v]", "-f", "null", "-"])
+    return float(re.search(r"All:([0-9.]+)", r.stderr).group(1))
+
+
+def _pcm_residual(op, np_):
+    pcm = []
+    for f in (op, np_):
+        raw = f.with_suffix(".pcm")
+        ffmpeg(["-y", "-i", str(f), "-vn", "-f", "s16le", "-acodec", "pcm_s16le",
+                "-ar", "48000", "-ac", "2", str(raw)])
+        pcm.append(array.array("h", raw.read_bytes()))
+    a, b = pcm
+    assert len(a) == len(b) and len(a)
+    import math
+    sig = math.sqrt(sum(x * x for x in a) / len(a))
+    res = math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)) / len(a))
+    return res / sig, max(abs(x - y) for x, y in zip(a, b))
+
+
+def test_golden_migration_round_trip_is_lossless(short):
+    """Migrating a legacy plan to v3 and back to the 1.7 view preserves every semantically relevant
+    field - migration is lossless for default-filled plans (plan §5.3)."""
+    p = short["project"]
+    legacy = _golden_legacy_plan(short)
+    v3_dict, changed = migrate_plan_v3(legacy.model_dump())
+    assert changed  # 1.7 -> 3.1 is a real migration
+    assert v3_dict["schema_version"] == SCHEMA_VERSION_V3
+
+    # v3 -> 1.7 round trip
+    back_dict = legacy_from_v3(v3_dict)
+    back = EditPlan.model_validate(back_dict)
+
+    assert back.schema_version == SCHEMA_VERSION
+    assert back.title == legacy.title and back.story == legacy.story
+    assert back.brief.model_dump() == legacy.brief.model_dump()
+    assert back.profile.model_dump() == legacy.profile.model_dump()
+    assert [c.model_dump() for c in back.clips] == [c.model_dump() for c in legacy.clips]
+    assert [o.model_dump() for o in back.overlays] == [o.model_dump() for o in legacy.overlays]
+    # legacy_from_v3 normalises sound order to music-then-sfx; compare as multisets
+    assert sorted([s.model_dump() for s in back.sounds], key=lambda s: (s["kind"], s["start_ms"])) == \
+        sorted([s.model_dump() for s in legacy.sounds], key=lambda s: (s["kind"], s["start_ms"]))
+    assert back.audio.model_dump() == legacy.audio.model_dump()
+    assert back.captions.model_dump() == legacy.captions.model_dump()
+    assert back.locks == legacy.locks and back.word_fixes == legacy.word_fixes
+
+
+def test_golden_migration_backup_created(tmp_path, short):
+    """The first migration of a legacy plan writes editplan.pre-3.0.bak.json once and persists v3."""
+    import os
+    old = os.environ.get("CUTCRAFT_PLAN_V3")
+    os.environ["CUTCRAFT_PLAN_V3"] = "1"
+    from cutcraft.config import set_settings, Settings
+    prior = Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock", plan_v3=True)
+    set_settings(prior)
+    try:
+        ws = Workspace(tmp_path / "ws")
+        proj = ws.create("golden")
+        proj.put_asset(short["asset"])
+        proj.put_asset(short["music"])
+        # Write a legacy 1.7 editplan.json directly, then read it to trigger migration + backup
+        legacy = _golden_legacy_plan(short)
+        legacy.project_id = proj.id
+        atomic_write_json(proj.root / "editplan.json", legacy.model_dump())
+        bak_before = proj.root / "editplan.pre-3.0.bak.json"
+        assert not bak_before.exists()
+        _ = proj.plan()  # triggers migration + backup
+        bak = proj.root / "editplan.pre-3.0.bak.json"
+        assert bak.exists(), "migration backup must be written once"
+        raw = json.loads((proj.root / "editplan.json").read_text(encoding="utf-8"))
+        assert raw["schema_version"] == SCHEMA_VERSION_V3
+    finally:
+        if old is None:
+            os.environ.pop("CUTCRAFT_PLAN_V3", None)
+        else:
+            os.environ["CUTCRAFT_PLAN_V3"] = old
+        set_settings(Settings(home=tmp_path / "ws", asr_provider="mock", llm_provider="mock"))
+
+
+def test_golden_migration_render_parity(short, tmp_path):
+    """A rich golden plan rendered through legacy (1.7) and v3 paths produces near-identical
+    frames (SSIM ≥ 0.999) and near-identical audio (PCM residual ≤ -50 dB) - proving migration
+    is render-lossless on real FFmpeg output."""
+    p = short["project"]
+    legacy = _golden_legacy_plan(short)
+    v3 = EditPlanV3.model_validate(migrate_plan_v3(legacy.model_dump())[0])
+    old_path, new_path, old_man, new_man = _render_pair(p, legacy, v3, tmp_path)
+    assert old_path.exists() and new_path.exists()
+    ssim = _ssim(old_path, new_path)
+    assert ssim >= 0.999, f"golden legacy/v3 video parity SSIM {ssim}"
+    ratio, maxdiff = _pcm_residual(old_path, new_path)
+    assert ratio <= 10 ** (-50 / 20), f"golden legacy/v3 audio parity: residual {20 * math.log10(ratio):.1f} dB"
+    assert maxdiff <= 128

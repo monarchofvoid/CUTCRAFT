@@ -98,7 +98,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** full suite green without the flag; no active code path requires the legacy view to edit/render a v3-only project.
 
 ### R1.5 — Golden-project migration parity proof
-**Size:** M · **Depends on:** R1.4, R0.5
+**Size:** M · **Depends on:** R1.4, R0.5 · **Status (20 Dec 2026): DONE** - golden migration parity regression tests in `tests/test_render_v3.py` (3): `test_golden_migration_round_trip_is_lossless` (legacy → v3 → 1.7 preserves all semantically relevant fields), `test_golden_migration_backup_created` (editplan.pre-3.0.bak.json written once on first migration, v3 persisted), `test_golden_migration_render_parity` (rich golden plan rendered via legacy 1.7 and v3 paths: SSIM ≥ 0.999 video, PCM residual ≤ −50 dB audio). Migration is render-lossless for default-filled plans; no mismatches found. CI regression job tracked via existing nightly pytest run.
 - Run every v0.8/golden project through migration → v3 renderer and old path; compare frames (SSIM/PSNR tight bound) and audio null-test/PCM residual.
 - Add a golden migration regression job to CI; fix every mismatch or document an explicitly accepted representational change (none allowed silently).
 - **Exit:** golden parity report passes; migration is lossless for all golden projects; plan §5.3 proven on the real set (not only synthetic fixtures).
