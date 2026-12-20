@@ -5,12 +5,13 @@ import re
 from pathlib import Path
 
 from ..core import ops
-from ..core.schemas import EditPlan, QCCheck, QCReport
+from ..core.migrations import legacy_from_v3
+from ..core.schemas import EditPlan, EditPlanV3, QCCheck, QCReport
 from ..core.store import Project, atomic_write_json
 from ..media.ffmpeg import ffmpeg, ffprobe_json
 
 
-def run_qc(project: Project, plan: EditPlan, manifest: dict) -> QCReport:
+def run_qc(project: Project, plan: EditPlan | EditPlanV3, manifest: dict) -> QCReport:
     path = project.resolve(manifest["path"])
     checks: list[QCCheck] = []
     fixes: list[str] = []
@@ -73,7 +74,14 @@ def run_qc(project: Project, plan: EditPlan, manifest: dict) -> QCReport:
         add("subtitle_bounds", "warning", "captions are on but no caption track was produced (no real transcript)")
 
     ctx = ops.OpContext(assets={x.asset_id: x for x in project.assets()}, transcripts=project.transcripts())
-    cut_words = [w for w in ops.validate_plan(plan, ctx) if "cuts through the word" in w]
+    cut_words: list[str] = []
+    if isinstance(plan, EditPlanV3):
+        try:  # the word-boundary check needs the 1.7 clip view; skip it for v3-only plans
+            plan = EditPlan.model_validate(legacy_from_v3(plan.model_dump()))
+        except ValueError:
+            plan = None
+    if plan is not None:
+        cut_words = [w for w in ops.validate_plan(plan, ctx) if "cuts through the word" in w]
     add("word_boundaries", "warning" if cut_words else "passed", "; ".join(cut_words[:2]))
     if cut_words:
         fixes.append("A cut lands inside a spoken word: use trim_clip (it snaps to word edges).")

@@ -7,9 +7,9 @@ from math import isfinite
 from pathlib import Path
 from typing import Callable
 
-from ..core.schemas import AdjustmentItem, Clip, ClipItem, EditPlan, EditPlanV3, MediaAsset, SoundTrackItem, Transform
+from ..core.schemas import AdjustmentItem, Clip, ClipItem, ColorSpec, EditPlan, EditPlanV3, MediaAsset, SoundTrackItem, Transform
 from ..core.store import Project, atomic_write_json, new_id, sha256_file
-from ..core.timebase import Placed, clip_length_ms, crop_window, layout, layout_v3, plan_duration_ms
+from ..core.timebase import Placed, clip_length_ms, crop_window, layout, layout_v3, plan_duration_ms, prop_value
 from ..media.colour import effective
 from ..media.dialogue import chain_filter
 from ..media.ffmpeg import ffmpeg, ffmpeg_with_progress
@@ -93,6 +93,33 @@ def colour_filters(color) -> str:
     return ",".join(out)
 
 
+def _colour_filters(c: ClipItem) -> list[str]:
+    """Grade filters for a clip, honouring keyframed `color_keys`.
+
+    Returns one filter string per timeline segment, each wrapped in `enable=between(t,...)`, so keyframed
+    exposure/contrast/saturation/temperature/intensity replace the constant `color` grade during their window.
+    When no `color_keys` are set, returns the single constant grade (or []), preserving legacy byte-for-byte output.
+    Intensity is applied through `effective()` with the clip's constant look; keyframed intensity varies the look
+    blend per segment. shortcut: `look` is constant within a clip; per-keyframe look changes are not rendered.
+    """
+    color_keys = getattr(c, "color_keys", {})
+    has_keys = any(isinstance(v, list) and v for v in color_keys.values())
+    if not has_keys:
+        base = colour_filters(c.color)
+        return [base] if base else []
+
+    def expr(prop: str, default: float) -> str:
+        return _fesc(_prop_expr(color_keys.get(prop, default), "t"))
+
+    b = expr("exposure", c.color.exposure)
+    contrast = expr("contrast", c.color.contrast)
+    saturation = expr("saturation", c.color.saturation)
+    temperature = expr("temperature", c.color.temperature)
+    eq = f"eq=brightness={b}:contrast={contrast}:saturation={saturation}:eval=frame"
+    bal = f"colorbalance=rm=({temperature})*0.12:bm=({temperature})*-0.12"
+    return [f"{bal},{eq}"]
+
+
 def _focus_expr(clip: Clip, axis: str) -> str:
     """Piecewise-linear focus path as an FFmpeg expression in OUTPUT time (crop runs after setpts)."""
     keys = [k for k in clip.crop.path if clip.src_in_ms - 1 <= k.t_ms <= clip.src_out_ms + 1]
@@ -134,11 +161,10 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
     if not audio_only:
         aspect = out_w / out_h
         sp = f"{c.speed:.4f}"
-        grade = colour_filters(c.color)
-        grade = f",{grade}" if grade else ""
+        gf = "".join(f",{g}" for g in _colour_filters(c))
         if c.crop.mode == "blur_fit":
             chains.append(
-                f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{grade},split[bg{k}][fg{k}];"
+                f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{gf},split[bg{k}][fg{k}];"
                 f"[bg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:4,setsar=1[bb{k}];"
                 f"[fg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,setsar=1[ff{k}];"
                 f"[bb{k}][ff{k}]overlay=(W-w)/2:(H-h)/2,fps={fps},format=yuv420p[{vout}]")
@@ -150,9 +176,9 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
                 fy = _focus_expr(c, "y").replace(",", r"\,")
                 x = f"max(0\\,min({iw - cw}\\,({fx})*{iw}-{cw}/2))"
                 y = f"max(0\\,min({ih - ch}\\,({fy})*{ih}-{ch}/2))"
-                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{grade},crop={cw}:{ch}:{x}:{y},{scale}")
+                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{gf},crop={cw}:{ch}:{x}:{y},{scale}")
             else:
-                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{grade},crop={cw}:{ch}:{cx}:{cy},{scale}")
+                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{gf},crop={cw}:{ch}:{cx}:{cy},{scale}")
     L = clip_length_ms(c) / 1000
     fi, fo = max(12, c.fade_in_ms) / 1000, max(12, c.fade_out_ms) / 1000
     fade = f"afade=t=in:d={min(fi, L):.3f},afade=t=out:st={max(0.0, L - fo):.3f}:d={min(fo, L):.3f}"

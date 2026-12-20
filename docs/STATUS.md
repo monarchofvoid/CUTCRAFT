@@ -1098,16 +1098,18 @@ Data model v3 (3.1, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
   accept `EditPlanV3`; `plan_hash` hashes v3 content (ids/provenance/revision/warnings/locks/title/story/markers excluded,
   `word_fixes` included). The main video track (id `video`, else the first video track) ripples exactly like v1.7; extra
   video tracks are full-canvas layers composited over it (`overlay`, alpha, `scale`/`rotate`/`x`/`y`/`opacity` via
-  expressions, constant or keyframed with linear/ease/hold). `AdjustmentItem` renders `effect="grade"` (exposure/brightness,
-  contrast, saturation, temperature) over the composited picture between its times; V1 is black-padded when another track
-  overhangs it. Sounds on `audio`/`music`/`sfx` tracks mix through the existing music-bed/ducking path (`music` track kind
-  enables ducking for items with `ducking=True`); extra video track audio mixes free at full level. `captions_ass.build_ass_v3`
-  renders explicit `CaptionItem`s on caption tracks (per-item `style` gets its own full ASS style line) or, when no caption
-  items exist, transcript words mapped by `timeline_words_v3` (main video track; muted caption track suppresses them), plus
-  `GraphicItem`s on non-muted graphics tracks. Tests: `tests/test_render_v3.py` (7): migrated plan graph/ASS equality,
-  rendered picture SSIM >= 0.999 and decoded audio residual <= -50 dB vs legacy, caption style/mute rules, extra track
-  keyframed transform/rotation/opacity + grade adjustment, V1 overhang padding, unsupported adjustment failure, empty
-  timeline rejection.
+  expressions, constant or keyframed with linear/ease/hold). `ClipItem.color_keys` (exposure/contrast/saturation/temperature)
+  render as per-frame `eq`/`colorbalance` expressions (`eval=frame`) so grades ramp across a clip. `AdjustmentItem` renders
+  `effect="grade"` (exposure/brightness, contrast, saturation, temperature) over the composited picture between its times;
+  V1 is black-padded when another track overhangs it. Sounds on `audio`/`music`/`sfx` tracks mix through the existing
+  music-bed/ducking path (`music` track kind enables ducking for items with `ducking=True`); extra video track audio mixes
+  free at full level. `captions_ass.build_ass_v3` renders explicit `CaptionItem`s on caption tracks (per-item `style` gets
+  its own full ASS style line; `CaptionItem.words` render as per-word karaoke) or, when no caption items exist, transcript
+  words mapped by `timeline_words_v3` (main video track; muted caption track suppresses them), plus `GraphicItem`s on
+  non-muted graphics tracks. Tests: `tests/test_render_v3.py` (10): migrated plan graph/ASS equality, rendered picture
+  SSIM >= 0.999 and decoded audio residual <= -50 dB vs legacy, caption style/mute rules, extra track keyframed
+  transform/rotation/opacity + grade adjustment, colour keyframes, caption word karaoke, run_qc v3 acceptance, V1 overhang
+  padding, unsupported adjustment failure, empty timeline rejection.
 - **Runtime switch behind `CUTCRAFT_PLAN_V3=1` (plan 5.4; `config.py`, `.env.example`, `core/store.py`,
   `worker/runner.py`, `tools/registry.py`, `qa/suite.py`):** `Settings.plan_v3` is env-only (default off). With the flag
   off nothing changes: `Project.plan()` still reads/persists 1.7 `EditPlan`. With the flag on, the first `plan()` read of a
@@ -1127,17 +1129,20 @@ now editable through unified dispatch so the API, agent tools, worker and engine
 with lock enforcement. Remaining: the planner/QC/UI still primarily read the 1.7 compatibility view (`Project.plan()` raises
 `ValueError` for v3-only content such as markers, extra/muted/locked tracks, transforms, per-item provenance, caption/
 audio-track items, adjustments — such projects are edited via `plan_v3()`); the flag is not yet removable; QC (`run_qc`)
-still takes the legacy view; new schema keyframes are not yet consumed by ops/renderer beyond the 5 `ClipItem` transform
-props; migrated plans don't produce `CaptionItem`s, explicit `CaptionItem.words` are not rendered as karaoke, and graphics
-remain ASS text/boxes (no image/shape/template rendering).
+now accepts `EditPlanV3` directly (legacy view used only as a fallback for v3-only plans). New schema keyframes consumed
+by the renderer: `ClipItem.color_keys` (exposure/contrast/saturation/temperature) and `CaptionItem.words` (per-word karaoke);
+speed keyframes, graphic template `params`, sound ducking envelope, adjustment keyframes/curves and other effects are not
+yet rendered (`AdjustmentItem` still only `grade`). Migrated plans don't auto-produce `CaptionItem`s, and graphics remain
+ASS text/boxes (no image/shape/template rendering).
 parity is asserted as decoded PCM residual (measured ~-67 dB relative, max sample diff 47) alongside exact graph equality,
-not bit-exact null; the v3.1 schema fields (volume/speed/colour/graphic/adjustment keyframes, sound ducking envelope,
-graphic template/image/shape/params, curves, caption emphasis/emoji) are persisted, validated and migrated but are not yet
-consumed by `set_keyframe`, ops or the renderer - `set_keyframe` still covers only the five ClipItem transform properties
-and `AdjustmentItem` still renders only `grade`; rotation uses a fixed diagonal bounding box and opacity keyframes use `geq`; `AdjustmentItem` only supports `grade` on
-video/graphics tracks (already applied before ASS captions/graphics; audio adjustments and other effects raise
-`ValueError`); extra video track audio has no ducking/track-level gain; v3 timeline length can exceed the video track and
-V1 is padded with black frames; extra/non-canonical track ids cannot be targeted by `ScopeRef.track` yet (canonical six
+not bit-exact null; the v3.1 schema fields (volume/speed/graphic/adjustment keyframes, sound ducking envelope, graphic
+template/image/shape/params, curves, caption emphasis/emoji) are persisted, validated and migrated but `ClipItem.color_keys`
+(exposure/contrast/saturation/temperature) and `CaptionItem.words` are now consumed by the renderer; `set_keyframe` still
+covers only the five `ClipItem` transform properties and `AdjustmentItem` still renders only `grade`; rotation uses a fixed
+diagonal bounding box and opacity keyframes use `geq`; `AdjustmentItem` only supports `grade` on video/graphics tracks
+(already applied before ASS captions/graphics; audio adjustments and other effects raise `ValueError`); extra video track
+audio has no ducking/track-level gain; v3 timeline length can exceed the video track and V1 is padded with black frames;
+extra/non-canonical track ids cannot be targeted by `ScopeRef.track` yet (canonical six
 only; whole/element/clip/range locks and `Track.locked` apply).
 
 **Verified on Windows 11, Python 3.14, FFmpeg 9.1 (gyan), CPU only:** `pytest -m "not determinism"` = **456 passed,

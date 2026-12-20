@@ -9,12 +9,13 @@ from cutcraft import demo
 from cutcraft.core.migrations import migrate_plan_v3
 from cutcraft.core.schemas import (
     AdjustmentItem, AudioMix, CaptionItem, CaptionStyle, Clip, ClipItem, ColorSpec, CropSpec, EditPlan, EditPlanV3,
-    GraphicItem, Keyframe, OutputProfile, Overlay, SoundItem, Track, Transform, Transition,
+    GraphicItem, Keyframe, OutputProfile, Overlay, SoundItem, Track, Transform, Transition, Word,
 )
 from cutcraft.core.store import Workspace, atomic_write_json
 from cutcraft.media import ingest
 from cutcraft.media.ffmpeg import ffmpeg
 from cutcraft.render.captions_ass import build_ass, build_ass_v3
+from cutcraft.qc.checks import run_qc
 from cutcraft.render.ffmpeg_renderer import SPECS, build_graph, plan_hash, render
 
 
@@ -240,3 +241,63 @@ def test_v3_empty_timeline_is_rejected(short):
     plan = EditPlanV3(project_id=short["project"].id, tracks=[Track(id="video", kind="video")])
     with pytest.raises(ValueError, match="timeline is empty"):
         render(short["project"], plan, "preview")
+
+
+def test_v3_colour_keyframes_render(tmp_path, env):
+    media = tmp_path / "media"
+    media.mkdir()
+    ffmpeg(["-y", "-f", "lavfi", "-i", "color=c=0x404080:s=320x180:r=25:d=1",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+            str(media / "blue.mp4")])
+    p = Workspace(tmp_path / "ws").create("colour")
+    blue = ingest.ingest_file(p, media / "blue.mp4", "blue.mp4", move=False)
+    plan = EditPlanV3(
+        project_id=p.id,
+        profile=OutputProfile(width=320, height=180, fps=25, audio_rate=48000, name="tiny"),
+        captions=CaptionStyle(enabled=False),
+        tracks=[Track(id="video", kind="video", items=[
+            ClipItem(id="main", asset_id=blue.asset_id, src_in_ms=0, src_out_ms=1000,
+                     color_keys={"exposure": [Keyframe(t_ms=0, value=0.0), Keyframe(t_ms=1000, value=0.4)]})]),
+        ],
+    )
+    graph = build_graph(p, plan, SPECS["preview"], 320, 180, None)[1]
+    assert "eq=brightness=" in graph and "if(lt(t" in graph  # keyframed grade is a time expression
+    out = p.resolve(render(p, plan, "preview")["path"])
+    early = _frame(out, 0.1, 160, 90, tmp_path)
+    late = _frame(out, 0.9, 160, 90, tmp_path)
+    er, eg, eb = _px(early, 160, 80, 45)
+    lr, lg, lb = _px(late, 160, 80, 45)
+    # grey-blue is the base; keyframed exposure brightens every channel late
+    assert eb > er and eb > eg
+    assert lr > er + 40 and lg > eg + 40 and lb > eb + 40
+
+
+def test_v3_caption_item_words_karaoke():
+    cap = CaptionItem(
+        id="cap1", text="Hello world", start_ms=0, end_ms=2000,
+        words=[Word(text="Hello", start_ms=0, end_ms=900),
+               Word(text="world", start_ms=900, end_ms=2000)],
+    )
+    plan = EditPlanV3(
+        project_id="p",
+        tracks=[Track(id="captions", kind="caption", items=[cap])],
+    )
+    ass = build_ass_v3(plan, {}, 960, 540)
+    assert ass is not None
+    # one Dialogue event per word, each carrying the active-word highlight tag
+    assert ass.count("Dialogue: 0,") == 2
+    assert "{\\c" in ass and "\\fscx110" in ass
+    assert "0:00:00.00,0:00:00.90,Cap,,0,0,0,," in ass
+    assert "0:00:00.90,0:00:02.12,Cap,,0,0,0,," in ass
+
+
+def test_run_qc_accepts_v3_plan(short):
+    p = short["project"]
+    legacy, v3 = _legacy_plan(short), _migrated(short)
+    old = render(p, legacy, "preview")
+    man = {"render_id": old["render_id"], "path": old["path"], "expected_ms": old["expected_ms"],
+           "width": old["width"], "height": old["height"]}
+    rep = run_qc(p, v3, man)  # v3 plan passed directly, not the legacy view
+    assert rep.status in ("passed", "passed_with_warnings", "failed")
+    assert {c.name for c in rep.checks} >= {"streams", "duration", "profile", "word_boundaries"}

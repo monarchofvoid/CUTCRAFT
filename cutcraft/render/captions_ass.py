@@ -100,6 +100,16 @@ def _word_events(tw: list, cs: CaptionStyle) -> list[str]:
     return events
 
 
+def _caption_word_events(it: CaptionItem, cs: CaptionStyle) -> list[str]:
+    """Karaoke events for an explicit CaptionItem: each `Word` highlighted in turn.
+    Word times are item-local milliseconds (0 = the caption item starts); they are shifted onto the timeline
+    by the item's start_ms. Grouping follows the given style's preset/max_words like transcript captions.
+    """
+    tw = [(w, it.start_ms + w.start_ms, it.start_ms + w.end_ms, 0) for w in it.words]
+    tw = [x for x in tw if x[0].text.strip()]
+    return _word_events(tw, cs)
+
+
 def _overlay_event(o: Overlay | GraphicItem, scale: float, out_w: int, out_h: int) -> str:
     stl = "Title" if o.kind == "title" else "Lower"
     al = {"top": 8, "center": 5, "bottom": 2}[o.position]
@@ -155,7 +165,10 @@ def build_ass_v3(plan: EditPlanV3, transcripts: dict[str, Transcript], out_w: in
                 stl = f"Cap{idx}"
                 st_styles = _setup(it.style, plan.profile.width, out_w, out_h)[1]
                 extra.append(st_styles[it.style.preset].replace("Style: Cap,", f"Style: {stl},", 1))
-            events.append(f"Dialogue: 0,{_ts(it.start_ms)},{_ts(it.end_ms)},{stl},,0,0,0,,{_clean(it.text)}")
+            if it.words:
+                events += _caption_word_events(it, it.style or cs)
+            else:
+                events.append(f"Dialogue: 0,{_ts(it.start_ms)},{_ts(it.end_ms)},{stl},,0,0,0,,{_clean(it.text)}")
     elif cs.enabled and not (any(t.kind == "caption" for t in plan.tracks)
                              and all(t.muted for t in plan.tracks if t.kind == "caption")):
         tw = timeline_words_v3(plan, transcripts)
