@@ -27,12 +27,12 @@ from ..brain import planner
 from ..brain.providers.base import get_provider
 from ..config import Settings, get_settings
 from ..core import ops
-from ..core.schemas import BrandKit, Transcript, Treatment
+from ..core.schemas import BrandKit, SCHEMA_VERSION_V3, Transcript, Treatment
 from ..core.store import JobDB, PathEscape, Project, Workspace, atomic_write_json, read_json, safe_filename
 from ..media import ingest
 from ..media.ffmpeg import FFmpegError, run as run_cmd
 from ..worker.runner import JobRunner
-from ..core.txn import plan_diff
+from ..core.txn import execute_one, plan_diff
 from ..events.reducer import reduce_events
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
@@ -504,10 +504,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"job": runner.submit(pid, "analyze", {"force": force})}
 
     # ---------------------------------------------------------------- plan + ops
+    def _editable_plan(p: Project):
+        """Return the plan (legacy view or v3) that the runtime can edit, raising 409 when there is none."""
+        try:
+            stored = read_json(p.root / "editplan.json")
+        except ValueError:
+            stored = None
+        if isinstance(stored, dict) and stored.get("schema_version") == SCHEMA_VERSION_V3:
+            plan = p.plan_v3()
+        else:
+            try:
+                plan = p.plan()
+            except ValueError:  # v3-only content has no lossless 1.7 view
+                plan = p.plan_v3()
+        if plan is None:
+            raise HTTPException(409, "no edit yet")
+        return plan
+
     def plan_payload(p: Project) -> dict:
-        pl = p.plan()
+        pl = None
+        try:
+            pl = p.plan()
+        except ValueError:  # v3-only content has no lossless 1.7 view
+            pl = p.plan_v3()
+        from ..core.ops_v3 import catalog_v3
         return {"plan": pl.model_dump() if pl else None, "history": p.history(), "checkpoints": p.checkpoints(),
-                "tools": [{"tool": t["tool"], "description": t["description"]} for t in ops.catalog()]}
+                "tools": [{"tool": t["tool"], "description": t["description"]} for t in ops.catalog()]
+                + [{"tool": t["tool"], "description": t["description"]} for t in catalog_v3()]}
 
     @app.get("/api/projects/{pid}/plan")
     def get_plan(pid: str) -> dict:
@@ -522,18 +545,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/projects/{pid}/revise")
     def revise(pid: str, b: ReviseBody) -> dict:
-        if proj(pid).plan() is None:
-            raise HTTPException(409, "generate a first draft before asking for revisions")
+        _editable_plan(proj(pid))  # 409 if there is no plan (robust to v3-only projects)
         return {"job": runner.submit(pid, "revise", b.model_dump())}
 
     @app.post("/api/projects/{pid}/ops")
     def apply_op(pid: str, b: OpBody) -> dict:
         p = proj(pid)
-        plan = p.plan()
-        if plan is None:
-            raise HTTPException(409, "no edit yet")
+        plan = _editable_plan(p)
         try:
-            new, msg, warnings = ops.execute(plan, b.tool, b.params, planner.make_ctx(p, "user"))
+            new, msg, warnings = execute_one(plan, b.tool, b.params, planner.make_ctx(p, "user"))
         except ops.OpError as e:
             raise HTTPException(422, str(e))
         p.commit_plan(new, msg, "user", {"tool": b.tool, "params": b.params})
@@ -574,8 +594,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------------------------------------------------------------- render / jobs / files
     @app.post("/api/projects/{pid}/render")
     def render_(pid: str, b: RenderBody) -> dict:
-        if proj(pid).plan() is None:
-            raise HTTPException(409, "nothing to render yet")
+        _editable_plan(proj(pid))  # 409 if there is nothing to render (robust to v3-only projects)
         return {"job": runner.submit(pid, "render", {"kind": b.kind, "start_ms": b.start_ms, "end_ms": b.end_ms})}
 
     @app.get("/api/jobs/{jid}")
@@ -851,11 +870,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/projects/{pid}/locks")
     def add_lock(pid: str, b: LockBody) -> dict:
         p = proj(pid)
-        plan = p.plan()
-        if plan is None:
-            raise HTTPException(409, "no edit yet")
+        plan = _editable_plan(p)
         try:
-            new, msg, _w = ops.execute(plan, "add_lock", {"scope": b.scope, "reason": b.reason}, planner.make_ctx(p, "user"))
+            new, msg, _w = execute_one(plan, "add_lock", {"scope": b.scope, "reason": b.reason}, planner.make_ctx(p, "user"))
         except ops.OpError as e:
             raise HTTPException(422, str(e))
         p.commit_plan(new, msg, "user", {"tool": "add_lock"})
@@ -864,11 +881,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.delete("/api/projects/{pid}/locks/{lid}")
     def remove_lock(pid: str, lid: str) -> dict:
         p = proj(pid)
-        plan = p.plan()
-        if plan is None:
-            raise HTTPException(409, "no edit yet")
+        plan = _editable_plan(p)
         try:
-            new, msg, _w = ops.execute(plan, "remove_lock", {"lock_id": lid}, planner.make_ctx(p, "user"))
+            new, msg, _w = execute_one(plan, "remove_lock", {"lock_id": lid}, planner.make_ctx(p, "user"))
         except ops.OpError as e:
             raise HTTPException(404, str(e))
         p.commit_plan(new, msg, "user", {"tool": "remove_lock"})

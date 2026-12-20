@@ -11,6 +11,7 @@ from ..analysis.pipeline import run_analysis
 from ..brain.planner import generate_plan, revise_plan
 from ..brain.providers.base import get_provider
 from ..config import get_settings
+from ..core.schemas import EditPlan, EditPlanV3
 from ..core.store import JobDB, Workspace
 from ..qc.checks import run_qc
 from ..render.ffmpeg_renderer import render
@@ -63,7 +64,11 @@ class JobRunner:
 
     @staticmethod
     def _render(project, params, prog):
-        plan = project.plan()
+        plan = None
+        try:
+            plan = project.plan()
+        except ValueError:  # v3-only content has no lossless 1.7 view
+            plan = project.plan_v3()
         if plan is None:
             raise ValueError("nothing to render yet")
         render_plan = project.plan_v3() if get_settings().plan_v3 else plan
@@ -74,5 +79,10 @@ class JobRunner:
         if not man["full"]:
             return {"render": man, "qc": None}  # a range has no plan-length contract to check
         prog("qc", 0.93, "running quality checks")
-        qc = run_qc(project, plan, man)
+        qc_plan = plan
+        if isinstance(qc_plan, EditPlanV3):  # run_qc takes the 1.7 view when possible
+            from ..core.migrations import legacy_from_v3
+            from ..core.schemas import EditPlan
+            qc_plan = EditPlan.model_validate(legacy_from_v3(qc_plan.model_dump()))
+        qc = run_qc(project, qc_plan, man)
         return {"render": man, "qc": qc.model_dump()}

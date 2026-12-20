@@ -13,12 +13,12 @@ from pydantic import Field
 
 from .ops import OpContext, OpError, P
 from .schemas import (
-    AdjustmentItem, CaptionItem, CaptionStyle, ClipItem, EditPlanV3, GraphicItem, Keyframe, Marker, SoundTrackItem,
-    Track, TrackKind, Transform, Word,
+    AdjustmentItem, CaptionItem, CaptionStyle, ClipItem, EditPlanV3, GraphicItem, Keyframe, Lock, Marker, ScopeRef,
+    SoundTrackItem, Track, TrackKind, Transform, Word,
 )
 from .store import new_id
 from .timebase import layout_v3, plan_duration_ms
-from .txn import find_lock_violations_v3
+from .txn import find_lock_violations_v3, _v3_lookup
 
 
 @dataclass
@@ -157,6 +157,65 @@ class AddMarker(P):
     t_ms: int = Field(ge=0)
     label: str = Field(default="", max_length=200)
     kind: Literal["ai_note", "beat", "review", "user"] = "user"
+
+
+class AddLockV3(P):
+    scope: dict
+    reason: str = Field(default="", max_length=120)
+
+
+class RemoveLockV3(P):
+    lock_id: str
+
+
+def _p_add_lock_v3(plan: EditPlanV3, p: AddLockV3, ctx: OpContext) -> str:
+    try:
+        sc = ScopeRef.model_validate(p.scope)
+    except Exception as e:
+        from .ops import _short
+        raise OpError(f"bad scope: {_short(e)}") from e
+    if sc.kind not in ("whole", "time_range", "clip", "track", "element"):
+        raise OpError(f"a lock cannot cover a '{sc.kind}' scope")
+    plan.locks.append(Lock(id=new_id("lock"), scope=sc, reason=p.reason, created=__import__("time").time()))
+    return f"locked {sc.label()} for AI"
+
+
+def _p_remove_lock_v3(plan: EditPlanV3, p: RemoveLockV3, ctx: OpContext) -> str:
+    n = len(plan.locks)
+    plan.locks = [x for x in plan.locks if x.id != p.lock_id]
+    if len(plan.locks) == n:
+        raise OpError(f"no lock {p.lock_id}")
+    return "lock removed"
+
+
+def _mark_provenance_v3(old: EditPlanV3, new: EditPlanV3, ctx: OpContext) -> EditPlanV3:
+    """Record who touched each changed item (user_touched on human ops; actor/agent/run_id on AI ops).
+    Enforcement of these soft locks happens in R1.6; this only records the provenance."""
+    actor = ctx.actor
+    touched = actor == "user"
+    oi = _v3_lookup(old)
+    new_tracks = []
+    for t in new.tracks:
+        items = []
+        for it in t.items:
+            prov = getattr(it, "provenance", None)
+            if prov is None:
+                items.append(it)
+                continue
+            prev = oi.get(it.id)
+            changed = prev is None or prev[0] != t.id or prev[1].model_dump() != it.model_dump()
+            if changed:
+                prov = prov.model_copy(update={"actor": "user" if actor == "user" else "ai",
+                                               "user_touched": touched})
+                if actor == "ai":
+                    if ctx.agent_id:
+                        prov = prov.model_copy(update={"agent": ctx.agent_id})
+                    if ctx.run_id:
+                        prov = prov.model_copy(update={"run_id": ctx.run_id})
+                it = it.model_copy(update={"provenance": prov})
+            items.append(it)
+        new_tracks.append(t.model_copy(update={"items": items}))
+    return new.model_copy(update={"tracks": new_tracks})
 
 
 def _p_add_track(plan: EditPlanV3, p: AddTrack, ctx: OpContext) -> str:
@@ -370,6 +429,8 @@ for _name, _params, _fn, _doc, _targets in [
     ("add_graphic", AddGraphic, _p_add_graphic, "Add a title or lower third to a graphics track", lambda p: []),
     ("add_caption_item", AddCaptionItem, _p_add_caption_item, "Add a caption item to a caption track", lambda p: []),
     ("add_marker", AddMarker, _p_add_marker, "Add a timeline marker (note, beat, review flag or user marker)", lambda p: []),
+    ("add_lock", AddLockV3, _p_add_lock_v3, "Lock a scope (clip, time range, track, element or whole plan) for AI.", lambda p: []),
+    ("remove_lock", RemoveLockV3, _p_remove_lock_v3, "Remove a lock by its id.", lambda p: []),
 ]:
     V3_REGISTRY[_name] = ToolV3(_name, _params, _fn, _doc, _targets)
 
@@ -416,15 +477,16 @@ def execute_v3(plan: EditPlanV3, name: str, params: dict, ctx: OpContext) -> tup
         raise OpError(f"bad parameters for {name}: {_short(e)}") from e
     new = plan.model_copy(deep=True)
     msg = t.fn(new, p, ctx)
+    if ctx.actor == "ai":
+        bad = find_lock_violations_v3(plan, new)
+        if bad:
+            raise OpError("; ".join(bad[:3]))
+    new = _mark_provenance_v3(plan, new, ctx)
     try:
         new = EditPlanV3.model_validate(new.model_dump())
     except Exception as e:
         from .ops import _short
         raise OpError(f"{name} produced an invalid plan: {_short(e)}") from e
-    if ctx.actor == "ai":
-        bad = find_lock_violations_v3(plan, new)
-        if bad:
-            raise OpError("; ".join(bad[:3]))
     warnings = validate_plan_v3(new, ctx)
     new.warnings = warnings
     return new, msg, warnings

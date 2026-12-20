@@ -8,7 +8,7 @@ resource_class: light
 mutates_plan: true
 reads: [transcript, plan, brief]
 tools: [get_transcript]
-ops: [set_caption_style, edit_caption_word]
+ops: [set_caption_style, edit_caption_word, add_caption_item]
 gates:
   - placeholder_handled
   - caption_coverage

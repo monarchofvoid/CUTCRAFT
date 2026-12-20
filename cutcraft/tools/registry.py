@@ -466,7 +466,11 @@ def _render(project, p: RenderIn, ctx):
     from ..core.timebase import plan_duration_ms
     from ..render.ffmpeg_renderer import render
 
-    plan = project.plan()
+    plan = None
+    try:
+        plan = project.plan()
+    except ValueError:  # v3-only content has no lossless 1.7 view
+        plan = project.plan_v3()
     if plan is None:
         raise OpError("there is nothing to render yet")
     render_plan = project.plan_v3() if get_settings().plan_v3 else plan
@@ -516,7 +520,13 @@ def _export_timeline(project, p: RenderRefIn, ctx):
 def _qc(project, p: RenderRefIn, ctx):
     from ..qc.checks import run_qc
 
-    plan = project.plan()
+    plan = None
+    try:
+        plan = project.plan()
+    except ValueError:  # v3-only: fall back to the 1.7 compatibility view when possible
+        from ..core.migrations import legacy_from_v3
+        from ..core.schemas import EditPlan
+        plan = EditPlan.model_validate(legacy_from_v3(project.plan_v3().model_dump()))
     return run_qc(project, plan, _manifest(project, p.render_id)).model_dump()
 
 
@@ -534,7 +544,13 @@ def _qa_suite(project, p: QASuiteIn, ctx):
     from ..intent.ledger import load_ledger
     from ..qa.suite import build_baseline, run_qa
 
-    plan = project.plan()
+    plan = None
+    try:
+        plan = project.plan()
+    except ValueError:  # v3-only: fall back to the 1.7 compatibility view when possible
+        from ..core.migrations import legacy_from_v3
+        from ..core.schemas import EditPlan
+        plan = EditPlan.model_validate(legacy_from_v3(project.plan_v3().model_dump()))
     base = build_baseline(project, p.baseline_revision, p.scope_clip_ids, p.whole, p.change_types)
     return run_qa(project, plan, _manifest(project, p.render_id), load_ledger(project), base, p.cycle).model_dump()
 

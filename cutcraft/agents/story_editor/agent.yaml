@@ -8,7 +8,7 @@ resource_class: llm
 mutates_plan: true
 reads: [candidates, transcript, brief, asset_health]
 tools: [plan_story, list_candidates, get_transcript, embed_text]
-ops: [init_plan, add_clip, delete_clip, move_clip, set_title]
+ops: [init_plan, add_clip, delete_clip, move_clip, set_title, add_track, move_item, add_marker]
 gates:
   - hook_present
   - duration_within_budget

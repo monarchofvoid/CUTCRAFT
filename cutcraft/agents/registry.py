@@ -10,6 +10,7 @@ import yaml
 
 from ..core import ops as ops_mod
 from ..core.contracts import AgentManifest
+from ..core.ops_v3 import V3_REGISTRY
 from .base import Agent, load_skill_pack
 from .gates import GATES
 
@@ -34,7 +35,7 @@ class AgentRegistry:
         from ..tools.registry import TOOLS
 
         errs = [f"unknown tool '{t}'" for t in m.tools if t not in TOOLS]
-        errs += [f"unknown op '{o}'" for o in m.ops if o not in ops_mod.REGISTRY]
+        errs += [f"unknown op '{o}'" for o in m.ops if o not in ops_mod.REGISTRY and o not in V3_REGISTRY]
         errs += [f"unknown gate '{g.name}'" for g in m.gates if g.name not in GATES]
         if errs:
             raise ManifestError(f"agent '{m.id}': " + "; ".join(errs))

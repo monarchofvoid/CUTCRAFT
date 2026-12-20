@@ -8,7 +8,7 @@ resource_class: light
 mutates_plan: true
 reads: [plan, transcript, silences, brief, beats, speakers]
 tools: []
-ops: [tighten_silences, edit_transcript_range, trim_clip, delete_clip, set_transition, set_crop]
+ops: [tighten_silences, edit_transcript_range, trim_clip, delete_clip, set_transition, set_crop, ripple_delete, roll_edit, slip_clip, slide_clip]
 gates:
   - no_cut_inside_word
   - min_clip_length

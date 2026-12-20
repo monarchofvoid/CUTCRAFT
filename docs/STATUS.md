@@ -1084,13 +1084,16 @@ Data model v3 (3.1, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
   linear/ease-in/ease-out/ease-in-out/hold (ease on the keyframe that starts the segment; times are item-local ms).
   `plan_duration_ms()` accepts both plan versions (for v3: the latest item end across all tracks). `Transform` validates
   non-empty, strictly ordered keyframes.
-- **Track-aware ops (`core/ops_v3.py`):** a separate `V3_REGISTRY` of the 11 planned ops - `add_track`, `move_item`,
+- **Track-aware ops (`core/ops_v3.py`):** `V3_REGISTRY` now has 13 ops - the 11 planned ops (`add_track`, `move_item`,
   `ripple_delete`, `roll_edit`, `slip_clip`, `slide_clip`, `set_keyframe`, `set_transform`, `add_graphic`,
-  `add_caption_item`, `add_marker` - with strict pydantic params, `execute_v3()` (validate -> apply on a copy -> check
-  locks for the AI -> revalidate + warnings). `EditPlanV3` enforces unique track/item/marker ids. `txn.find_lock_violations_v3`
-  extends lock scopes to v3: per-clip `locked`, clip scope, track scope (items plus the matching plan-level caption/audio
-  settings), element scope (graphic/sound/caption/marker), time-range scope across every track and whole plan; the user is
-  never blocked. Tests: `tests/test_ops_v3.py` (11 ops, validation, lock enforcement vs user bypass).
+  `add_caption_item`, `add_marker`) plus `add_lock`/`remove_lock` - with strict pydantic params, `execute_v3()`
+  (validate -> apply on a copy -> mark provenance -> check locks for the AI -> revalidate + warnings). `EditPlanV3`
+  enforces unique track/item/marker ids. `txn.find_lock_violations_v3` extends lock scopes to v3: per-clip `locked`,
+  clip scope, track scope (any track id, items plus matching plan-level caption/audio settings), element scope
+  (graphic/sound/caption/adjustment/marker), time-range scope across every track including newly placed items, and whole
+  plan; the user is never blocked. `txn.execute_one()`/`execute_batch()` are the unified dispatch: v3 plans route v3 ops
+  through `execute_v3` and legacy ops through a lossless bridge; both are used by the API, agent tools and the run engine.
+  Tests: `tests/test_ops_v3.py` and `tests/test_r12_ops_locks.py` (lock matrix, provenance, undo/redo, deterministic split ids).
 - **v3 renderer (`render/ffmpeg_renderer.py`, `render/captions_ass.py`, `core/timebase.py`):** `build_graph` and `render`
   accept `EditPlanV3`; `plan_hash` hashes v3 content (ids/provenance/revision/warnings/locks/title/story/markers excluded,
   `word_fixes` included). The main video track (id `video`, else the first video track) ripples exactly like v1.7; extra
@@ -1119,19 +1122,14 @@ Data model v3 (3.1, v0.5 plan section 5.2 / Appendix C - days 8-10) adds:
   flag-on migration/backup/round-trip/undo/redo/flag-off read + archive import with backup, v3-only plan refusal in legacy
   view, runner/tool render routing both flag states, v3 render hash in QA baseline.
 
-**Not verified / limits:** the runtime switch only covers persistence and render routing behind `CUTCRAFT_PLAN_V3=1`; the
-API/UI/planner/32 legacy ops still read and write the 1.7 compatibility view, and v3-only content (markers, extra/muted/
-locked tracks, transforms, per-item provenance, caption/audio-track items, adjustments) raises `ValueError` in
-`Project.plan()` - such projects load through `plan_v3()` / direct renderer calls but cannot yet be edited or rendered via
-the legacy runtime/API/worker; QC (`run_qc`) still takes the legacy view, so a flag-on render of a v3-only plan through the
-worker fails at the initial `plan()` check; v3 ops (`ops_v3.V3_REGISTRY`) are not dispatched from the API/agent tools and
-are separate from `ops.REGISTRY`; no agent/LLM manifest integration or UI/API switching yet; legacy commits while the flag
-is on are re-migrated from the 1.7 view into the canonical tracks (content preserved, track structure normalised;
-interleaved legacy sound order still normalises to music-then-sfx); migrated plans still use plan-level caption style and
-transcript words (no caption items are generated), explicit `CaptionItem.words` are not rendered as karaoke, and
-graphics remain ASS text/boxes (no image/shape/template rendering); `SoundItem` order across tracks normalises to music-then-sfx
-in the 1.7 view and v3 mixing iterates track order, so a legacy plan with interleaved music/sfx sound order can produce a
-reordered (not sample-identical) graph; AAC re-encoding is not byte-identical across runs at the tail, so legacy/v3 audio
+**Not verified / limits:** the runtime switch covers persistence and render routing behind `CUTCRAFT_PLAN_V3=1`; v3 plans are
+now editable through unified dispatch so the API, agent tools, worker and engine can run both legacy and v3 ops on v3 plans
+with lock enforcement. Remaining: the planner/QC/UI still primarily read the 1.7 compatibility view (`Project.plan()` raises
+`ValueError` for v3-only content such as markers, extra/muted/locked tracks, transforms, per-item provenance, caption/
+audio-track items, adjustments — such projects are edited via `plan_v3()`); the flag is not yet removable; QC (`run_qc`)
+still takes the legacy view; new schema keyframes are not yet consumed by ops/renderer beyond the 5 `ClipItem` transform
+props; migrated plans don't produce `CaptionItem`s, explicit `CaptionItem.words` are not rendered as karaoke, and graphics
+remain ASS text/boxes (no image/shape/template rendering).
 parity is asserted as decoded PCM residual (measured ~-67 dB relative, max sample diff 47) alongside exact graph equality,
 not bit-exact null; the v3.1 schema fields (volume/speed/colour/graphic/adjustment keyframes, sound ducking envelope,
 graphic template/image/shape/params, curves, caption emphasis/emoji) are persisted, validated and migrated but are not yet

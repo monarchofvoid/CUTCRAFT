@@ -495,8 +495,8 @@ class ScopeRef(Strict):
     start_ms: Optional[int] = Field(default=None, ge=0)  # timeline time
     end_ms: Optional[int] = Field(default=None, gt=0)
     clip_ids: list[str] = Field(default_factory=list)
-    track: Optional[Literal["titles", "video", "dialogue", "captions", "music", "sfx"]] = None
-    element_type: Optional[Literal["overlay", "sound", "caption", "marker"]] = None
+    track: Optional[str] = None  # any track id (canonical or extra), not just the six canonical ones
+    element_type: Optional[Literal["overlay", "sound", "caption", "marker", "adjustment"]] = None
     element_id: Optional[str] = None
     t_ms: Optional[int] = Field(default=None, ge=0)
     x: Optional[float] = Field(default=None, ge=0, le=1)

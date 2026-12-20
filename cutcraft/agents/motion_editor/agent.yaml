@@ -8,7 +8,7 @@ resource_class: light
 mutates_plan: true
 reads: [plan, transcript]
 tools: []
-ops: [set_speed, set_speed_ramp]
+ops: [set_speed, set_speed_ramp, set_keyframe, set_transform]
 gates:
   - speed_within_limits
   - ramp_bounded

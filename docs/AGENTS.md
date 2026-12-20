@@ -49,7 +49,7 @@ Rules: `energy_hop_ms: 100`, `energy_length_slack: 3`, `quiet_source_db: -45`, `
 
 - **Kind:** deterministic | **Resource class:** light | **Edits the plan:** yes
 - **Tools:** `get_transcript`
-- **Ops it may use:** `set_caption_style`, `edit_caption_word`
+- **Ops it may use:** `set_caption_style`, `edit_caption_word`, `add_caption_item`
 - **Fallback:** none
 - **Timeout:** 120 s
 
@@ -112,7 +112,7 @@ Rules: `hum_prominence_db: 8`, `hiss_db: -15`, `rumble_db: 6`, `click_count: 8`,
 
 - **Kind:** deterministic | **Resource class:** light | **Edits the plan:** yes
 - **Tools:** none
-- **Ops it may use:** `tighten_silences`, `edit_transcript_range`, `trim_clip`, `delete_clip`, `set_transition`, `set_crop`
+- **Ops it may use:** `tighten_silences`, `edit_transcript_range`, `trim_clip`, `delete_clip`, `set_transition`, `set_crop`, `ripple_delete`, `roll_edit`, `slip_clip`, `slide_clip`
 - **Fallback:** none
 - **Timeout:** 180 s
 
@@ -157,7 +157,7 @@ Rules: `key_interval_ms: 400`, `max_pan_per_s: 0.45`, `max_jerk_per_s2: 5.0`, `m
 
 - **Kind:** deterministic | **Resource class:** light | **Edits the plan:** yes
 - **Tools:** `get_brand`
-- **Ops it may use:** `add_overlay`
+- **Ops it may use:** `add_overlay`, `add_graphic`
 - **Fallback:** none
 - **Timeout:** 120 s
 
@@ -218,7 +218,7 @@ Rules: `platform_lufs: -14`, `lufs_min: -23`, `lufs_max: -9`, `max_music_gain_db
 
 - **Kind:** deterministic | **Resource class:** light | **Edits the plan:** yes
 - **Tools:** none
-- **Ops it may use:** `set_speed`, `set_speed_ramp`
+- **Ops it may use:** `set_speed`, `set_speed_ramp`, `set_keyframe`, `set_transform`
 - **Fallback:** none
 - **Timeout:** 120 s
 
@@ -295,7 +295,7 @@ Rules: `sfx_min_gap_ms: 2000`, `sfx_max_count: 8`, `sfx_gain_db: -8.0`, `beat_to
 
 - **Kind:** hybrid | **Resource class:** llm | **Edits the plan:** yes
 - **Tools:** `plan_story`, `list_candidates`, `get_transcript`, `embed_text`
-- **Ops it may use:** `init_plan`, `add_clip`, `delete_clip`, `move_clip`, `set_title`
+- **Ops it may use:** `init_plan`, `add_clip`, `delete_clip`, `move_clip`, `set_title`, `add_track`, `move_item`, `add_marker`
 - **Fallback:** deterministic_selection
 - **Timeout:** 900 s
 

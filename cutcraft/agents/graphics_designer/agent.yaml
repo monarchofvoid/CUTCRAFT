@@ -8,7 +8,7 @@ resource_class: light
 mutates_plan: true
 reads: [plan, brand, faces, colour, captions, transcript]
 tools: [get_brand]
-ops: [add_overlay]
+ops: [add_overlay, add_graphic]
 gates:
   - text_size_legible
   - min_dwell_ms

@@ -19,13 +19,21 @@ from ..agents.gates import GATES, GateContext
 from ..agents.registry import AgentRegistry
 from ..core.contracts import AppliedOp, GateResult, RunPlan, TERMINAL_RUN, TERMINAL_TASK, TaskResult
 from ..core.ops import OpContext, OpError
-from ..core.schemas import EditPlan
+from ..core.schemas import EditPlan, EditPlanV3
 from ..core.store import JobDB, Project, Workspace
 from ..core.txn import execute_batch, plan_diff
 from ..tools.registry import ToolBelt
 from .store import RunStore
 
 CAPS = {"io": 2, "cpu_heavy": 1, "gpu": 1, "llm": 1, "light": 8}
+
+
+def _current_plan(project: Project):
+    """Best-available plan view: legacy 1.7 when available, otherwise the v3 plan (v3-only projects)."""
+    try:
+        return project.plan()
+    except ValueError:
+        return project.plan_v3()
 
 
 class EngineBusy(RuntimeError):
@@ -380,7 +388,7 @@ class Engine:
             timer.daemon = True
             timer.start()
             err, out, cand, gates = "", None, None, []
-            base = project.plan() or EditPlan(project_id=project.id)
+            base = _current_plan(project) or EditPlan(project_id=project.id)
             try:
                 ctx = self._context(rid, run, task, project, agent, base, feedback, use_fb, n, cancel, started + task["timeout_s"])
                 out = agent.run(ctx)
@@ -491,7 +499,7 @@ class Engine:
         applied, rev_before, rev_after = [], None, None
         if m.mutates_plan and pl["batch"] and not committed:
             with project._lock:  # the single commit point: rebase on the CURRENT plan if the user edited meanwhile
-                cur = project.plan() or EditPlan(project_id=project.id)
+                cur = _current_plan(project) or EditPlan(project_id=project.id)
                 rev_before = project.current_revision()
                 octx = OpContext(assets={a.asset_id: a for a in project.assets()}, transcripts=project.transcripts(), actor="ai", agent_id=agent_id, task_id=tid, run_id=rid)
                 res = execute_batch(cur, pl["batch"], octx, allowed_ops=set(m.ops))

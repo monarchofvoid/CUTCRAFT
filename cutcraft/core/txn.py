@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from . import ops
 from .contracts import AppliedOp
+from .migrations import legacy_from_v3, migrate_plan_v3
 from .ops import OpContext, OpError, ToolBeltViolation
 from .schemas import EditPlan, EditPlanV3
 from .timebase import layout, layout_v3
@@ -28,10 +29,38 @@ class BatchError(OpError):
 
 @dataclass
 class BatchResult:
-    plan: EditPlan
+    plan: EditPlan | EditPlanV3
     applied: list[AppliedOp] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     diff: list[str] = field(default_factory=list)
+
+
+# ----------------------------------------------------------------------------- unified dispatch
+def execute_one(plan, name: str, params: dict, ctx: OpContext):
+    """Apply one named op to a copy of the plan. Legacy plans use ops.execute; v3 plans route v3 ops
+    through execute_v3 and legacy ops through a lossless bridge (v3-only content is preserved for
+    plans that can be represented in 1.7; otherwise an OpError is raised)."""
+    if isinstance(plan, EditPlanV3):
+        from .ops_v3 import V3_REGISTRY, execute_v3
+        if name in V3_REGISTRY:
+            return execute_v3(plan, name, params, ctx)
+        return _legacy_op_on_v3(plan, name, params, ctx)
+    return ops.execute(plan, name, params, ctx)
+
+
+def _legacy_op_on_v3(plan: EditPlanV3, name: str, params: dict, ctx: OpContext):
+    """Bridge a legacy op onto a v3 plan via the 1.7 compatibility view. Lossless for plans whose
+    v3-only fields are all default (migrated 1.7 plans); refuses plans with real v3-only content so
+    nothing is silently dropped."""
+    try:
+        legacy = EditPlan.model_validate(legacy_from_v3(plan.model_dump()))
+    except ValueError as e:
+        raise OpError(f"legacy op '{name}' cannot run on this v3 plan: {e}") from e
+    new_legacy, msg, warnings = ops.execute(legacy, name, params, ctx)
+    v3_dict, _ = migrate_plan_v3(new_legacy.model_dump())
+    new = EditPlanV3.model_validate(v3_dict)
+    new.warnings = warnings
+    return new, msg, warnings
 
 
 # ------------------------------------------------------------------ diff
@@ -39,8 +68,10 @@ def _by_id(items) -> dict:
     return {x.id: x for x in items}
 
 
-def changed_ids(old: EditPlan, new: EditPlan) -> list[str]:
+def changed_ids(old, new: EditPlan) -> list[str]:
     """Ids of clips / sounds / overlays added, removed or modified (position changes of clips count)."""
+    if isinstance(new, EditPlanV3):
+        return changed_ids_v3(old, new)
     out: list[str] = []
     for a, b in ((old.clips, new.clips), (old.sounds, new.sounds), (old.overlays, new.overlays)):
         oa, nb = _by_id(a), _by_id(b)
@@ -51,8 +82,10 @@ def changed_ids(old: EditPlan, new: EditPlan) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def plan_diff(old: EditPlan, new: EditPlan) -> list[str]:
+def plan_diff(old, new: EditPlan) -> list[str]:
     """Human-readable summary of what a batch would change (shown to the user in review_before mode)."""
+    if isinstance(new, EditPlanV3):
+        return plan_diff_v3(old, new)
     lines: list[str] = []
     oc, nc = _by_id(old.clips), _by_id(new.clips)
     added, removed = [i for i in nc if i not in oc], [i for i in oc if i not in nc]
@@ -84,6 +117,46 @@ def plan_diff(old: EditPlan, new: EditPlan) -> list[str]:
         lines.append(f"sets the title to '{new.title}'")
     if old.brief != new.brief:
         lines.append("sets a new brief")
+    return lines
+
+
+def changed_ids_v3(old: EditPlanV3, new: EditPlanV3) -> list[str]:
+    oi, ni = _v3_lookup(old), _v3_lookup(new)
+    out: list[str] = []
+    for iid in ni:
+        if iid not in oi or oi[iid][0] != ni[iid][0] or oi[iid][1].model_dump() != ni[iid][1].model_dump():
+            out.append(iid)
+    for iid in oi:
+        if iid not in ni:
+            out.append(iid)
+    if [t.id for t in old.tracks] != [t.id for t in new.tracks]:
+        out += [t.id for t in new.tracks]
+    return list(dict.fromkeys(out))
+
+
+def plan_diff_v3(old: EditPlanV3, new: EditPlanV3) -> list[str]:
+    oi, ni = _v3_lookup(old), _v3_lookup(new)
+    op_, np_ = _v3_placed(old), _v3_placed(new)
+    lines: list[str] = []
+    added = [i for i in ni if i not in oi]
+    removed = [i for i in oi if i not in ni]
+    if added:
+        lines.append(f"adds {len(added)} item{'s' if len(added) != 1 else ''}")
+    if removed:
+        lines.append(f"removes {len(removed)} item{'s' if len(removed) != 1 else ''}")
+    for iid, (tid, it) in ni.items():
+        if iid in oi and oi[iid][1].model_dump() != it.model_dump():
+            lines.append(f"changes item {iid[-4:]} on track {tid}")
+    if old.markers != new.markers:
+        lines.append("changes markers")
+    if old.captions != new.captions:
+        lines.append("changes caption style")
+    if old.audio != new.audio:
+        lines.append("changes the audio mix")
+    if old.title != new.title:
+        lines.append(f"sets the title to '{new.title}'")
+    if old.locks != new.locks:
+        lines.append("changes locks")
     return lines
 
 
@@ -173,7 +246,8 @@ def find_lock_violations_v3(old: EditPlanV3, new: EditPlanV3) -> list[str]:
 
     def _changed(item_id: str, with_place: bool) -> bool:
         cur = ni.get(item_id)
-        if cur is None or cur[0] != oi[item_id][0] or cur[1].model_dump() != oi[item_id][1].model_dump():
+        prev = oi.get(item_id)
+        if prev is None or cur is None or cur[0] != prev[0] or cur[1].model_dump() != prev[1].model_dump():
             return True
         return with_place and op.get(item_id) != np_.get(item_id)
 
@@ -219,7 +293,7 @@ def find_lock_violations_v3(old: EditPlanV3, new: EditPlanV3) -> list[str]:
             if o_ is not None and (n_ is None or n_.model_dump() != o_.model_dump()):
                 bad.append(f"locked marker {str(eid)[-6:]} would be changed")
         elif eid in oi:
-            want = {"overlay": "graphic", "sound": "sound", "caption": "caption"}.get(et or "")
+            want = {"overlay": "graphic", "sound": "sound", "caption": "caption", "adjustment": "adjustment"}.get(et or "")
             if oi[eid][1].item_type == want and _changed(eid, False):
                 bad.append(f"locked {et} {str(eid)[-6:]} would be changed")
 
@@ -228,7 +302,9 @@ def find_lock_violations_v3(old: EditPlanV3, new: EditPlanV3) -> list[str]:
         if s.kind != "time_range":
             continue
         lo, hi = s.start_ms or 0, s.end_ms or 0
-        for iid, (st, en) in op.items():
+        placed = dict(op)
+        placed.update(np_)  # newly placed items in the range count too
+        for iid, (st, en) in placed.items():
             if st < hi and en > lo and _changed(iid, True):
                 bad.append(f"locked range {lo / 1000:.1f}-{hi / 1000:.1f}s would change item {iid[-6:]}")
                 break
@@ -240,7 +316,7 @@ def _targets(old: EditPlan, new: EditPlan) -> list[str]:
     return changed_ids(old, new)
 
 
-def execute_batch(plan: EditPlan, batch: list[dict], ctx: OpContext, *, allowed_ops: set[str] | None = None, enforce_locks: bool | None = None) -> BatchResult:
+def execute_batch(plan, batch: list[dict], ctx: OpContext, *, allowed_ops: set[str] | None = None, enforce_locks: bool | None = None) -> BatchResult:
     """Apply `batch` ([{tool, params}, ...]) atomically. Raises (and leaves `plan` untouched) on the first problem."""
     if allowed_ops is not None:
         for i, req in enumerate(batch):
@@ -249,14 +325,14 @@ def execute_batch(plan: EditPlan, batch: list[dict], ctx: OpContext, *, allowed_
     cur, applied = plan, []
     for i, req in enumerate(batch):
         try:
-            nxt, msg, _w = ops.execute(cur, req["tool"], req.get("params", {}), ctx)
+            nxt, msg, _w = execute_one(cur, req["tool"], req.get("params", {}), ctx)
         except OpError as e:
             raise BatchError(i, req["tool"], str(e)) from e
         ids = changed_ids(cur, nxt)
         applied.append(AppliedOp(name=req["tool"], message=msg, targets=ids[:12], summary="; ".join(plan_diff(cur, nxt))[:160]))
         cur = nxt
     if (ctx.actor == "ai") if enforce_locks is None else enforce_locks:
-        bad = find_lock_violations(plan, cur)
+        bad = find_lock_violations(plan, cur) if isinstance(cur, EditPlan) else find_lock_violations_v3(plan, cur)
         if bad:
             raise LockViolation("; ".join(bad[:3]))
     return BatchResult(plan=cur, applied=applied, warnings=list(cur.warnings), diff=plan_diff(plan, cur))
