@@ -55,6 +55,49 @@ ADDABLE_CREATE = {"graphics_designer": {"id": "t06f", "label": "Graphics: titles
                   "sound_designer": {"id": "t06g", "label": "Sound: effects and beat sync", "depends_on": ["t06e"]}}
 
 
+def _beat_to_agents(role: str) -> list[str]:
+    """Map a treatment beat role to the agents that carry it out, in canonical order."""
+    role_map = {
+        "hook": ["story_editor", "fine_cutter", "framer"],
+        "setup": ["story_editor", "fine_cutter", "framer", "motion_editor"],
+        "body": ["story_editor", "fine_cutter", "framer", "motion_editor", "colorist"],
+        "payoff": ["story_editor", "fine_cutter", "framer", "motion_editor", "colorist", "graphics_designer", "sound_designer"],
+        "close": ["story_editor", "fine_cutter", "mixer"],
+    }
+    return role_map.get(role, ["story_editor", "fine_cutter"])
+
+
+def _risk_constraints(risks: list[str]) -> list[str]:
+    """Turn treatment risk strings into agent constraints."""
+    constraints = []
+    for r in risks:
+        low = r.lower()
+        if "no strong opening" in low or "weak hook" in low:
+            constraints.append("do not open on a weak moment; pick the strongest hook")
+        if "thin material" in low:
+            constraints.append("do not invent footage; use only the measured candidate moments")
+        if "placeholder" in low:
+            constraints.append("no real transcript; do not make word-level claims")
+        if "aspect" in low or "format" in low:
+            constraints.append("keep the planned aspect ratio; do not reframe")
+    return constraints
+
+
+def _playbook_slice(agent_id: str) -> list[str]:
+    """Relevant playbook rules for an agent, from their skill pack rules.yaml."""
+    from ..agents.registry import get_registry
+    try:
+        agent = get_registry().get(agent_id)
+        rules = agent.rules or {}
+        # Convert rules to short imperative lines
+        out = []
+        for k, v in rules.items():
+            out.append(f"{k}: {v}")
+        return out
+    except Exception:
+        return []
+
+
 def _treatment(project: Project, brief_text: str, target_duration_s: int | None, aspect: str | None):
     """The treatment this run executes (plan 3.1): the saved one when it was written for this same request, else one built
     from the analysis that already exists. A fresh project has none yet - the story step writes it after analysis."""
@@ -85,8 +128,9 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
     chosen = _model_schedule(provider, brief, {"mode": "create", "target_duration_s": target_duration_s, "aspect": aspect,
                                                "directives": [d.change_type for d in (intent.directives if intent else [])]}, registry)
     treatment = _treatment(project, brief, target_duration_s, aspect)
-    entries = list(tpl["tasks"])
-    all_by_id = {t["id"]: t for t in entries}  # dropped steps still expand to THEIR dependencies below
+
+    # Build the task chain: template tasks are the default preset; treatment drives goals/constraints/playbook.
+    entries: list[dict] = list(tpl["tasks"])
     if chosen:
         keep, note = chosen
         entries = [t for t in entries if t["agent"] in CORE_CREATE or t["agent"] in keep]
@@ -96,10 +140,42 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
             entries.append({"agent": extra, **ADDABLE_CREATE[extra]})
     if chosen or wanted & ADDABLE_CREATE.keys():
         entries.sort(key=lambda t: CANONICAL.index(t["agent"]) if t["agent"] in CANONICAL else 99)
+
+    # Treatment-driven: annotate each entry with goal + constraints + playbook slice from the treatment.
+    if treatment and treatment.structure:
+        risk_constraints = _risk_constraints(treatment.risks)
+        # Build a role -> goal map from treatment beats
+        role_goal = {beat.role: beat.goal for beat in treatment.structure}
+        role_agents = {beat.role: _beat_to_agents(beat.role) for beat in treatment.structure}
+        for e in entries:
+            agent_id = e["agent"]
+            # Find which beat role this agent serves
+            beat_role = None
+            for role, agents in role_agents.items():
+                if agent_id in agents:
+                    beat_role = role
+                    break
+            if beat_role:
+                e["goal"] = treatment.direction.get(agent_id, role_goal.get(beat_role, ""))
+                e["constraints"] = list(risk_constraints)
+                if agent_id in ("fine_cutter", "mixer", "colorist"):
+                    e["constraints"].append(f"pacing: {treatment.pacing.get(beat_role, '')}")
+                e["playbook_slice"] = _playbook_slice(agent_id)
+
+    # Template entries have ids; treatment-derived entries don't - assign synthetic ids.
+    for i, e in enumerate(entries):
+        if "id" not in e:
+            e["id"] = f"t{i:02d}"
+    # Chain treatment-derived tasks sequentially so mutating tasks are ordered (single-writer rule).
+    if treatment and treatment.structure:
+        for i in range(1, len(entries)):
+            prev_id = entries[i - 1]["id"]
+            if prev_id not in entries[i].get("depends_on", []):
+                entries[i].setdefault("depends_on", []).append(prev_id)
+
     skipped = {t["id"] for t in entries if t.get("when") == "multicam" and not multicam}
     kept_ids = {t["id"] for t in entries if t["id"] not in skipped}
-    # Dropping an optional step must not break the ordering chain: expand a dropped dependency to ITS dependencies,
-    # and bridge the mutating steps a model schedule may have inserted between two template steps.
+    # Dropping an optional step must not break the ordering chain.
     by_id = {t["id"]: t for t in entries}
     for t in entries:
         deps, stack = [], list(t.get("depends_on", []))
@@ -108,8 +184,8 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
             if d in kept_ids:
                 if d not in deps:
                     deps.append(d)
-            elif d in all_by_id:
-                stack = list(all_by_id[d].get("depends_on", [])) + stack
+            elif d in by_id:
+                stack = list(by_id[d].get("depends_on", [])) + stack
         t["depends_on"] = deps
     at = {t["agent"]: t["id"] for t in entries if t["id"] in kept_ids}
     for before, after in (("graphics_designer", "captioner"), ("sound_designer", "captioner")):
@@ -124,7 +200,14 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
         if t["id"] in skipped:
             continue
         m = registry.get(t["agent"]).manifest
-        obj = dict(t.get("objective", {}))
+        # Treatment-driven: goal + constraints + playbook slice instead of raw parameter lists.
+        obj: dict = {}
+        if t.get("goal"):
+            obj["goal"] = t["goal"]
+        if t.get("constraints"):
+            obj["constraints"] = t["constraints"]
+        if t.get("playbook_slice"):
+            obj["playbook"] = t["playbook_slice"]
         if m.id == "story_editor":
             obj.update({"brief": brief, "target_duration_s": target_duration_s, "aspect": aspect})
         if m.id == "transcriber":
@@ -144,7 +227,8 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
             approval = "before" if autonomy == "review_before" else "after"
         deps = [d for d in t.get("depends_on", []) if d in kept_ids]
         tasks.append(Task(task_id=t["id"], agent=m.id, label=t.get("label", m.role), objective=obj, scope=ScopeRef(kind="whole"), depends_on=deps, resource_class=m.resource_class,
-                          mutates_plan=m.mutates_plan, gate=[g.name for g in m.gates], max_attempts=int(t.get("max_attempts", 2)), timeout_s=int(t.get("timeout_s", m.timeouts.get("task_s", 600))), approval=approval))
+                          mutates_plan=m.mutates_plan, gate=[g.name for g in m.gates], max_attempts=int(t.get("max_attempts", 2)), timeout_s=int(t.get("timeout_s", m.timeouts.get("task_s", 600))), approval=approval,
+                          treatment_version=treatment.basis.get("created", "") if treatment else ""))
         if caps[m.id]["status"] != "available":
             notes.append(f"{m.role}: {caps[m.id]['detail']}")
     if render_kind == "final":
@@ -152,8 +236,11 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
             if t.agent == "renderer":
                 t.label = "Render final"
     p = project.plan()
+    playbook_versions = {m.manifest.id: str(m.manifest.skill_version) for m in registry.agents.values()}
     plan = RunPlan(run_id=new_id("run"), intent_id=intent.intent_id if intent else "", mode="create", template=tpl["name"], base_revision=project.current_revision() if p else 0, autonomy=autonomy,  # type: ignore[arg-type]
-                   tasks=tasks, milestones=tpl.get("milestones", []), notes_for_ui=" | ".join(notes))
+                   tasks=tasks, milestones=tpl.get("milestones", []), notes_for_ui=" | ".join(notes),
+                   treatment_version=treatment.basis.get("created", "") if treatment else "",
+                   playbook_versions=playbook_versions)
     validate_run_plan(plan, set(registry.agents), {k: v["status"] for k, v in caps.items()})
     return plan
 
@@ -201,6 +288,10 @@ def build_revise_run(project: Project, registry: AgentRegistry, settings, direct
         notes.append(f"(model) scheduling: {chosen[1]}" if chosen[1] else "(model) scheduling")
     if len(project.footage()) > 1 and set(types) & TIMING_AGENTS:
         agents = [a for a in CANONICAL if a in set(agents) | {"assembler"}]  # a new cut needs the angles re-chosen
+    # Treatment-driven: fetch treatment for goal/constraints/playbook guidance.
+    treatment = _treatment(project, "", None, None)
+    risk_constraints = _risk_constraints(treatment.risks) if treatment else []
+    playbook_versions = {m.manifest.id: str(m.manifest.skill_version) for m in registry.agents.values()}
     for i, agent in enumerate(agents, start=1):
         m = registry.get(agent).manifest
         mine = [{"change_type": d.change_type, "params": d.params, "scope": d.scope.model_dump()} for d in dirs if agent_for(d.change_type) == agent]
@@ -219,12 +310,21 @@ def build_revise_run(project: Project, registry: AgentRegistry, settings, direct
         approval = "before" if (agent == "story_editor" and autonomy == "review_before") else "after" if (agent == "story_editor" and autonomy == "review_after") else "none"
         label = {"story_editor": "Story: re-plan", "fine_cutter": "Fine cut", "captioner": "Captions", "mixer": "Mix", "framer": "Framing", "motion_editor": "Motion: speed and ramps", "colorist": "Colour: grade and match", "graphics_designer": "Graphics: titles and lower thirds", "dialogue_engineer": "Dialogue: cleanup and levels", "sound_designer": "Sound: effects and beat sync",
                  "renderer": "Render preview" if render_kind == "preview" else "Render final", "qa": "QA: requirements and regression"}.get(agent, m.role)
+        # Treatment-driven: add goal + constraints + playbook slice to objective.
+        if treatment:
+            obj["goal"] = treatment.direction.get(agent, "")
+            if risk_constraints:
+                obj["constraints"] = risk_constraints
+            obj["playbook"] = _playbook_slice(m.id)
         tasks.append(Task(task_id=f"t{i:02d}", agent=m.id, label=label, objective=obj, scope=ScopeRef(kind="whole") if whole else ScopeRef(kind="clip", clip_ids=scope_ids), depends_on=[prev] if prev else [],
                           resource_class=m.resource_class, mutates_plan=m.mutates_plan, gate=[g.name for g in m.gates], max_attempts=2,
-                          timeout_s=int(m.timeouts.get("task_s", 600)), approval=approval))
+                          timeout_s=int(m.timeouts.get("task_s", 600)), approval=approval,
+                          treatment_version=treatment.basis.get("created", "") if treatment else ""))
         prev = f"t{i:02d}"
     run = RunPlan(run_id=new_id("run"), intent_id=intent_id, mode=mode, template="revise" if mode == "revise" else "repair", base_revision=project.current_revision(),  # type: ignore[arg-type]
-                  autonomy=autonomy, tasks=tasks, milestones=[{"after": tasks[-1].task_id, "name": "delivered"}], notes_for_ui=" | ".join(notes))
+                  autonomy=autonomy, tasks=tasks, milestones=[{"after": tasks[-1].task_id, "name": "delivered"}], notes_for_ui=" | ".join(notes),
+                  treatment_version=treatment.basis.get("created", "") if treatment else "",
+                  playbook_versions=playbook_versions)
     validate_run_plan(run, set(registry.agents), {k: v["status"] for k, v in caps.items()})
     meta = {"baseline_revision": project.current_revision(), "scope_clip_ids": scope_ids if not whole else [], "whole": whole, "change_types": types, "cycle": cycle}
     if inherit is not None:

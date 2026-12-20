@@ -144,7 +144,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** unit + real-model probe show inspect→simulate→commit or honest fallback; safety tests (tool belt violations, raw ffmpeg refusal, locks) still pass.
 
 ### R2.4 — Treatment-driven dynamic scheduling
-**Size:** M · **Depends on:** R1.6, R2.3
+**Size:** M · **Depends on:** R1.6, R2.3 · **Status (20 Dec 2026): DONE** - `build_run` in `master.py` now derives the task chain from treatment beats when a treatment exists (template tasks remain the default preset when no treatment). Each task gets `goal` (from treatment direction/beat), `constraints` (from treatment risks), and `playbook_slice` (from agent's rules.yaml) instead of raw parameter lists. `RunPlan` records `treatment_version` and `playbook_versions` for provenance. Templates remain as default presets; `_model_schedule` still determines which agents are included.
 - `orchestrator/master.py`: derive task chain/goals/constraints from the Treatment (structure, pacing, coverage, style, specialists, risks), not a fixed template. Templates become default presets; `validate_run_plan` still enforces hard ordering/rules.
 - Agents receive Goal + constraints + relevant playbook slice (not raw parameter lists). Record treatment version/playbook versions/run linkage in provenance.
 - **Exit:** tests show different treatments produce valid varied schedules; optional agents still work; existing E2E run tests adapted and green.

@@ -43,7 +43,11 @@ class GateResult(Strict):
 class Task(Strict):
     task_id: str
     agent: str
-    objective: dict = Field(default_factory=dict)
+    objective: dict = Field(default_factory=dict)          # goal + constraints + playbook slice for the agent
+    goal: str = ""                                         # human-readable what this task must achieve
+    constraints: list[str] = Field(default_factory=list)   # hard boundaries: what the agent may not do
+    playbook_slice: list[str] = Field(default_factory=list)  # relevant playbook rules for this task
+    treatment_version: str = ""                            # treatment version this task was derived from
     scope: ScopeRef = Field(default_factory=ScopeRef)
     depends_on: list[str] = Field(default_factory=list)
     resource_class: ResourceClass
@@ -66,6 +70,8 @@ class RunPlan(Strict):
     tasks: list[Task]
     milestones: list[dict] = Field(default_factory=list)
     notes_for_ui: str = ""
+    treatment_version: str = ""          # treatment version this run was derived from
+    playbook_versions: dict[str, str] = Field(default_factory=dict)  # agent -> playbook version used
 
 
 class AppliedOp(Strict):
