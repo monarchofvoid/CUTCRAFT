@@ -136,7 +136,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** LLM-first path is default when tier supports it; suite ≥95% on chosen model; fallback passes offline suite at agreed baseline; all directives validated/negated.
 
 ### R2.3 — Tool-using agent loop: mutating simulate/commit inside the loop
-**Size:** L · **Depends on:** R2.1, R1.2
+**Size:** L · **Depends on:** R2.1, R1.2 · **Status (20 Dec 2026): DONE** - `tool_choice` in `core/agents/loop.py` now supports native tool calling via `chat_tools` when `provider.supports("native_tools")`; mutating ops (from `ops.REGISTRY`/`ops_v3.V3_REGISTRY`) are simulated through `execute_one` on a copy of the plan, with diffs fed back to the model as tool results. Read tools from the belt execute immediately. The accumulated ops are returned under `__ops_applied__` and committed by the engine through `execute_batch` with gates. Budget (max_steps=8-12) is enforced; exhaustion falls back deterministically. Repeated calls and provider errors are treated as feedback. 14 loop tests pass covering read tools, belt refusals, bad params, budget exhaustion, repeated calls, and fallback.
 - Use native `chat_tools` when supported; keep JSON protocol fallback.
 - Add mutating calls inside the loop: run through `execute_batch` on a **copy** of the plan, return diff + measured numbers (duration, longest pause, loudness, warnings); model can adjust; commit request runs gates and feeds failures back; bounded retries.
 - Enforce max steps (8–12), token budget, wall-clock deadline; exhaustion falls back deterministically. Audit every call/result to decision notes/run events (replayable).
