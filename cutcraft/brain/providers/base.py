@@ -81,6 +81,17 @@ class ModelProvider(Protocol):
     def describe_frames(self, images: list, prompt: str) -> str: ...
     def embed_texts(self, texts: list[str]) -> list[list[float]]: ...
 
+    @property
+    def capabilities(self) -> dict:
+        """Conformance results: {"tier": str, "capabilities": {feature: bool}}.
+        Lazily computed; providers cache after first measurement."""
+        ...
+
+    def supports(self, feature: str) -> bool:
+        """True when this provider has been measured to support `feature`
+        (one of: json_choices, structured_output, native_tools, vision, revision, run_plan)."""
+        ...
+
 
 def extract_json(text: str) -> dict:
     """Tolerate <think> blocks, markdown fences and chatter around the JSON object."""

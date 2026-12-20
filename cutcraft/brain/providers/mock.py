@@ -16,6 +16,18 @@ def _toks(t: str) -> set[str]:
 class MockProvider:
     name = "mock:rules-v1"
 
+    _CAPS = {
+        "tier": "basic",
+        "capabilities": {
+            "json_choices": True,
+            "structured_output": False,
+            "native_tools": False,
+            "vision": False,
+            "revision": False,
+            "run_plan": False,
+        },
+    }
+
     def select_story(self, brief: dict, candidates: list[dict], budget_ms: int) -> StorySelection:
         chosen: list[dict] = []
         used = 0
@@ -137,3 +149,11 @@ class MockProvider:
         if not ops:
             return OpList(explanation="I couldn't map that to an edit with the built-in rules. Try: 'tighten the pauses', 'make captions larger', 'lower the music', 'open with the strongest hook', 'add a title: ...', or connect a local LLM for free-form requests. " + " ".join(notes))
         return OpList(ops=ops, explanation="Applied: " + ", ".join(sorted({o.tool for o in ops})) + ". " + " ".join(notes))
+
+    # ------------------------------------------------------------------ capabilities / tier enforcement
+    @property
+    def capabilities(self) -> dict:
+        return self._CAPS
+
+    def supports(self, feature: str) -> bool:
+        return bool(self._CAPS["capabilities"].get(feature))

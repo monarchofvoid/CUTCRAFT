@@ -204,3 +204,55 @@ def test_story_planning_survives_a_lying_or_broken_model(env, server):
         assert sp.clips and all((c.asset_id, c.src_in_ms, c.src_out_ms) in real for c in sp.clips)
         if mode != "good":
             assert "fallback" in sp.provenance["note"]
+
+
+def test_mock_capabilities_tier_is_basic():
+    m = MockProvider()
+    caps = m.capabilities
+    assert caps["tier"] == "basic"
+    assert caps["capabilities"]["json_choices"] is True
+    assert caps["capabilities"]["structured_output"] is False
+    assert caps["capabilities"]["native_tools"] is False
+    assert caps["capabilities"]["vision"] is False
+    assert caps["capabilities"]["revision"] is False
+    assert caps["capabilities"]["run_plan"] is False
+    assert m.supports("json_choices") is True
+    assert m.supports("structured_output") is False
+    assert m.supports("native_tools") is False
+    assert m.supports("vision") is False
+    assert m.supports("revision") is False
+    assert m.supports("run_plan") is False
+
+
+def test_openai_compat_capabilities_from_conformance(server):
+    """Capabilities are measured by running conformance once and cached."""
+    p = provider(server[0], "good")
+    caps = p.capabilities
+    assert "tier" in caps
+    assert "capabilities" in caps
+    assert isinstance(caps["capabilities"]["json_choices"], bool)
+    assert isinstance(caps["capabilities"]["native_tools"], bool)
+    assert isinstance(caps["capabilities"]["vision"], bool)
+    # cached: second access returns same object
+    assert p.capabilities is caps
+    # supports() mirrors capabilities
+    assert p.supports("native_tools") == caps["capabilities"]["native_tools"]
+    assert p.supports("vision") == caps["capabilities"]["vision"]
+
+
+def test_openai_compat_notools_tier_is_basic(server):
+    """A model that can't call tools degrades to 'basic' tier."""
+    p = provider(server[0], "notools")
+    caps = p.capabilities
+    assert caps["tier"] == "basic"
+    assert caps["capabilities"]["native_tools"] is False
+    assert p.supports("native_tools") is False
+
+
+def test_openai_compat_novision_tier_is_agent_no_vision(server):
+    """A model without vision stays 'agent' tier but vision=False."""
+    p = provider(server[0], "novision")
+    caps = p.capabilities
+    assert caps["tier"] == "agent"
+    assert caps["capabilities"]["vision"] is False
+    assert p.supports("vision") is False

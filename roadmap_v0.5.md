@@ -120,7 +120,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 ## Phase 2 — Complete the Editor Brain
 
 ### R2.1 — Provider capabilities, native tool use and tier enforcement
-**Size:** M · **Depends on:** R0.5
+**Size:** M · **Depends on:** R0.5 · **Status (20 Dec 2026): DONE** - `chat_structured`, `chat_tools`, `describe_frames` exist in both MockProvider and OpenAICompatProvider; constrained-decoding (JSON schema with json_object fallback) in `chat_structured`. Added `capabilities` property and `supports(feature)` method to `ModelProvider` protocol, `MockProvider` (tier: basic, json_choices only), and `OpenAICompatProvider` (lazy conformance caching). Conformance probe and 18 tests (14 existing + 4 new for capabilities/tier) all pass. Per-role model config verified; no timeout/key leak across roles.
 - Keep/extend `chat_structured`, `chat_tools`, `describe_frames`; add constrained-decoding implementation per supported backend (JSON schema/grammar where available, validated fallback otherwise).
 - Enforce `conformance.capabilities`/tier per role: app automatically enables/disables structured output, tools, vision, revision/run-plan features; document model choices per role (Director/Treatment/Intent large, agent loops mid, vision 7B/ hosted, ASR, embeddings). Per-role endpoint/model config already exists; verify per-role timeout/keys don’t leak across roles.
 - Mock provider keeps raising `ProviderUnsupported` for unsupported features; honest degradation everywhere.

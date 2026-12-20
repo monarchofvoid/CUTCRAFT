@@ -54,6 +54,7 @@ class OpenAICompatProvider:
         self.price_out = s.llm_cost_out_per_mtok_usd
         self.calls: list[dict] = []  # one record per HTTP chat/embed request (usage/cost/latency)
         self.name = f"openai_compat:{self.model}"
+        self._caps_cache: dict | None = None  # lazily populated by capabilities()
 
     def _log_call(self, role: str, t0: float, r=None, *, prompt_chars: int = 0, completion_chars: int = 0) -> None:
         data = None
@@ -256,3 +257,18 @@ class OpenAICompatProvider:
                   '"category" (one of short_form, talking_head, podcast_clip, product_ad, tutorial, interview), "assumptions" (up to 3 short sentences about what you assumed). '
                   "Do not invent requirements. Do not output numbers about length or format.")
         return self._chat(prompt)
+
+    # ------------------------------------------------------------------ capabilities / tier enforcement
+    @property
+    def capabilities(self) -> dict:
+        """Conformance results for this provider: {"tier": str, "capabilities": {feature: bool}}.
+        Runs the conformance probe once and caches the result."""
+        if self._caps_cache is None:
+            from .conformance import capabilities, run_conformance
+            self._caps_cache = capabilities(run_conformance(self))
+        return self._caps_cache
+
+    def supports(self, feature: str) -> bool:
+        """True when this provider has been measured to support `feature`
+        (one of: json_choices, structured_output, native_tools, vision, revision, run_plan)."""
+        return bool(self.capabilities["capabilities"].get(feature))
