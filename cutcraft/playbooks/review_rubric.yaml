@@ -1,0 +1,27 @@
+id: review_rubric
+version: 1
+agent: qa
+evidence: heuristic  # review criteria, not measured against human judgments
+principles:
+  - Every requirement in the ledger must be evaluated.
+  - Technical QC must pass before creative review.
+  - Regression guard: changes outside the changed scope are failures.
+  - Verdict is computed by code, not model opinion.
+rules:
+  - trigger: any requirement in the ledger is not met
+    do: mark requirement as failed; suggest repair
+  - trigger: technical QC has any failed check
+    do: mark overall QC as failed
+  - trigger: a change outside the edited scope is detected
+    do: flag as regression; revert or repair
+anti_patterns:
+  - skipping requirements that are not marked as optional
+  - passing QC with failed technical checks
+  - allowing regressions outside the edited scope
+rubric:
+  - hook: is every ledger requirement evaluated?
+  - hook: are there no unresolved regressions?
+examples:
+  - input: "requirement: 'captions on for dialogue'; current state: captions off"
+    decision: "requirement failed; suggest: enable captions"
+    why: "requirement not met"

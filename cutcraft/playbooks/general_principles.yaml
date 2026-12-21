@@ -1,0 +1,24 @@
+id: general_principles
+version: 1
+agent: story_editor
+evidence: heuristic  # general editing principles, not measured
+principles:
+  - Every cut should have a reason; do not cut for the sake of cutting.
+  - The story should be coherent: hook, setup, body, payoff, close.
+  - Audio and video should stay in sync (speed changes apply to both).
+  - Original footage is immutable; all edits go through the ops registry.
+rules:
+  - trigger: an edit has no clear purpose in the story
+    do: remove the edit or justify it in the beat's why
+  - trigger: audio and video are out of sync after a speed change
+    do: apply atempo to keep A/V in sync
+anti_patterns:
+  - cutting just to make the video shorter without regard to story
+  - changing video speed without adjusting audio accordingly
+rubric:
+  - hook: does every edit serve the story?
+  - hook: is A/V sync maintained?
+examples:
+  - input: "cut removes 2 s of silence but removes the speaker's breath before the punchline"
+    decision: "keep 600 ms of pause before the punchline; cut only 800 ms of silence"
+    why: "preserve comedic timing; not all silence is dead air"

@@ -1,0 +1,27 @@
+id: sound_design_music
+version: 1
+agent: sound_designer
+evidence: heuristic  # craft rules for sound design, not measured
+principles:
+  - Use built-in synthesised sound effects only; licensing is unambiguous.
+  - Place SFX on hard cuts and the payoff, snapped to the music beat grid.
+  - Music bed should cover the full edit duration; set section start to skip quiet lead-ins.
+  - SFX density: max 8 sounds, min 2000 ms gap between them.
+rules:
+  - trigger: a hard cut or the payoff moment occurs
+    do: place a synthesised hit snapped to the nearest music beat (within 400 ms)
+  - trigger: more than 8 SFX have been placed
+    do: stop adding SFX; density cap reached
+  - trigger: two SFX are closer than 2000 ms apart
+    do: remove the weaker one or move it to the next beat
+anti_patterns:
+  - using fetched or downloaded sound effects (licensing unclear)
+  - placing SFX on every single cut (density too high)
+  - placing SFX off-beat from the music
+rubric:
+  - hook: does every SFX hit land on or near a music beat?
+  - hook: is SFX density within 8 sounds max?
+examples:
+  - input: "hard cut at 4.5 s, music beat at 4.4 s"
+    decision: "place 'riser' SFX at 4.4 s (snap to beat)"
+    why: "SFX snapped to measured beat grid"

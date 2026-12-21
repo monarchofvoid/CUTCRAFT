@@ -1,0 +1,27 @@
+id: speech_cleanup
+version: 1
+agent: dialogue_engineer
+evidence: heuristic  # dialogue cleanup rules, not measured audio data
+principles:
+  - Clean voice should improve speech intelligibility without over-processing.
+  - No more than 5 steps in a cleanup chain.
+  - Do not reduce intelligibility by more than 1.5 dB.
+  - No clipping should be introduced by processing.
+rules:
+  - trigger: measured noise floor above -55 dB
+    do: apply declick, dehum, dehiss chain (in fixed order)
+  - trigger: measured speech level varies more than 3 dB between speakers
+    do: apply per-speaker level matching within +/-3 dB
+  - trigger: processing introduces clipping (peak above -0.5 dBTP)
+    do: reduce gain by at least 0.2 dB and re-process
+anti_patterns:
+  - applying more than 5 cleanup steps (over-processing)
+  - reducing speech intelligibility by more than 6 dB
+  - introducing clipping through aggressive processing
+rubric:
+  - hook: is speech intelligibility preserved (within 6 dB)?
+  - hook: is there no clipping introduced?
+examples:
+  - input: "measured noise floor: -45 dB, speech level: -20 dB"
+    decision: "apply declick + dehum + dehiss chain; expected noise floor: -55 dB"
+    why: "noise floor above -55 dB threshold triggers cleanup chain"

@@ -1,0 +1,27 @@
+id: pacing_retention
+version: 1
+agent: fine_cutter
+evidence: heuristic  # craft rules from edit pacing literature, not A/B tested
+principles:
+  - A cut should happen when the shot has said its one thing, not when the editor is bored.
+  - Dead air longer than a breath invites the viewer to leave; tighten or keep it intentional.
+  - A pause after an important line lets it land; do not rush every beat.
+  - Similar pace across consecutive shots prevents whiplash; vary pace only at section changes.
+rules:
+  - trigger: a pause between spoken lines exceeds 1.5 s and contains no meaningful content
+    do: tighten the gap to 450-600 ms or cut it entirely
+  - trigger: consecutive shots have cut-style transitions with wildly different speeds (one 0.5x, one 2.0x)
+    do: normalise speed so adjacent shots feel like the same timeline
+  - trigger: a shot runs longer than 6 s with no new information or visual change
+    do: cut to the next beat or add a punch-in/overlay to hold attention
+anti_patterns:
+  - cutting every shot to the same 2 s length regardless of content
+  - leaving 3+ s of silence between sentences "for breathing" when nothing was said
+  - alternating fast and slow shots randomly to create "energy"
+rubric:
+  - hook: does every shot justify its length?
+  - hook: are pauses intentional or just unedited?
+examples:
+  - input: "shot c004 runs 7 s, static wide, speaker finishes at 5.2 s but clip continues to 7 s"
+    decision: "cut at 5.2 s + 120 ms keep, move to next shot"
+    why: "nothing new happens after 5.2 s; the rest is dead air"

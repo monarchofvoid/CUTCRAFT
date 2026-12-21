@@ -1,0 +1,27 @@
+id: captions
+version: 1
+agent: captioner
+evidence: heuristic  # craft rules for caption editing, not measured readability data
+principles:
+  - Captions should be on screen long enough to read (about 250 ms per word).
+  - One caption group should hold at most 4 words and 2 lines.
+  - Captions should not cover faces or important visual information.
+  - Captions should use the safe area (bottom 22% for portrait, bottom 8% for landscape).
+rules:
+  - trigger: a caption group would show more than 4 words or 25 characters
+    do: split into multiple caption groups
+  - trigger: a caption group would stay on screen less than 1200 ms
+    do: extend to at least 1200 ms or combine with the next group
+  - trigger: a caption overlaps a face or the bottom 22% (portrait) / 8% (landscape) safe zone
+    do: move to top or center position
+anti_patterns:
+  - showing 8+ words on screen at once
+  - captions covering the speaker's face
+  - captions that disappear before they can be read
+rubric:
+  - hook: can a viewer read each caption group comfortably?
+  - hook: do captions avoid covering faces?
+examples:
+  - input: "caption group: 'Welcome to our channel today' (6 words, 2.4 s)"
+    decision: "split into 'Welcome to our channel' (1.4 s) and 'today' (1.0 s)"
+    why: "4 words max per group; extend to min dwell"

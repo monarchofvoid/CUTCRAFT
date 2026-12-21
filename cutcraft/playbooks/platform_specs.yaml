@@ -1,0 +1,26 @@
+id: platform_specs
+version: 1
+agent: renderer
+evidence: heuristic  # platform specifications, not measured
+principles:
+  - "9:16 (portrait) for TikTok, Reels, Shorts: 1080x1920"
+  - "1:1 (square) for Instagram feed: 1080x1080"
+  - "16:9 (landscape) for YouTube: 1920x1080"
+  - Preview renders at half-size (540x960 for 9:16); final renders full size
+rules:
+  - trigger: brief aspect is 9:16
+    do: "render at 1080x1920 (preview: 540x960)"
+  - trigger: brief aspect is 1:1
+    do: "render at 1080x1080 (preview: 540x540)"
+  - trigger: brief aspect is 16:9
+    do: "render at 1920x1080 (preview: 960x540)"
+anti_patterns:
+  - rendering 9:16 content at 16:9 (letterboxing or cropping)
+  - rendering preview at full size (wastes time)
+rubric:
+  - hook: does output match the requested aspect ratio?
+  - hook: is preview at half-size and final at full size?
+examples:
+  - input: "brief aspect: 9:16, render kind: preview"
+    decision: "render at 540x960"
+    why: "preview = half-size proxy for 9:16"

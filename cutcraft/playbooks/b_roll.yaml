@@ -1,0 +1,26 @@
+id: b_roll
+version: 1
+agent: story_editor
+evidence: heuristic  # craft rules for b-roll selection, not measured
+principles:
+  - Use b-roll to illustrate what the speaker is talking about, not just to look pretty.
+  - A b-roll shot should hold at least 2 s so the viewer can register it.
+  - Match b-roll to the audio narrative; do not show cooking while someone talks about finance.
+rules:
+  - trigger: the speaker mentions a specific object, place, or action
+    do: cut to b-roll showing that object, place, or action
+  - trigger: a b-roll shot runs shorter than 2 s
+    do: extend it to at least 2 s or cut it entirely
+  - trigger: b-roll content contradicts the spoken narrative
+    do: replace with b-roll that matches the spoken content
+anti_patterns:
+  - using b-roll as wallpaper with no relationship to the audio
+  - cutting b-roll every 1 s (too fast to register)
+  - showing stock footage that contradicts the spoken topic
+rubric:
+  - hook: does every b-roll shot illustrate what is being said?
+  - hook: is every b-roll shot at least 2 s long?
+examples:
+  - input: "speaker says 'our new factory in Ohio' while a city skyline shows"
+    decision: "cut to footage of the Ohio factory instead of the city skyline"
+    why: "b-roll must match the spoken narrative"

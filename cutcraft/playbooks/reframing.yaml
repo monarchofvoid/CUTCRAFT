@@ -1,0 +1,27 @@
+id: reframing
+version: 1
+agent: framer
+evidence: heuristic  # craft rules for subject framing, not measured
+principles:
+  - Keep the subject's eyes in the upper third of the frame (headroom).
+  - Give the subject lead room in the direction they are looking or moving.
+  - Keep faces inside the 4% safe area from frame edges.
+  - Reset the crop at scene cuts; do not carry framing across unrelated shots.
+rules:
+  - trigger: face tracking shows the subject drifting toward the frame edge
+    do: pan the crop to keep the face within the 4% safe margin
+  - trigger: a new shot begins after a scene cut
+    do: reset framing to center the subject; do not carry over the previous crop
+  - trigger: the subject is looking or moving left
+    do: add lead room on the left side of the frame
+anti_patterns:
+  - cutting off the top of a person's head (excessive headroom loss)
+  - placing the subject dead center with no lead room when they are looking off-frame
+  - panning faster than 0.45 units per second (visible jerk)
+rubric:
+  - hook: is the subject's face fully visible (not cut off by frame edges)?
+  - hook: is there appropriate lead room in the subject's direction of gaze?
+examples:
+  - input: "subject moves from center to right side of frame over 2 s"
+    decision: "pan crop right at max 0.45 units/s, add lead room on the right"
+    why: "keep subject in frame with lead room in their direction of movement"

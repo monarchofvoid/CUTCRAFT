@@ -1,0 +1,26 @@
+id: brand_consistency
+version: 1
+agent: graphics_designer
+evidence: heuristic  # brand guidelines, not measured
+principles:
+  - Use only the project brand kit (font, colours) for all graphics.
+  - Title text should use the brand title size; lower thirds use lower third size.
+  - Graphics should not introduce new fonts or colours outside the brand kit.
+rules:
+  - trigger: a graphic uses a font not in the brand kit
+    do: replace with brand font
+  - trigger: a graphic uses a colour not in the brand palette
+    do: replace with brand primary or secondary colour
+  - trigger: a title is not sized according to brand title size
+    do: adjust to brand title size
+anti_patterns:
+  - using custom fonts not in the brand kit
+  - using colours not in the brand palette
+  - mixing multiple brand styles in one video
+rubric:
+  - hook: do all graphics use only brand fonts and colours?
+  - hook: are title sizes consistent with the brand kit?
+examples:
+  - input: "title in Comic Sans at 48 px; brand kit: Arial, title size 64 px"
+    decision: "change font to Arial, size to 64 px"
+    why: "brand consistency: use brand font and size"

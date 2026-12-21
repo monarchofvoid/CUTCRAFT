@@ -1,0 +1,26 @@
+id: meaning_preservation
+version: 1
+agent: story_editor
+evidence: heuristic  # craft rules, not measured
+principles:
+  - Never change what the speaker actually said; only remove filler or dead air.
+  - Do not reorder speech to change the meaning of what was said.
+  - Captions may correct spelling but must not change what was spoken.
+rules:
+  - trigger: an edit would change the meaning of spoken content
+    do: refuse the edit; keep the original wording intact
+  - trigger: a caption correction changes the meaning of a word
+    do: refuse; use empty text to hide the word instead of changing it
+  - trigger: reordering clauses would change the speaker's intent
+    do: refuse; keep original order
+anti_patterns:
+  - reordering sentences to create a different narrative
+  - changing "not" to "no" in captions (changes meaning)
+  - merging two sentences to change their combined meaning
+rubric:
+  - hook: does every edit preserve the original meaning?
+  - hook: are no words rewritten in captions (only hidden)?
+examples:
+  - input: "speaker said 'I do not like this'; editor wants to caption 'I like this'"
+    decision: "refuse; changes meaning of spoken content"
+    why: "meaning preservation: never change what was said"

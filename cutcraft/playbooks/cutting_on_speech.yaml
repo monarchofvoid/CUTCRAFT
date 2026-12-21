@@ -1,0 +1,27 @@
+id: cutting_on_speech
+version: 1
+agent: fine_cutter
+evidence: heuristic  # based on dialogue editing conventions, not measured speech data
+principles:
+  - Never cut through a spoken word; edges must snap to word boundaries.
+  - Filler words ("um", "uh") may be removed if the surrounding speech still makes sense.
+  - A breath between sentences is natural; do not remove all pauses.
+  - J/L cuts (audio leads or lags picture) require measured sync and are not in this version.
+rules:
+  - trigger: a cut edge falls inside a spoken word (within 40 ms of word start or end)
+    do: snap the edge to the nearest word boundary (start or end)
+  - trigger: a filler word ("um", "uh", "er", "hmm") is under 900 ms and surrounded by speech
+    do: remove it and join the surrounding audio
+  - trigger: a pause between sentences exceeds 1.5 s and contains no content words
+    do: tighten to 120 ms keep on each side, or cut entirely
+anti_patterns:
+  - cutting mid-word to save time
+  - removing every pause, making speech sound robotic
+  - removing filler words that change the meaning of what was said
+rubric:
+  - hook: does every edit edge land on a word boundary?
+  - hook: does the speech still sound natural after cuts?
+examples:
+  - input: "c005 clip: '...and then, um, I realized...' cut point at 4.2 s falls inside 'um'"
+    decision: "remove 'um', join 'then' to 'I realized'"
+    why: "filler word removal preserves meaning and tightens pacing"

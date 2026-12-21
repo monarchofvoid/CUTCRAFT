@@ -1,0 +1,27 @@
+id: titles_graphics
+version: 1
+agent: graphics_designer
+evidence: heuristic  # brand and typography guidelines, not measured
+principles:
+  - Use the project brand kit (font, colours) for all graphics.
+  - A title should be legible at 64 px minimum; a lower third at 40 px minimum.
+  - A graphic should dwell at least 1200 ms so it can be read.
+  - Graphics should avoid the caption zone and measured faces.
+rules:
+  - trigger: a title is smaller than 64 px or a lower third smaller than 40 px
+    do: increase size to the minimum legible size
+  - trigger: a graphic would dwell less than 1200 ms
+    do: extend to at least 1200 ms or remove it
+  - trigger: a graphic overlaps a caption or a measured face
+    do: move to a non-collision position (top, center, or bottom)
+anti_patterns:
+  - using multiple fonts or colours not in the brand kit
+  - showing a logo or sticker (not supported in this version)
+  - placing text directly over a face
+rubric:
+  - hook: is all text legible at the given size?
+  - hook: does every graphic dwell long enough to read?
+examples:
+  - input: "title 'New Product Launch' at 32 px for 800 ms"
+    decision: "increase size to 64 px, extend dwell to 1200 ms"
+    why: "minimum legible size and dwell time not met"

@@ -1,0 +1,27 @@
+id: multicam_switching
+version: 1
+agent: assembler
+evidence: heuristic  # craft rules for multi-camera editing, not measured
+principles:
+  - Cut on the speaker's turn, not on the camera's convenience.
+  - Hold each angle at least 1.2 s (min_shot_ms) unless a wider context demands otherwise.
+  - A wide two-shot is a reset, not a speaker choice; use it after two or more speakers.
+  - Insert a wide reset every 15 s when a camera sees two or more faces.
+rules:
+  - trigger: camera A shows speaker X for 1.2+ s and speaker Y begins talking
+    do: cut to the camera showing speaker Y on their turn
+  - trigger: two consecutive cuts both happen within 1.2 s of each other
+    do: hold the current angle longer; do not cut again until at least 1.2 s has passed
+  - trigger: camera sees two or more faces for 15+ s continuously
+    do: insert a wide two-shot reset
+anti_patterns:
+  - cutting to a reaction shot every time someone speaks (reaction shots are not built yet)
+  - switching angles mid-sentence without a breath edge nearby
+  - using a wide two-shot as the primary speaker angle
+rubric:
+  - hook: does every angle switch happen on a speaker turn?
+  - hook: is every shot at least 1.2 s long?
+examples:
+  - input: "camera A shows Alice (1.5 s), then Bob starts speaking on camera B"
+    decision: "cut to camera B when Bob's turn begins"
+    why: "cut on the speaker's turn, not the camera's convenience"

@@ -1,0 +1,23 @@
+id: motion_editor
+version: 1
+agent: motion_editor
+evidence: heuristic  # craft rules for speed changes, not measured
+principles:
+  - Speed changes apply to both picture and audio; A/V stays in sync.
+  - Speed should stay within 0.5x to 2.0x.
+  - A speed ramp splits a clip into two halves, each at its own speed.
+rules:
+  - trigger: speed change would make a clip slower than 0.5x or faster than 2.0x
+    do: clamp to the limit; do not exceed
+  - trigger: a stepped ramp is requested
+    do: split the clip at the ramp point; apply speed_a to the first half, speed_b to the second
+anti_patterns:
+  - interpolation or smooth ramps (not supported)
+  - freeze frames (speed 0) (not supported)
+rubric:
+  - hook: is speed within 0.5x to 2.0x?
+  - hook: is A/V sync maintained after speed change?
+examples:
+  - input: "clip c007 at 1.0x, ramp from 1.0x to 0.5x at 5.0 s"
+    decision: "split c007 at 5.0 s; first half 1.0x, second half 0.5x"
+    why: "stepped speed ramp: split clip, apply different speeds to each half"

@@ -1,0 +1,27 @@
+id: mixing_loudness
+version: 1
+agent: mixer
+evidence: heuristic  # loudness targets based on platform norms, not measured
+principles:
+  - Target loudness: -14 LUFS integrated for most platforms.
+  - True peak should not exceed -1 dBTP.
+  - Music should duck under speech (ducking enabled when music is present).
+  - Correction should be bounded: no more than +/-3 dB from measured loudness.
+rules:
+  - trigger: measured integrated loudness is above -9 LUFS
+    do: reduce overall gain to bring toward -14 LUFS
+  - trigger: measured true peak is above -1 dBTP
+    do: apply true-peak limiter at -1 dBTP
+  - trigger: music is present and speech is detected
+    do: enable ducking so music dips under dialogue
+anti_patterns:
+  - loudness above -9 LUFS (too loud, may distort)
+  - true peak above -1 dBTP (clipping risk)
+  - music playing at full volume over dialogue (no ducking)
+rubric:
+  - hook: is integrated loudness within -23 to -9 LUFS?
+  - hook: is true peak at or below -1 dBTP?
+examples:
+  - input: "measured integrated loudness: -8 LUFS, true peak: -0.5 dBTP"
+    decision: "reduce gain by 6 dB, apply true-peak limiter at -1 dBTP"
+    why: "bring to -14 LUFS target, prevent clipping"

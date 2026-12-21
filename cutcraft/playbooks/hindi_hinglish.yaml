@@ -1,0 +1,27 @@
+id: hindi_hinglish
+version: 1
+agent: transcriber
+evidence: heuristic  # language rules, not measured bilingual data
+principles:
+  - Hindi/Hinglish is required alongside English; do not ignore code-switching.
+  - Rule-based language assignment: script + Roman-Hindi lexicon.
+  - Never rewrite words; only assign language labels.
+  - Code-switch spans should be identified, not corrected.
+rules:
+  - trigger: text contains Devanagari script
+    do: assign language 'hi'  # Hindi
+  - trigger: text contains Roman-script Hindi words intermixed with English
+    do: assign language 'hinglish' (code-switched)
+  - trigger: text contains only Roman script English words
+    do: assign language 'en' (English)
+anti_patterns:
+  - rewriting Hindi words to English equivalents
+  - treating all Roman-script text as English (misses Hinglish)
+  - omitting Hindi/Hinglish content from captions
+rubric:
+  - hook: is every word assigned a language (en/hi/hinglish)?
+  - hook: are no words rewritten during language assignment?
+examples:
+  - input: "main market ja raha hai"
+    decision: "assign language: hi"
+    why: "Devanagari script detected"

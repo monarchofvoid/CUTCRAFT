@@ -1,0 +1,26 @@
+id: thumbnail_selection
+version: 1
+agent: renderer
+evidence: heuristic  # thumbnail selection rules, not measured
+principles:
+  - Pick the cover frame with the best measured sharpness, exposure, and colour.
+  - Avoid frames with faces cut off at the edges.
+  - Prefer frames with high saliency (subject-centred, high contrast).
+rules:
+  - trigger: a candidate frame has a face cut off at the frame edge
+    do: skip this frame; choose another
+  - trigger: a candidate frame has sharpness below threshold
+    do: skip; choose a sharper frame
+  - trigger: multiple frames have similar sharpness
+    do: pick the one with highest saliency strength
+anti_patterns:
+  - picking the first frame regardless of content
+  - picking a frame with a face cut off
+  - picking a blurry or underexposed frame
+rubric:
+  - hook: is the cover frame sharp and well-exposed?
+  - hook: are faces fully visible (not cut off)?
+examples:
+  - input: "frame at 3.2 s: sharpness 0.8, face fully visible; frame at 5.1 s: sharpness 0.9, face cut off at right edge"
+    decision: "pick frame at 3.2 s despite slightly lower sharpness"
+    why: "face visibility beats marginal sharpness difference"
