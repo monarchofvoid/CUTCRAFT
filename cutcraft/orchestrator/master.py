@@ -15,6 +15,7 @@ from ..intent.models import Directive, IntentSpec
 from ..intent.scope import clips_in_scope
 from .constraints import PlanValidationError, validate_run_plan
 from .impact import CANONICAL, CHANGES, TIMING_AGENTS, agent_for, agents_for, explain
+from ..brain.treatment import build_treatment_variants
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 APPROVAL_AGENTS = {"story_editor"}
@@ -127,7 +128,12 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
     multicam = len(project.footage()) > 1
     chosen = _model_schedule(provider, brief, {"mode": "create", "target_duration_s": target_duration_s, "aspect": aspect,
                                                "directives": [d.change_type for d in (intent.directives if intent else [])]}, registry)
-    treatment = _treatment(project, brief, target_duration_s, aspect)
+    # R2.5: build treatment variants and select the best-scoring one
+    from ..brain.brief import parse_brief
+    b = parse_brief(brief or "")
+    variants = build_treatment_variants(project, brief or "", brief=b)
+    treatment = variants[0] if variants else None
+    variant_notes = f"treatment variants: {len(variants)} generated, selected variant {variants[0].basis.get('variant', 1)} (style {variants[0].style}, score {variants[0]._score:.1f})" if variants else ""
 
     # Build the task chain: template tasks are the default preset; treatment drives goals/constraints/playbook.
     entries: list[dict] = list(tpl["tasks"])
@@ -195,7 +201,8 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
     notes: list[str] = [f"(model) scheduling: {chosen[1]}"] if chosen and chosen[1] else []
     if treatment is not None:
         notes.append(f"treatment: {len(treatment.structure)} beat(s), {len(treatment.risks)} risk(s)"
-                     + (f", specialists {', '.join(treatment.agents)}" if treatment.agents else ""))
+                     + (f", specialists {', '.join(treatment.agents)}" if treatment.agents else "")
+                     + variant_notes)
     for t in entries:
         if t["id"] in skipped:
             continue
@@ -288,8 +295,9 @@ def build_revise_run(project: Project, registry: AgentRegistry, settings, direct
         notes.append(f"(model) scheduling: {chosen[1]}" if chosen[1] else "(model) scheduling")
     if len(project.footage()) > 1 and set(types) & TIMING_AGENTS:
         agents = [a for a in CANONICAL if a in set(agents) | {"assembler"}]  # a new cut needs the angles re-chosen
-    # Treatment-driven: fetch treatment for goal/constraints/playbook guidance.
-    treatment = _treatment(project, "", None, None)
+    # Treatment-driven: fetch treatment variants for goal/constraints/playbook guidance.
+    variants = build_treatment_variants(project, "", brief=None)
+    treatment = variants[0] if variants else None
     risk_constraints = _risk_constraints(treatment.risks) if treatment else []
     playbook_versions = {m.manifest.id: str(m.manifest.skill_version) for m in registry.agents.values()}
     for i, agent in enumerate(agents, start=1):

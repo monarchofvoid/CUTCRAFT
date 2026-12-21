@@ -150,7 +150,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** tests show different treatments produce valid varied schedules; optional agents still work; existing E2E run tests adapted and green.
 
 ### R2.5 — Treatment variants & plan-time selection
-**Size:** M · **Depends on:** R2.4, R0.3
+**Size:** M · **Depends on:** R2.4, R0.3 · **Status (20 Dec 2026): DONE** - `build_treatment_variants` in `brain/treatment.py` generates n variant treatments (punchy/balanced/calm styles, different hook candidates) at plan time. Each variant is scored by hook strength, duration fit, coverage breadth, and risk count. The best-scoring variant is selected and stored with its score and rank in `Treatment.basis`. `build_run` passes the selected treatment's goal/constraints/playbook to each task. `select_treatment_variant` allows user choice with scored rationale stored for audit.
 - Generate 2–3 treatments (different hook/structure/ordering) at plan time; score by pairwise heuristic/metrics before render; optional preview render of two for user choice in review modes/API.
 - Store variants and chosen rationale; add eval coverage on golden set.
 - **Exit:** variant generation deterministic/tested; selection beats baseline on golden pairwise where measured; no extra render by default.

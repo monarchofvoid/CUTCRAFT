@@ -124,3 +124,141 @@ def treatment_for(project, request: str, *, brief: Brief | None = None, media: d
     if t is not None and t.request == (request or "") and (brief is None or (t.target_s == brief.target_duration_s and t.aspect == brief.aspect)):
         return t, True
     return build_treatment(project, request, brief=brief, media=media, candidates=candidates), False
+
+
+# ----------------------------------------------------------------------------- treatment variants (R2.5)
+def _beats_with_hook(cands: list[Candidate], hook_idx: int, style: str) -> list[TreatmentBeat]:
+    """Build beat structure with a specific hook candidate and style pacing."""
+    if not cands:
+        return [TreatmentBeat(role=r, goal=g) for r, g in _ROLE_GOALS.items()]
+
+    ordered = sorted(cands, key=lambda c: -c.total)
+    hook_cand = ordered[hook_idx % len(ordered)]
+    rest = [c for c in ordered if c.candidate_id != hook_cand.candidate_id]
+
+    # Different structure: vary which candidates go to setup/body/payoff
+    if style == "punchy":
+        pools = {
+            "hook": [hook_cand],
+            "setup": rest[:2],
+            "body": rest[2:5],
+            "payoff": rest[5:7] if len(rest) > 5 else rest[2:4],
+            "close": rest[7:] if len(rest) > 7 else rest[-1:],
+        }
+    elif style == "calm":
+        pools = {
+            "hook": [hook_cand],
+            "setup": rest[:3],
+            "body": rest[3:6],
+            "payoff": rest[6:8] if len(rest) > 6 else rest[3:5],
+            "close": rest[8:] if len(rest) > 8 else rest[-2:],
+        }
+    else:  # balanced
+        pools = {
+            "hook": [hook_cand],
+            "setup": rest[:2],
+            "body": rest[2:4],
+            "payoff": rest[4:6],
+            "close": rest[6:],
+        }
+
+    # Filter empty pools
+    pools = {k: v for k, v in pools.items() if v}
+    why = {"hook": f"hook candidate {hook_cand.candidate_id} (hook score {hook_cand.scores.get('hook', 0):.2f})",
+           "setup": "context-setting moments",
+           "body": "core argument moments",
+           "payoff": "reveal/payoff moments",
+           "close": "closing moments"}
+    return [TreatmentBeat(role=r, goal=_ROLE_GOALS[r],
+                          candidate_ids=[c.candidate_id for c in pools[r]],
+                          why=why[r]) for r in _ROLE_GOALS if pools.get(r)]
+
+
+def _score_treatment(treatment: Treatment, cands: list[Candidate], target_ms: int) -> float:
+    """Score a treatment variant (higher = better). Factors: hook strength, duration fit,
+    coverage breadth, risk count."""
+    score = 0.0
+
+    # Hook strength (0-40 points)
+    hook_beat = next((b for b in treatment.structure if b.role == "hook"), None)
+    if hook_beat and hook_beat.candidate_ids:
+        hook_c = next((c for c in cands if c.candidate_id == hook_beat.candidate_ids[0]), None)
+        if hook_c:
+            score += 40 * hook_c.scores.get("hook", 0.0)
+
+    # Duration fit (0-20 points): estimated material vs target
+    material_ms = sum(c.source_end_ms - c.source_start_ms for c in cands
+                      if any(c.candidate_id in b.candidate_ids for b in treatment.structure))
+    if target_ms > 0:
+        ratio = material_ms / target_ms
+        score += 20 * (1.0 - abs(ratio - 1.0))  # closer to 1.0 = better
+
+    # Coverage breadth (0-20 points): how many roles are filled
+    filled_roles = sum(1 for b in treatment.structure if b.candidate_ids)
+    score += 20 * (filled_roles / len(_ROLE_GOALS))
+
+    # Risk penalty (0-20 points): fewer risks = better
+    score += max(0, 20 - len(treatment.risks) * 5)
+
+    return score
+
+
+def build_treatment_variants(project, request: str, *, brief: Brief | None = None,
+                             media: dict | None = None,
+                             candidates: list[Candidate] | None = None,
+                             n_variants: int = 3) -> list[Treatment]:
+    """Generate n_variants treatment variants with different hooks, structures, and styles.
+    Returns variants sorted by score (best first)."""
+    brief = brief or parse_brief(request)
+    media = build_media_brief(project) if media is None else media
+    cands = project.load_candidates() if candidates is None else candidates
+    target_ms = brief.target_duration_s * 1000
+
+    variants: list[Treatment] = []
+    styles = ["punchy", "balanced", "calm"]
+
+    for i in range(min(n_variants, len(styles))):
+        style = styles[i]
+        hooks = [i % max(1, len(cands)), (i + 1) % max(1, len(cands)), (i + 2) % max(1, len(cands))]
+        hook_idx = hooks[i]
+
+        t = Treatment(
+            project_id=project.id,
+            request=f"{request} (variant {i + 1})",
+            aspect=brief.aspect,
+            target_s=brief.target_duration_s,
+            style=style,
+            structure=_beats_with_hook(cands, hook_idx, style),
+            pacing=dict(_PACE[style]),
+            coverage=_coverage(project, media),
+            direction=_direction(brief, media, request)[0],
+            agents=_direction(brief, media, request)[1],
+            risks=_risks(media, cands, target_ms),
+            basis={"candidates": str(len(cands)),
+                   "media": f"{len(media.get('sources', []))} source(s)",
+                   "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                   "variant": str(i + 1),
+                   "style": style,
+                   "hook_idx": str(hook_idx)},
+        )
+        variants.append(t)
+
+    # Score and sort
+    for t in variants:
+        t._score = _score_treatment(t, cands, target_ms)
+    variants.sort(key=lambda t: t._score, reverse=True)
+    return variants
+
+
+def select_treatment_variant(variants: list[Treatment], selected_idx: int = 0) -> tuple[Treatment, list[Treatment]]:
+    """Select one variant from the list and return (selected, all_variants_with_scores).
+    The selected variant is marked as chosen in its basis."""
+    if not variants:
+        return None, []
+    selected = variants[selected_idx]
+    selected.basis["selected"] = True
+    selected.basis["selected_idx"] = selected_idx
+    for i, t in enumerate(variants):
+        t.basis["score"] = t._score
+        t.basis["rank"] = i + 1
+    return selected, variants
