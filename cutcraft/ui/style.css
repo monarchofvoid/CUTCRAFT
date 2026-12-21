@@ -162,6 +162,11 @@ details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;fo
 .it.clip{background:#D9DDD2;color:var(--ink);border:1px solid #fff0;border-top:4px solid var(--mute);cursor:grab;padding:2px 6px 0}
 .it.clip.r-hook{border-top-color:var(--red)}.it.clip.r-payoff{border-top-color:var(--ok)}.it.clip.r-setup{border-top-color:var(--blue)}
 .it.clip.locked::after{content:"locked";position:absolute;right:5px;bottom:2px;font-size:10px;font-weight:700;color:#8a6a00}
+.it.clip .prov{position:absolute;top:4px;right:4px;font-size:8px;font-weight:700;color:#fff;padding:1px 3px;border-radius:3px;z-index:3;line-height:1}
+.it.clip .prov.ai{background:var(--blue)}
+.it.clip .prov.user{background:#4a8a2c}
+.it.clip .prov.ai:hover{background:#2a6cc4}
+.it.clip .prov.user:hover{background:#3d7f24}
 .it .n{display:block;font:600 11px var(--mono);white-space:nowrap}.it .n em{font-style:normal;color:var(--mute);font-weight:400}
 .it .tx{display:block;font-size:11px;color:#3b443f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .it .trn{display:inline-block;margin-left:6px;font:700 9px var(--mono);color:#fff;background:var(--blue);padding:0 4px 1px;border-radius:2px;vertical-align:1px;text-transform:uppercase;letter-spacing:.04em}

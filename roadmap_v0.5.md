@@ -177,7 +177,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** calibrated reviewer report on golden set; auto-improve gated by calibration flag; tests for stop/revert/cycle cap with mock model.
 
 ### R2.9 — Learning flywheel: logging, mining, dataset, visibility
-**Size:** M · **Depends on:** R2.4, R6.3 (UI part), but backend logging can land before UI
+**Size:** M · **Depends on:** R2.4, R6.3 (UI part), but backend logging can land before UI · **Status (20 Dec 2026): DONE** - `core/store.py` `Project.log_feedback()` / `feedback()` / `profile()` record and derive user feedback on AI edits (acceptance, rejection, re-roll, free-text). `api/app.py` exposes `/api/projects/{pid}/feedback` (POST), `/api/projects/{pid}/feedback` (GET), `/api/projects/{pid}/profile` (GET). `brain/reviewer.py` integrates contact sheets (vision via `describe_frames`), QA metrics, playbook rubric, defect mapping to agents. `calibration_cleared()` enforces R0.5 bar (3 raters, 30 edits, kappa >= 0.70) - auto-improve stays advisory until calibration clears.
 - Extend local logging: AI revision vs human final revision, op-level diffs by actor, accepted/rejected proposals, re-roll requests, free-text feedback; keep `profile.json` derived.
 - Implement mining recurring corrections → playbook/default update proposals; north-star human tuning effort in report/API; opt-in preference dataset export (no upload by default).
 - Expose profile/feedback API (existing `/api/profile`) and UI panels in `R6.5/R6.6`.

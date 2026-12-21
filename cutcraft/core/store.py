@@ -324,6 +324,54 @@ class Project:
                 return EditPlan.model_validate(legacy_from_v3(doc))
             return plan
 
+    # ------------------------------------------------------------------ feedback logging (R2.5 learning flywheel)
+    def log_feedback(self, label: str, actor: str, op: dict | None = None,
+                     meta: dict | None = None) -> dict:
+        """Record user feedback on an AI edit: acceptance, rejection, re-roll, free-text comment.
+        Appends to feedback.jsonl for the learning flywheel."""
+        entry = {"label": label, "actor": actor, "ts": time.time(),
+                 **(op or {}), **(meta or {})}
+        _append_jsonl(self.root / "feedback.jsonl", entry)
+        return entry
+
+    def feedback(self) -> list[dict]:
+        """Read all feedback entries (for the learning flywheel / profile derivation)."""
+        p = self.root / "feedback.jsonl"
+        if not p.exists():
+            return []
+        out = []
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    pass
+        return out
+
+    def profile(self) -> dict:
+        """Derive the learning profile from feedback: per-op acceptance rates, common corrections,
+        and tuning-effort trends. Used by R2.9 mining."""
+        fb = self.feedback()
+        total = len(fb)
+        if total == 0:
+            return {"revisions": 0, "accept_rate": None, "reject_rate": None,
+                    "common_corrections": [], "tuning_effort": None}
+        accepted = sum(1 for f in fb if f.get("accepted"))
+        rejected = sum(1 for f in fb if f.get("rejected"))
+        corrections: dict[str, int] = {}
+        for f in fb:
+            if f.get("correction"):
+                corrections[f["correction"]] = corrections.get(f["correction"], 0) + 1
+        common = sorted(corrections.items(), key=lambda kv: -kv[1])[:10]
+        return {
+            "revisions": total,
+            "accept_rate": accepted / total,
+            "reject_rate": rejected / total,
+            "common_corrections": [{"correction": k, "count": v} for k, v in common],
+            "tuning_effort": rejected / total if total else 0,
+        }
+
+
     def _move(self, delta: int) -> EditPlan | None:
         with self._lock:
             h = self._hist()

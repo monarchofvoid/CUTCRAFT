@@ -58,14 +58,18 @@ function renderTimeline() {
 
   const video = tlPlaced.map((it) => {
     const c = it.clip;
+    const prov = c.provenance;
+    const provBadge = prov && prov.actor === "ai" ? `<span class="prov ai" title="AI: ${prov.agent || "agent"}${prov.rationale ? ": " + prov.rationale : ""}">${prov.agent ? prov.agent.slice(0, 3) : "AI"}</span>` : prov && prov.user_touched ? `<span class="prov user" title="Human edit">user</span>` : "";
     return `<div class="it clip r-${c.role} ${sel("clip", c.id)} ${c.locked ? "locked" : ""}" data-type="clip" data-id="${c.id}" style="left:${xOf(it.start)}px;width:${xOf(it.end - it.start)}px">
       <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
-      <span class="n">${it.i + 1} <em>${esc(c.role)}</em>${c.speed !== 1 ? ` <em>${c.speed}x</em>` : ""}${it.ov ? `<span class="trn">${esc(c.transition_in.kind)}</span>` : ""}</span><span class="tx">${esc(clipText(c))}</span></div>`;
+      <span class="n">${it.i + 1} <em>${esc(c.role)}</em>${c.speed !== 1 ? ` <em>${c.speed}x</em>` : ""}${it.ov ? `<span class="trn">${esc(c.transition_in.kind)}</span>` : ""}${provBadge}<span class="tx">${esc(clipText(c))}</span></div>`;
   }).join("");
   const dlg = tlPlaced.map((it) => {
     const c = it.clip, a = A[c.asset_id];
+    const prov = c.provenance;
+    const provBadge = prov && prov.actor === "ai" ? `<span class="prov ai" title="AI: ${prov.agent || "agent"}${prov.rationale ? ": " + prov.rationale : ""}">${prov.agent ? prov.agent.slice(0, 3) : "AI"}</span>` : prov && prov.user_touched ? `<span class="prov user" title="Human edit">user</span>` : "";
     return `<div class="it dlg ${c.muted ? "muted" : ""} ${sel("clip", c.id)}" data-type="clip" data-id="${c.id}" style="left:${xOf(it.start)}px;width:${xOf(it.end - it.start)}px"><canvas data-aid="${c.asset_id}" data-in="${c.src_in_ms}" data-out="${c.src_out_ms}"></canvas>
-      ${c.fx !== "none" ? `<span class="fxb">${esc(c.fx.replace("_", " "))}</span>` : ""}${c.muted ? `<span class="fxb">muted</span>` : ""}${a?.has_audio ? "" : `<span class="fxb">no audio</span>`}</div>`;
+      ${c.fx !== "none" ? `<span class="fxb">${esc(c.fx.replace("_", " "))}</span>` : ""}${c.muted ? `<span class="fxb">muted</span>` : ""}${a?.has_audio ? "" : `<span class="fxb">no audio</span>`}${provBadge}</div>`;
   }).join("");
   const caps = Player.groups.map((g) => `<div class="it cp ${sel("captions", "cap")}" data-type="captions" data-id="cap" style="left:${xOf(g.s)}px;width:${Math.max(6, xOf(g.e - g.s) - 2)}px" title="${esc(g.words.map((w) => w.text).join(" "))}">${esc(g.words.map((w) => w.text).join(" "))}</div>`).join("");
   const titles = p.overlays.map((o) => `<div class="it ov ${sel("overlay", o.id)}" data-type="overlay" data-id="${o.id}" style="left:${xOf(o.start_ms)}px;width:${xOf(o.end_ms - o.start_ms)}px"><i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i><span class="tx">${esc(o.text)}</span></div>`).join("");

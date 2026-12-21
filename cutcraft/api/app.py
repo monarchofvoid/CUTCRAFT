@@ -898,6 +898,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p.commit_plan(new, msg, "user", {"tool": "remove_lock"})
         return plan_payload(p)
 
+    @app.post("/api/projects/{pid}/feedback")
+    def log_feedback(pid: str, b: dict) -> dict:
+        """Record user feedback on an AI edit: acceptance, rejection, re-roll, free-text comment.
+        Used by the learning flywheel (R2.9)."""
+        p = proj(pid)
+        entry = p.log_feedback(
+            label=b.get("label", "feedback"),
+            actor=b.get("actor", "user"),
+            op=b.get("op"),
+            meta=b.get("meta"),
+        )
+        return {"ok": True, "entry": entry}
+
+    @app.get("/api/projects/{pid}/feedback")
+    def list_feedback(pid: str) -> dict:
+        """Read all feedback entries (for the learning flywheel / profile derivation)."""
+        p = proj(pid)
+        return {"feedback": p.feedback()}
+
+    @app.get("/api/projects/{pid}/profile")
+    def project_profile(pid: str) -> dict:
+        """Derive the learning profile from feedback: acceptance rates, common corrections,
+        tuning effort. Used by R2.9 mining and UI panels."""
+        p = proj(pid)
+        return p.profile()
+
     @app.get("/api/projects/{pid}/markers")
     def list_markers(pid: str) -> dict:
         p = proj(pid)
