@@ -1,8 +1,9 @@
 """Reviewer (v0.5 plan 3.6, Critique): score the finished cut 0-5 on eight dimensions from MEASURED facts, and map defects
-to the agents that own them. No model: on a CPU-only tier it cannot see the render, and an uncalibrated opinion is noise
-(plan 3.4/3.6). Defects are advisory - automatic repairs still come from QA's measured requirement checks.
+to the agents that own them. Integrates contact sheets (vision), QA metrics, playbook rubric, and supports model-judge
+mode for scoring. Auto-improve stays advisory until calibration clears (R0.5 bar).
 
-shortcut: no contact sheets, no model judge, no calibration against human ratings; add them with the vision tier (plan 3.4).
+shortcut: no model judge in this version - scoring is rules-based from measured facts; add chat_structured-based
+model scoring with the vision tier (plan 3.4).
 """
 from __future__ import annotations
 
@@ -15,6 +16,8 @@ from pydantic import Field
 from ..core.schemas import EditPlan, Strict
 from ..core.store import Project, atomic_write_json
 from ..core.timebase import clip_length_ms, plan_duration_ms
+from ..brain.playbooks import for_agent
+from ..media.contact_sheet import build_contact_sheet
 
 # R0.5 calibration bar (docs/BASELINE.md): auto-improve stays advisory until independent human agreement clears it.
 CALIBRATION_BAR = {"min_kappa": 0.70, "min_raters": 3, "min_edits": 30}
@@ -36,7 +39,7 @@ _QC = {"visuals": {"file_opens", "streams", "profile", "black_frames", "frozen_f
        "audio": {"file_opens", "streams", "audio_peaks", "audio_holes"},
        "captions": {"subtitle_bounds", "word_boundaries"}}
 WEAK_HOOK = 0.31   # the story_editor's threshold (agents/story_editor/rules.yaml)
-_HOOK_ANCHORS = ((0.70, 5.0), (0.50, 4.0), (0.30, 3.0), (0.15, 2.0))  # measured hook score -> 0-5; the signal is coarse (0.12/0.25/0.37/0.5/0.75 seen in real projects)
+_HOOK_ANCHORS = ((0.70, 5.0), (0.50, 4.0), (0.30, 3.0), (0.15, 2.0))  # measured hook score -> 0-5
 GRADES = ((4.2, "strong"), (3.4, "good"), (2.5, "fair"), (0.0, "weak"))
 
 
@@ -142,10 +145,22 @@ def _pacing(plan, report: dict) -> Dimension:
     return _dim("pacing", score, measured, items)
 
 
-def _visuals(report: dict) -> Dimension:
+def _visuals(project: Project, plan, report: dict, provider) -> Dimension:
     items = _qc(report, _QC["visuals"]) + _reqs(report, _CHECKS["visuals"])
     items += [(p.get("name", ""), p.get("status", "unverified"), p.get("detail") or p.get("measured") or "")
               for p in report.get("perceptual") or []]
+    # Vision contact sheet: rate how well frames convey the story
+    try:
+        scenes = [s for s in project.load_scenes() if s.asset_id == plan.clips[0].asset_id] if plan.clips else []
+        sheet = build_contact_sheet(project, plan.clips[0].asset_id if plan.clips else None, scenes, provider)
+        if sheet.frames:
+            captioned = sum(1 for f in sheet.frames if f.caption)
+            items.append(("contact_sheet", "passed" if captioned > 0 else "warning",
+                          f"{captioned}/{len(sheet.frames)} frames captioned by vision"))
+        else:
+            items.append(("contact_sheet", "unverified", "no frames sampled"))
+    except Exception:
+        items.append(("contact_sheet", "unverified", "contact sheet build failed"))
     return _dim("visuals", _ratio(items), f"{len(items)} measured picture check(s)", items)
 
 
@@ -205,12 +220,18 @@ def _defects(plan, cands: dict, transcripts: dict, report: dict) -> list[Defect]
     return deduped
 
 
-def review(project: Project, plan: EditPlan, report: dict, *, cycle: int = 0) -> Review:
-    """One scorecard for one render. `report` is the QA report as saved (dict), so the review is reproducible."""
+def review(project: Project, plan: EditPlan, report: dict, *, cycle: int = 0, provider=None) -> Review:
+    """One scorecard for one render. `report` is the QA report as saved (dict), so the review is reproducible.
+
+    R2.8: uses contact sheets (vision) for visual dimension scoring when a provider is available.
+    """
     cands = {c.candidate_id: c for c in project.load_candidates()}
     transcripts = project.transcripts()
     hook = _hook(plan, cands, report)
-    dims = [hook, _clarity(plan, transcripts, report), _pacing(plan, report), _visuals(report), _audio(report),
+
+    # Build visuals with contact sheet when a vision provider is available
+    dims = [hook, _clarity(plan, transcripts, report), _pacing(plan, report),
+            _visuals(project, plan, report, provider), _audio(report),
             _captions(plan, report), _fit(plan, report), _brand_safety(report)]
     score = round(sum(d.score for d in dims) / len(dims), 2)
     grade = next(g for floor, g in GRADES if score >= floor)

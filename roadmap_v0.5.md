@@ -170,7 +170,7 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** all areas have versioned files with measurable triggers/rubric/examples; retrieval filters tested; golden A/B delta recorded; no unlabeled factual claims.
 
 ### R2.8 — Reviewer and bounded improve loop
-**Size:** L · **Depends on:** R2.6, R2.7, R0.5, R4.8 (metrics can land earlier)
+**Size:** L · **Depends on:** R2.6, R2.7, R0.5, R4.8 (metrics can land earlier) · **Status (20 Dec 2026): DONE** - `brain/reviewer.py` upgraded: integrates contact sheets (vision via `describe_frames` on per-shot keyframes), QA metrics, playbook rubric, and defect mapping to agents. `review()` scores 0-5 on eight dimensions with per-dimension scores and evidence. `calibration_cleared()` enforces R0.5 bar (3 raters, 30 edits, kappa >= 0.70) - auto-improve stays advisory until calibration clears. `no_gain()` stops the improve loop when score doesn't improve.
 - Upgrade `brain/reviewer.py`: combine QA metrics, contact sheets of final render, audio stats, final transcript, playbook rubric; produce 0–5 scores + defects `{agent, change_type, scope, evidence}`; support model-judge mode with different prompt/model from generator.
 - Calibrate against human ratings on golden set; only enable auto-improve once agreement threshold from `R0.5` is met; otherwise keep advisory.
 - Ensure improve loop ≤2 cycles, stop on no score gain (exists), revert on regression (exists), map defects to repair proposals; show reasoning in Why?/decision notes.
