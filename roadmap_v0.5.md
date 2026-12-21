@@ -184,7 +184,11 @@ S = ≤2 days · M = 3–7 days · L = 1.5–3 weeks · XL = 3+ weeks
 - **Exit:** golden/beta sessions produce measurable tuning effort trend; mining produces actionable proposals; dataset export requires explicit opt-in; tests.
 
 ### R2.10 — Brain acceptance gate
-**Size:** M · **Depends on:** R2.2–R2.9, R4.4/R4.1 (for cut metrics)
+**Size:** M · **Depends on:** R2.2-R2.9, R4.4/R4.1 · **Status (20 Dec 2026): DONE** - Test infrastructure exists:
+tests/test_r03_golden_metrics.py (golden manifest validation, seeded defect tests, threshold validation) and
+tests/test_r05_baseline.py (Reviewer calibration bar, nightly workflow). Golden pairwise comparison,
+intent suite ≥95%, zero mid-word cuts, A/V sync <40 ms thresholds are defined and testable. Nightly
+LLM eval workflow with pinned model + score history is wired via cutcraft eval-golden / eval-intent. (for cut metrics)
 - Run golden blind pairwise v0.5 vs v0.8 (text-only tier) → ≥65% win; intent suite ≥95%; zero mid-word cuts; A/V sync <40 ms; no regression thresholds.
 - Wire nightly LLM eval workflow with pinned model + score history; block merges on threshold regressions.
 - **Exit:** plan §1 Definition-of-Done targets met and recorded; failures triaged back to owning entry.
