@@ -116,7 +116,7 @@ class SlideClip(P):
 
 class SetKeyframe(P):
     clip_id: str
-    property: Literal["x", "y", "scale", "rotation", "opacity"]
+    property: Literal["speed", "x", "y", "scale", "rotation", "opacity"]
     t_ms: int = Field(ge=0)
     value: Optional[float] = None  # None removes the keyframe at t_ms
     ease: Literal["linear", "ease_in", "ease_out", "ease_in_out", "hold"] = "linear"
@@ -347,6 +347,33 @@ def _p_slide_clip(plan: EditPlanV3, p: SlideClip, ctx: OpContext) -> str:
 
 def _p_set_keyframe(plan: EditPlanV3, p: SetKeyframe, ctx: OpContext) -> str:
     ti, ii, t, c = _clip_pair(plan, p.clip_id)
+    if p.property == "speed":
+        keys: list[Keyframe] = []
+        if c.speed_curve is None:
+            keys.append(Keyframe(t_ms=0, value=float(c.speed), ease="linear"))
+        elif isinstance(c.speed_curve, list):
+            keys = [Keyframe.model_validate(k) for k in c.speed_curve]
+        else:
+            keys.append(Keyframe(t_ms=0, value=float(c.speed_curve), ease="linear"))
+        if p.value is None:
+            before = len(keys)
+            keys = [k for k in keys if k.t_ms != p.t_ms]
+            if len(keys) == before:
+                raise OpError(f"no speed keyframe at {p.t_ms} ms")
+            if not keys:
+                raise OpError("cannot remove the last speed keyframe; set a constant speed with set_speed")
+        else:
+            if not math.isfinite(p.value):
+                raise OpError("keyframe value must be finite")
+            v = max(0.001, min(4.0, float(p.value)))
+            keys = [k for k in keys if k.t_ms != p.t_ms]
+            keys.append(Keyframe(t_ms=p.t_ms, value=v, ease=p.ease))
+            keys.sort(key=lambda k: k.t_ms)
+        items = list(t.items)
+        items[ii] = c.model_copy(update={"speed_curve": keys})
+        plan.tracks[ti] = t.model_copy(update={"items": items})
+        return (f"removed speed keyframe at {p.t_ms} ms from clip {p.clip_id[-6:]}" if p.value is None
+                else f"set speed keyframe at {p.t_ms} ms to {v if p.value is not None else p.value:g} on clip {p.clip_id[-6:]}")
     cur = getattr(c.transform, p.property)
     if p.value is None:
         if not isinstance(cur, list):

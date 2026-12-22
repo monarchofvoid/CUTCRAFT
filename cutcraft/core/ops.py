@@ -12,8 +12,8 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .schemas import (AUDIO_STEPS, AudioStep, WordFix, AudioMix, Brief, CaptionItem, CaptionStyle, Clip, ColorSpec, CropKey, CropSpec, EditPlan, Lock, MediaAsset, OutputProfile, Overlay,
-                      ScopeRef, SoundItem, Transcript, Transition)
+from .schemas import (AUDIO_STEPS, AudioStep, WordFix, AudioMix, Brief, CaptionItem, CaptionStyle, Clip, ColorSpec, CropKey, CropSpec, EditPlan, Keyframe, Lock, MediaAsset, OutputProfile, Overlay,
+                      Prop, ScopeRef, SoundItem, Transform, Transcript, Transition)
 from .store import new_id
 from .timebase import clip_length_ms, plan_duration_ms, words_for_clip
 
@@ -129,6 +129,31 @@ class SetSpeedRamp(P):
     at_src_ms: int = Field(ge=0)
     speed_a: float = Field(default=1.0, ge=0.5, le=2.0)
     speed_b: float = Field(default=0.5, ge=0.5, le=2.0)
+
+
+class SetKeyframe(P):
+    """Set one keyframe on a clip's animatable property (speed or a transform channel).
+
+    The keyframe is item-local time (0 = clip start). Values are clamped to safe ranges;
+    speed values must be within 0..4 (0 = freeze frame).
+    """
+
+    clip_id: str
+    property: Literal["speed", "x", "y", "scale", "rotation", "opacity"]
+    t_ms: int = Field(ge=0)
+    value: float
+    ease: Literal["linear", "ease_in", "ease_out", "ease_in_out", "hold"] = "linear"
+
+
+class SetTransform(P):
+    """Set constant transform values on a clip (x, y, scale, rotation, opacity)."""
+
+    clip_id: str
+    x: Optional[float] = Field(default=None, ge=0, le=1)
+    y: Optional[float] = Field(default=None, ge=0, le=1)
+    scale: Optional[float] = Field(default=None, ge=0.01, le=10)
+    rotation: Optional[float] = Field(default=None, ge=-360, le=360)
+    opacity: Optional[float] = Field(default=None, ge=0, le=1)
 
 
 class SetColor(P):

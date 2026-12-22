@@ -29,7 +29,11 @@ class Placed:
 
 
 def clip_length_ms(clip: Clip) -> int:
-    return max(1, round(clip.source_ms / clip.speed))
+    speed = clip.speed
+    if speed <= 0:
+        # freeze frame: the whole source range is held at one frame
+        return max(1, clip.source_ms)
+    return max(1, round(clip.source_ms / speed))
 
 
 def effective_overlap(prev: Clip | None, clip: Clip) -> int:

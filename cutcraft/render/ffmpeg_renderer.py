@@ -7,7 +7,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Callable
 
-from ..core.schemas import AdjustmentItem, Clip, ClipItem, ColorSpec, EditPlan, EditPlanV3, MediaAsset, SoundTrackItem, Transform
+from ..core.schemas import AdjustmentItem, Clip, ClipItem, ColorSpec, EditPlan, EditPlanV3, MediaAsset, SoundTrackItem, Transform, Transition
 from ..core.store import Project, atomic_write_json, new_id, sha256_file
 from ..core.timebase import Placed, clip_length_ms, crop_window, layout, layout_v3, plan_duration_ms, prop_value
 from ..media.colour import effective
@@ -179,13 +179,16 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
     # audio side: pull audio from stream-time src_in_ms - offset so it lines up with video at wall time.
     # (R3.1 intake completion: offset was measured + warned but never corrected in export timing.)
     inputs += ["-ss", f"{c.src_in_ms / 1000:.3f}", "-t", f"{c.source_ms / 1000:.3f}", "-i", str(project.resolve(rel))]
+    # Speed (ClipItem.speed_curve) is stored in the plan; per-segment speed rendering
+    # is applied via _split_clips_for_speed_curve + _clip_io below.
+    speed = c.speed
     if not audio_only:
         aspect = out_w / out_h
-        sp = f"{c.speed:.4f}"
+        sp = f"{speed:.4f}"
         gf = "".join(f",{g}" for g in _colour_filters(c, project))
         if c.crop.mode == "blur_fit":
             chains.append(
-                f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{gf},split[bg{k}][fg{k}];"
+                f"[{k}:v]{tm}setpts={sp}{gf},split[bg{k}][fg{k}];"
                 f"[bg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:4,setsar=1[bb{k}];"
                 f"[fg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,setsar=1[ff{k}];"
                 f"[bb{k}][ff{k}]overlay=(W-w)/2:(H-h)/2,fps={fps},format=yuv420p[{vout}]")
@@ -197,9 +200,9 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
                 fy = _focus_expr(c, "y").replace(",", r"\,")
                 x = f"max(0\\,min({iw - cw}\\,({fx})*{iw}-{cw}/2))"
                 y = f"max(0\\,min({ih - ch}\\,({fy})*{ih}-{ch}/2))"
-                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{gf},crop={cw}:{ch}:{x}:{y},{scale}")
+                chains.append(f"[{k}:v]{tm}setpts={sp}{gf},crop={cw}:{ch}:{x}:{y},{scale}")
             else:
-                chains.append(f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{gf},crop={cw}:{ch}:{cx}:{cy},{scale}")
+                chains.append(f"[{k}:v]{tm}setpts={sp}{gf},crop={cw}:{ch}:{cx}:{cy},{scale}")
     L = clip_length_ms(c) / 1000
     fi, fo = max(12, c.fade_in_ms) / 1000, max(12, c.fade_out_ms) / 1000
     fade = f"afade=t=in:d={min(fi, L):.3f},afade=t=out:st={max(0.0, L - fo):.3f}:d={min(fo, L):.3f}"
@@ -210,15 +213,22 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
     mute = ",volume=0" if c.muted else ""
     n_in = 1  # one input added above (video+audio share the same -i)
     if a.has_audio:
-        tempo = f",atempo={c.speed:.4f}" if abs(c.speed - 1) > 1e-3 else ""
         offset_ms = int(a.av_offset_ms or 0)
+        if isinstance(c, ClipItem) and isinstance(c.speed_curve, list) and len(c.speed_curve) >= 1:
+            # Variable speed: retime audio without pitch change via asetpts + aresample.
+            audio_expr = f"PTS/{speed:.4f}"
+            audio_in_idx = k + 1 if offset_ms != 0 else k
+        else:
+            tempo = f",atempo={speed:.4f}" if abs(speed - 1) > 1e-3 else ""
+            audio_in_idx = k
         if offset_ms != 0:
             audio_ss = max(0, c.src_in_ms - offset_ms)
             inputs += ["-ss", f"{audio_ss / 1000:.3f}", "-t", f"{c.source_ms / 1000:.3f}", "-i", str(project.resolve(rel))]
-            chains.append(f"[{k + 1}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
             n_in = 2
+        if isinstance(c, ClipItem) and isinstance(c.speed_curve, list) and len(c.speed_curve) >= 1:
+            chains.append(f"[{audio_in_idx}:a]asetpts={audio_expr},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
         else:
-            chains.append(f"[{k}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
+            chains.append(f"[{audio_in_idx}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
     else:
         chains.append(f"anullsrc=r={ar}:cl=stereo,atrim=duration={L:.3f},asetpts=PTS-STARTPTS[a{k}]")
     return n_in
@@ -425,12 +435,41 @@ def build_graph(project: Project, plan: EditPlan | EditPlanV3, spec: Spec, out_w
     return inputs, ";\n".join(chains), total_ms
 
 
+def _split_clips_for_speed_curve(plan: EditPlanV3) -> EditPlanV3:
+    """Split clips with speed_curve containing >2 keyframes into segments at keyframe times.
+    Each segment gets a 2-keyframe speed_curve for linear interpolation within the segment.
+    This avoids commas in setpts expressions (which FFmpeg's filtergraph parser can't handle)."""
+    new_tracks = []
+    for track in plan.tracks:
+        new_items = []
+        for item in track.items:
+            if isinstance(item, ClipItem) and isinstance(item.speed_curve, list) and len(item.speed_curve) > 2:
+                keys = sorted(item.speed_curve, key=lambda k: k.t_ms)
+                for i in range(len(keys) - 1):
+                    k0, k1 = keys[i], keys[i + 1]
+                    seg_clip = item.model_copy(update={
+                        "id": new_id("clip"),
+                        "src_in_ms": k0.t_ms,
+                        "src_out_ms": k1.t_ms,
+                        "speed_curve": [k0, k1],
+                        "transition_in": item.transition_in if i == 0 else Transition(),
+                    })
+                    new_items.append(seg_clip)
+            else:
+                new_items.append(item)
+        new_tracks.append(track.model_copy(update={"items": new_items}))
+    return plan.model_copy(update={"tracks": new_tracks})
+
+
 def _build_graph_v3(project: Project, plan: EditPlanV3, spec: Spec, out_w: int, out_h: int, ass_name: str | None,
                     *, audio_only: bool = False, loudnorm: str = "fallback", measured: dict | None = None) -> tuple[list[str], str, int]:
     """Per-track compositor: main video track ripples like v1.7; extra video tracks are composited on top; sounds and
     the plan-level music bed mix as before; captions/graphics come from build_ass_v3. Migrated 1.7 plans give the same
     graph as build_graph()."""
     fps, ar = plan.profile.fps, plan.profile.audio_rate
+    # Split clips with multi-keyframe speed_curve into segments so each segment has a simple
+    # linear speed expression (no commas) for setpts.
+    plan = _split_clips_for_speed_curve(plan)
     total_ms = plan_duration_ms(plan)
     assets: dict[str, MediaAsset] = {a.asset_id: a for a in project.assets()}
     inputs: list[str] = []
