@@ -1,6 +1,6 @@
 # Agents (generated - do not edit; run `python docs/gen_agents_doc.py`)
 
-17 agents, 41 tools, 36 edit operations, 96 gates.
+17 agents, 41 tools, 36 edit operations, 98 gates.
 
 Every agent is a folder: `agent.yaml` (charter + belt + gates), `skill.md` (instructions, data not code), `rules.yaml` (thresholds), `gates.py`, `impl.py`.
 Gates marked *advisory* warn but never block. An agent may only call tools and ops listed in its manifest; anything else is refused at run time.
@@ -288,11 +288,13 @@ Rules: `duration_tolerance_ms: 80`, `av_sync_tolerance_ms: 60`
 | `sfx_density_ok` | blocking | |
 | `license_ok` | blocking | |
 | `beat_aligned_hits` | advisory | |
+| `sfx_no_speech_mask` | blocking | |
+| `music_mood_match` | blocking | |
 | `locked_regions_untouched` | blocking | |
 
 Rules: `sfx_min_gap_ms: 2000`, `sfx_max_count: 8`, `sfx_gain_db: -8.0`, `beat_tolerance_ms: 40`, `bpm_min: 40`, `bpm_max: 220`, `riser_lead_ms: 1600`, `beat_snap_max_ms: 400`, `music_fade_in_ms: 400`, `min_fade_out_ms: 100`
 
-> Opt-in sound design: built-in synthesised hits (never fetched, so licensing is unambiguous) placed on hard cuts and the payoff, snapped to the music's measured beat grid. The music bed's section start (skip a quiet lead-in) and fade-in are set when the track covers the edit. There is no crossfade at a loop point and no ambience layer; ducking stays with the mixer.
+> Opt-in sound design: built-in synthesised hits (never fetched, so licensing is unambiguous) placed on hard cuts and the payoff, snapped to the music's measured beat grid. Section-aware music drops gain during hook sections; multiple music cues supported. Music bed's section start and fade-in are set when the track covers the edit. There is no crossfade at a loop point and no ambience layer; ducking stays with the mixer.
 
 ## Story Editor (`story_editor` v0.3.0, skill v3)
 

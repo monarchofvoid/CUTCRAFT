@@ -14,7 +14,9 @@ gates:
   - sfx_density_ok
   - license_ok
   - {name: beat_aligned_hits, severity: SHOULD}
+  - sfx_no_speech_mask
+  - music_mood_match
   - locked_regions_untouched
 fallback: null
 timeouts: {task_s: 180}
-notes: "Opt-in sound design: built-in synthesised hits (never fetched, so licensing is unambiguous) placed on hard cuts and the payoff, snapped to the music's measured beat grid. The music bed's section start (skip a quiet lead-in) and fade-in are set when the track covers the edit. There is no crossfade at a loop point and no ambience layer; ducking stays with the mixer."
+notes: "Opt-in sound design: built-in synthesised hits (never fetched, so licensing is unambiguous) placed on hard cuts and the payoff, snapped to the music's measured beat grid. Section-aware music drops gain during hook sections; multiple music cues supported. Music bed's section start and fade-in are set when the track covers the edit. There is no crossfade at a loop point and no ambience layer; ducking stays with the mixer."

@@ -85,6 +85,36 @@ class SoundDesigner(Agent):
         if beat_sync:
             ops += self._sync(ctx, total, R, out)
 
+        # Section-aware music: drop music gain during hook sections so speech is more prominent.
+        # Multiple music cues: each segment gets its own music SoundTrackItem with its own gain.
+        hooks = [c for c in plan.clips if c.role == "hook"]
+        music_asset_id = plan.audio.music_asset_id
+        if music_asset_id and hooks:
+            existing_music = [x for x in plan.sounds if x.kind == "music"]
+            hook_gain = max(-48.0, plan.audio.music_gain_db - 6.0)
+            for hook in hooks:
+                # Don't add a second music track on top of an existing one in the same range
+                overlap = any(
+                    x.kind == "music"
+                    and x.start_ms < hook.src_out_ms
+                    and x.start_ms + x.duration_ms > hook.src_in_ms
+                    for x in existing_music
+                )
+                if overlap:
+                    continue
+                dur = min(hook.src_out_ms - hook.src_in_ms, total - hook.src_in_ms)
+                if dur < 500:
+                    continue
+                ops.append(
+                    {"tool": "add_sound", "params": {
+                        "asset_id": music_asset_id,
+                        "start_ms": hook.src_in_ms,
+                        "duration_ms": dur,
+                        "gain_db": hook_gain,
+                    }}
+                )
+                out.decision_notes.append(f"music drops during hook at {hook.src_in_ms} ms")
+
         out.ops = ops
         out.handoffs["mixer"] = "Re-check ducking and loudness after the music/sound change." if ops else "Sound design unchanged."
         out.data = {"total_ms": total}

@@ -94,3 +94,69 @@ def beat_aligned_hits(c: GateContext):
             worst, worst_id = abs(delta), x.id
     return ok("beat_aligned_hits", f"worst {worst} ms over {len(hits)} hit(s)", f"<= {c.rules['beat_tolerance_ms']} ms") if worst <= c.rules["beat_tolerance_ms"] else bad(
         "beat_aligned_hits", f"{worst_id} is {worst} ms off the beat", f"<= {c.rules['beat_tolerance_ms']} ms")
+
+
+@gate("sfx_no_speech_mask")
+def sfx_no_speech_mask(c: GateContext):
+    """SFX must not overlap with speech words from the transcript (SFX never masks speech)."""
+    plan = c.plan_after
+    sfx = [x for x in plan.sounds if x.kind == "sfx" and not x.muted]
+    if not sfx:
+        return skip("sfx_no_speech_mask", "no sound effects placed")
+    # Gather all speech word spans from transcripts
+    word_spans: list[tuple[int, int]] = []
+    for asset_id, tr in (c.transcripts or {}).items():
+        if tr is None or tr.is_placeholder or not tr.words:
+            continue
+        for w in tr.words:
+            word_spans.append((w.start_ms, w.end_ms))
+    if not word_spans:
+        return skip("sfx_no_speech_mask", "no speech words in transcript")
+    problems: list[str] = []
+    for x in sfx:
+        for ws, we in word_spans:
+            if x.start_ms < we and ws < x.start_ms + x.duration_ms:
+                problems.append(f"{x.id} overlaps speech at {ws}-{we} ms")
+                break
+    if problems:
+        return bad("sfx_no_speech_mask", f"{len(problems)} SFX mask speech", "SFX never mask speech", "; ".join(problems[:3]))
+    return ok("sfx_no_speech_mask", f"{len(sfx)} SFX never mask speech")
+
+
+@gate("music_mood_match")
+def music_mood_match(c: GateContext):
+    """Music BPM matches the brief mood (punchy = fast, calm = slow, balanced = medium)."""
+    plan = c.plan_after
+    au = plan.audio
+    if not au.music_asset_id:
+        return skip("music_mood_match", "no music bed")
+    aid = au.music_asset_id
+    try:
+        music = c.project.asset(aid)
+    except KeyError:
+        return bad("music_mood_match", f"music asset {aid} is missing")
+    g = c.project.load_beats(aid)
+    if not g or not g.beats_ms:
+        return skip("music_mood_match", "no measured beat grid for music")
+    # Estimate BPM from beat grid
+    beats = g.beats_ms
+    if len(beats) < 2:
+        return skip("music_mood_match", "not enough beats to measure BPM")
+    intervals = [beats[i + 1] - beats[i] for i in range(len(beats) - 1) if beats[i + 1] > beats[i]]
+    if not intervals:
+        return skip("music_mood_match", "no valid beat intervals")
+    avg_interval = sum(intervals) / len(intervals)
+    bpm = 60000.0 / avg_interval if avg_interval > 0 else 0
+    # Brief style → expected BPM range
+    style = (plan.brief.style or "balanced").lower() if plan.brief else "balanced"
+    if style == "punchy":
+        lo, hi = 100, 200
+    elif style == "calm":
+        lo, hi = 60, 100
+    else:  # balanced
+        lo, hi = 90, 140
+    if bpm < lo:
+        return bad("music_mood_match", f"BPM {bpm:.0f} too slow for {style} style", f">= {lo} BPM")
+    if bpm > hi:
+        return bad("music_mood_match", f"BPM {bpm:.0f} too fast for {style} style", f"<= {hi} BPM")
+    return ok("music_mood_match", f"BPM {bpm:.0f} matches {style} style", f"{lo}-{hi} BPM")

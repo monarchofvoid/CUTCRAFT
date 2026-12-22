@@ -8,10 +8,11 @@ from cutcraft.agents.base import AgentContext
 from cutcraft.agents.gates import GATES, GateContext
 from cutcraft.agents.registry import get_registry
 from cutcraft.agents.sound_designer import gates as _sound_gates  # noqa: F401  (registers the gates)
+from cutcraft.agents.sound_designer.gates import sfx_no_speech_mask, music_mood_match
 from cutcraft.agents.sound_designer.impl import SoundDesigner, _candidates
 from cutcraft.core.migrations import migrate_plan
 from cutcraft.core.ops import OpContext, OpError, execute
-from cutcraft.core.schemas import BeatGrid, Clip, EditPlan, MediaAsset
+from cutcraft.core.schemas import BeatGrid, Clip, EditPlan, MediaAsset, SoundItem, Transcript, Word
 from cutcraft.core.store import Workspace
 from cutcraft.core.timebase import layout
 from cutcraft.intent.revision import classify
@@ -97,7 +98,11 @@ def test_agent_places_snapped_hits_and_the_gates_pass(tmp_path):
     plan = _plan(music.asset_id, bed=True)
     out = _run(plan, project, [{"change_type": "audio.sfx", "params": {}}])
     graded = _apply(plan, out, project)
-    assert graded.sounds and all(x.kind == "sfx" for x in graded.sounds)
+    sfx = [x for x in graded.sounds if x.kind == "sfx"]
+    music_items = [x for x in graded.sounds if x.kind == "music"]
+    assert sfx and all(x.kind == "sfx" for x in sfx)
+    # Section-aware music: hook section (clip 0, role="hook") gets a music track with reduced gain
+    assert music_items and all(x.gain_db < plan.audio.music_gain_db for x in music_items)
     for name in ("music_fits_duration", "sfx_density_ok", "license_ok", "beat_aligned_hits"):
         result = _gate(name, plan, graded, project)
         assert result.status in ("passed", "skipped"), (name, result)
@@ -105,7 +110,7 @@ def test_agent_places_snapped_hits_and_the_gates_pass(tmp_path):
     assert grid and grid.beats_ms
     names = {a.asset_id: a.original_filename[4:-4] for a in project.assets()}
     assert all(min(abs((x.start_ms + x.duration_ms if names[x.asset_id] in END_ALIGNED else x.start_ms) - b)
-                   for b in grid.beats_ms) <= RULES["beat_tolerance_ms"] for x in graded.sounds)
+                   for b in grid.beats_ms) <= RULES["beat_tolerance_ms"] for x in sfx)
 
 
 def test_beat_sync_snaps_a_placed_hit_and_starts_the_bed_on_a_beat(tmp_path):
@@ -189,3 +194,53 @@ def test_sound_design_is_scheduled_and_stays_opt_in():
     from cutcraft.orchestrator.master import load_template
 
     assert "sound_designer" not in [t["agent"] for t in load_template("shorts_talking_head")["tasks"]]
+
+
+# ------------------------------------------------------------------------------------------------ R5.4 sound design upgrade
+def test_sfx_no_speech_mask_gate():
+    project = _Stub(
+        [_asset("s", "sfx", "sfx_whoosh.wav", 900)],
+        BeatGrid(asset_id="s", bpm=120.0, beats_ms=list(range(0, 6001, 500)), provider="onset_dp"),
+    )
+    # Transcript with speech words at 500-1500 ms
+    tr = Transcript(
+        asset_id="s",
+        language="en",
+        words=[
+            Word(text="hello", start_ms=500, end_ms=1000),
+            Word(text="world", start_ms=1100, end_ms=1500),
+        ],
+    )
+    project._tr = tr
+
+    plan = _plan("s")
+    # SFX overlapping speech (500-1500 ms) -> should fail
+    masked = plan.model_copy(update={"sounds": [SoundItem(id="s0", asset_id="s", kind="sfx", start_ms=700, duration_ms=400)]})
+    ctx = GateContext(project=project, task={}, plan_before=plan, plan_after=masked, output=None, rules=RULES, transcripts={"s": tr})
+    assert sfx_no_speech_mask(ctx).status == "failed"
+    # SFX not overlapping speech (2000-2500 ms) -> should pass
+    clear = plan.model_copy(update={"sounds": [SoundItem(id="s0", asset_id="s", kind="sfx", start_ms=2000, duration_ms=400)]})
+    ctx2 = GateContext(project=project, task={}, plan_before=plan, plan_after=clear, output=None, rules=RULES, transcripts={"s": tr})
+    assert sfx_no_speech_mask(ctx2).status == "passed"
+
+
+def test_music_mood_match_gate():
+    project = _Stub(
+        [_asset("m", "music", "bed.wav", 60000)],
+        BeatGrid(asset_id="m", bpm=120.0, beats_ms=list(range(0, 60000, 500)), provider="onset_dp"),
+    )
+
+    # Punchy style expects BPM >= 100 -> 120 BPM passes
+    plan = _plan("m", bed=True)
+    plan.brief = plan.brief.model_copy(update={"style": "punchy"})
+    assert _gate("music_mood_match", plan, plan, project).status == "passed"
+
+    # Calm style expects BPM <= 100 -> 120 BPM fails
+    plan2 = _plan("m", bed=True)
+    plan2.brief = plan2.brief.model_copy(update={"style": "calm"})
+    assert _gate("music_mood_match", plan2, plan2, project).status == "failed"
+
+    # No music -> skip
+    plan3 = _plan("m", bed=True)
+    plan3.audio = plan3.audio.model_copy(update={"music_asset_id": None})
+    assert _gate("music_mood_match", plan3, plan3, project).status == "skipped"
