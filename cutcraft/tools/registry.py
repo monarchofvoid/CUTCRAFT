@@ -538,7 +538,7 @@ def _qa_suite(project, p: QASuiteIn, ctx):
     from ..intent.ledger import load_ledger
     from ..qa.suite import build_baseline, run_qa
 
-    plan = project.plan_v3()
+    plan = project.plan()
     base = build_baseline(project, p.baseline_revision, p.scope_clip_ids, p.whole, p.change_types)
     return run_qa(project, plan, _manifest(project, p.render_id), load_ledger(project), base, p.cycle).model_dump()
 

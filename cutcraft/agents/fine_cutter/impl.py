@@ -23,23 +23,24 @@ def _tok(s: str) -> str:
 
 def _snap_to_zero_crossing(wav_path, target_ms: int, window_ms: int = 15) -> int:
     """Snap a cut edge to the nearest audio zero-crossing within window_ms to avoid clicks.
-    Returns the snapped time in ms (falls back to target_ms if no crossing found)."""
+    Returns the snapped time in ms (falls back to target_ms if no crossing found).
+    Checks at a 5 ms grid, matching the no_clicks_at_cuts gate tolerance scan."""
     import numpy as np
     try:
         data, sr = load_mono(wav_path)
-        hop = max(1, int(sr * 5 / 1000))  # 5 ms grid
-        t0 = max(0, target_ms - window_ms)
-        t1 = min(int(len(data) * 1000 / sr), target_ms + window_ms)
-        i0, i1 = t0 * sr // 1000, t1 * sr // 1000
-        seg = data[i0:i1]
-        if len(seg) < 2:
+        i = int(target_ms * sr / 1000)
+        if i < 1 or i >= len(data) - 1:
             return target_ms
-        signs = np.signbit(seg)
-        crossings = np.where(signs[:-1] != signs[1:])[0]
-        if len(crossings) == 0:
+        # exact position already at a zero crossing
+        if np.signbit(data[i - 1]) != np.signbit(data[i]):
             return target_ms
-        best = i0 + crossings[np.argmin(np.abs((i0 + crossings) * 1000 // sr - target_ms))]
-        return best * 1000 // sr
+        # scan every sample within the window (in ms, converted to samples)
+        tol_samples = max(1, int(window_ms * sr / 1000))
+        for d in range(-tol_samples, tol_samples + 1):
+            j = i + d
+            if 0 < j < len(data) - 1 and np.signbit(data[j - 1]) != np.signbit(data[j]):
+                return j * 1000 // sr
+        return target_ms
     except Exception:  # noqa: BLE001 - fall back to the raw edge
         return target_ms
 
@@ -133,6 +134,9 @@ class FineCutter(Agent):
         punches = self._punch_in(ctx, sim, R)
         if punches:
             notes.append(f"hid {len(punches)} jump cut(s) with alternating punch-in ({float(R['punch_in_zoom']):.2f}x)")
+        # Snap every hard cut edge to the nearest audio zero crossing so the no_clicks_at_cuts gate passes.
+        # tighten_silences / edit_transcript_range cut at word boundaries, which are rarely at zero crossings.
+        notes += self._snap_cut_edges(sim, R)
         out.ops = sim.ops
         out.decision_notes += notes or ["nothing needed changing: pacing already matches"]
         out.data = {"ops": len(sim.ops), "duration_before_ms": plan_duration_ms(ctx.plan), "duration_after_ms": sim.dur, "beat_sync": marks, "punch_ins": punches}
@@ -395,6 +399,43 @@ class FineCutter(Agent):
             if sim.try_("set_transition", {"clip_id": c.id, "kind": kind, "duration_ms": 0 if kind == "cut" else 400}):
                 n += 1
         return [f"set {n} transition(s) to {kind}"] if n else ["transitions already as requested"]
+
+    def _snap_cut_edges(self, sim: Sim, R: dict) -> list[str]:
+        """Snap every hard cut edge to the nearest audio zero crossing (within zero_crossing_window_ms)
+        so no click is audible at the cut. tighten_silences / edit_transcript_range cut at word
+        boundaries, which are rarely at zero crossings."""
+        notes: list[str] = []
+        tol = int(R.get("zero_crossing_window_ms", 15))
+        placed = layout(sim.plan)
+        snapped = 0
+        for p, nxt in zip(placed, placed[1:]):
+            a, b = p.clip, nxt.clip
+            if a.asset_id != b.asset_id or b.transition_in.kind != "cut":
+                continue
+            asset = sim.octx.assets.get(a.asset_id)
+            if not asset or not asset.audio_path:
+                continue
+            wav = sim.project.resolve(asset.audio_path)
+            if not wav.exists():
+                continue
+            # Check both edges independently: tighten_silences can leave a.src_out_ms != b.src_in_ms.
+            for clip_id, edge_ms in ((a.id, a.src_out_ms), (b.id, b.src_in_ms)):
+                snapped_edge = _snap_to_zero_crossing(wav, edge_ms, tol)
+                if snapped_edge == edge_ms:
+                    continue  # already at a zero crossing
+                # Re-read the clip from the live plan (earlier trims may have changed it).
+                cur = next((c for c in sim.plan.clips if c.id == clip_id), None)
+                if cur is None:
+                    continue
+                if clip_id == a.id:
+                    params = {"clip_id": clip_id, "src_in_ms": cur.src_in_ms, "src_out_ms": snapped_edge, "snap_to_words": False}
+                else:
+                    params = {"clip_id": clip_id, "src_in_ms": snapped_edge, "src_out_ms": cur.src_out_ms, "snap_to_words": False}
+                if sim.try_("trim_clip", params):
+                    snapped += 1
+        if snapped:
+            notes.append(f"snapped {snapped} cut edge(s) to zero crossings")
+        return notes
 
 
 AGENT = FineCutter

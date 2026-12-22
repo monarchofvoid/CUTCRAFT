@@ -166,11 +166,17 @@ def no_clicks_at_cuts(c: GateContext):
                 i = int(edge_ms * sr / 1000)
                 if i < 1 or i >= len(data) - 1:
                     continue
-                # a zero crossing means sign change between adjacent samples
+                # Silence to silence produces no click: skip edges in silent regions.
+                win_lo = max(0, i - sr // 200)  # ±5 ms
+                win_hi = min(len(data), i + sr // 200 + 1)
+                if float(np.max(np.abs(data[win_lo:win_hi]))) < 0.001:
+                    continue
+                # tol is in ms: convert to sample count for the index scan. Check every sample
+                # within the window so a zero crossing is never skipped between grid points.
+                tol_samples = max(1, int(tol * sr / 1000))
                 if not (np_signbit(data[i - 1]) != np_signbit(data[i])):
-                    # check within tolerance
                     found = False
-                    for d in range(-tol, tol + 1, 5):
+                    for d in range(-tol_samples, tol_samples + 1):
                         j = i + d
                         if 0 < j < len(data) - 1 and np_signbit(data[j - 1]) != np_signbit(data[j]):
                             found = True

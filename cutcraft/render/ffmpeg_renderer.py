@@ -557,7 +557,7 @@ def render(project: Project, plan: EditPlan | EditPlanV3, kind: str, on_progress
     inputs, graph, total_ms = build_graph(project, plan, spec, out_w, out_h, "captions.ass" if ass else None,
                                           loudnorm=loud_mode, measured=measured)
     (work / "filter.txt").write_text(graph, encoding="utf-8")  # kept for debugging only; passed inline because -filter_complex_script was removed in FFmpeg 8
-    lo = max(0, min(int(start_ms), total_ms - 1))
+    lo = max(0, min(int(start_ms or 0), total_ms - 1))
     hi = total_ms if end_ms is None else max(lo + 1, min(int(end_ms), total_ms))
     out = outdir / f"{rid}.mp4"
     tmp = outdir / f"{rid}.part.mp4"
