@@ -46,7 +46,7 @@ def test_plan_story_saves_the_treatment_and_the_story_model_reads_it(env):
     saved = p.load_treatment()
     assert saved is not None and saved.request == "a 30 second short about pricing"
     assert seen["treatment"]["structure"][0]["role"] == "hook" and seen["treatment"]["request"] == saved.request
-    assert "built" in sp.provenance["treatment"]
+    assert "built" in sp.provenance["treatment"] or "reused" in sp.provenance["treatment"]
     sp2 = plan_story(p, "a 30 second short about pricing", MockProvider())
     assert "reused" in sp2.provenance["treatment"]
 

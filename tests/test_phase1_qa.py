@@ -1,7 +1,7 @@
 """QA logic: verdict rules, requirement checks, repair mapping, structural regression guard, visual fingerprint sensitivity."""
 import pytest
 
-from cutcraft.core.schemas import Clip, EditPlan, Transcript, Word
+from cutcraft.core.schemas import Clip, EditPlan, Transcript, Transition, Word
 from cutcraft.intent.models import Requirement, VerifySpec
 from cutcraft.qa.regression import Baseline, rights_for, structural_check
 from cutcraft.qa.repair import suggest_repairs
@@ -194,3 +194,60 @@ def test_transition_only_change_may_not_touch_clip_content():
     bad = ok.model_copy(deep=True)
     bad.clips[1] = bad.clips[1].model_copy(update={"src_out_ms": 10000})
     assert any("beyond its transition" in v for v in structural_check(b, bad))
+
+
+# ------------------------------------------------------------------------------------------------ new R4.8 QA metrics
+def test_flash_strobe_free_check():
+    """Flash/strobe detection reads from QC results."""
+    # QC says no strobe
+    c = _ctx(qc={"status": "passed", "checks": [{"name": "flash_strobe", "status": "passed", "details": "no flash/strobe detected"}]})
+    assert CHECKS["flash_strobe_free"](c, {"max_delta": 0.5}).status == "passed"
+
+    # QC says strobe detected
+    c = _ctx(qc={"status": "passed", "checks": [{"name": "flash_strobe", "status": "warning", "details": "3 strobe event(s) detected"}]})
+    assert CHECKS["flash_strobe_free"](c, {"max_delta": 0.5}).status == "failed"
+
+    # No QC data available
+    c = _ctx(qc={"status": "passed", "checks": []})
+    assert CHECKS["flash_strobe_free"](c, {"max_delta": 0.5}).status == "unverified"
+
+
+def test_jump_cut_rate_check():
+    """Jump-cut rate is cuts per minute within the limit."""
+    # 5 cuts in 30 seconds = 10 cuts/minute, within 12 limit
+    plan = EditPlan(project_id="p", clips=[
+        Clip(id="c1", asset_id="a", src_in_ms=0, src_out_ms=5000, transition_in=Transition()),
+        Clip(id="c2", asset_id="a", src_in_ms=5000, src_out_ms=10000, transition_in=Transition(kind="cut")),
+        Clip(id="c3", asset_id="a", src_in_ms=10000, src_out_ms=15000, transition_in=Transition(kind="cut")),
+        Clip(id="c4", asset_id="a", src_in_ms=15000, src_out_ms=20000, transition_in=Transition(kind="cut")),
+        Clip(id="c5", asset_id="a", src_in_ms=20000, src_out_ms=25000, transition_in=Transition(kind="cut")),
+        Clip(id="c6", asset_id="a", src_in_ms=25000, src_out_ms=30000, transition_in=Transition(kind="cut")),
+    ])
+    c = _ctx(plan)
+    assert CHECKS["jump_cut_rate"](c, {"max_cuts_per_minute": 12}).status == "passed"
+    assert "10.0 cuts/min" in CHECKS["jump_cut_rate"](c, {"max_cuts_per_minute": 12}).measured
+
+    # Too many cuts: 30 cuts in 30 seconds = 60 cuts/minute, exceeds limit
+    plan_many = EditPlan(project_id="p", clips=[
+        Clip(id=f"c{i}", asset_id="a", src_in_ms=i * 1000, src_out_ms=(i + 1) * 1000,
+             transition_in=Transition(kind="cut" if i > 0 else "cut"))
+        for i in range(30)
+    ])
+    c2 = _ctx(plan_many)
+    assert CHECKS["jump_cut_rate"](c2, {"max_cuts_per_minute": 12}).status == "failed"
+
+
+def test_silence_run_check():
+    """Silence run check reads from QC results."""
+    # QC says no long silences
+    c = _ctx(qc={"status": "passed", "checks": [{"name": "audio_holes", "status": "passed", "details": ""}]})
+    assert CHECKS["silence_run_max"](c, {"max_silence_s": 2.0}).status == "passed"
+
+    # QC says long silence detected
+    c = _ctx(qc={"status": "passed", "checks": [{"name": "audio_holes", "status": "warning", "details": "silence from 5.0s for 3.5s"}]})
+    assert CHECKS["silence_run_max"](c, {"max_silence_s": 2.0}).status == "failed"
+
+    # No QC data available
+    c = _ctx(qc={"status": "passed", "checks": []})
+    assert CHECKS["silence_run_max"](c, {"max_silence_s": 2.0}).status == "unverified"
+

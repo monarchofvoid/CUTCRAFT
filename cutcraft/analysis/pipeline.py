@@ -238,6 +238,15 @@ def stage_align(project: Project, asset, force: bool = False) -> tuple[dict, boo
             atomic_write_json(project.analysis_path(f"transcript_{asset.asset_id}.json"), new_t.model_dump())
             _unmark(project, asset.asset_id, "diar")  # speaker turns/labels follow the moved edges
             _unmark(project, asset.asset_id, "langid")  # language spans follow the moved edges
+        t = new_t  # use aligned words for event linking below
+    # Link breath/lip-smack/emphasis events to nearby words once the transcript exists.
+    ev_path = project.analysis_path(f"audio_events_{asset.asset_id}.json")
+    ev_report = read_json(ev_path, None)
+    if ev_report and t is not None and not t.is_placeholder and t.words:
+        linked = audio_events_mod.link_events_to_words(ev_report.get("events", []), t.words)
+        ev_report["events"] = linked
+        ev_report["words_linked"] = sum(1 for ev in linked if ev.get("word_ids"))
+        atomic_write_json(ev_path, ev_report)
     atomic_write_json(project.analysis_path(f"align_{asset.asset_id}.json"), report)
     _mark(project, asset.asset_id, "align")
     return report, False

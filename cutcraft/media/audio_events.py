@@ -158,3 +158,30 @@ def detect_events(wav: Path, duration_ms: int = 0) -> dict:
     counts = {k: sum(1 for e in events if e["type"] == k) for k in EVENT_TYPES}
     return {"provider": PROVIDER, "duration_ms": total_ms, "events": events, "counts": counts,
             "floor_db": round(floor, 1), "loud_db": round(loud, 1)}
+
+
+def link_events_to_words(events: list[dict], words) -> list[dict]:
+    """Attach each audio event to the word(s) it overlaps or immediately follows/precedes.
+
+    An event is linked to a word when they overlap in time, or when the event starts within
+    `LINK_MS` after a word ends (likely a breath after that word) or ends within `LINK_MS`
+    before a word starts (likely a breath/lip-smack before that word). Returns a new list with
+    a ``word`` field (the word text) and ``word_ids`` (word indices) added to each event.
+    Shortcut: a breath longer than LINK_MS that spans a word boundary is linked to both
+    surrounding words; unlinked events keep ``word: None``.
+    """
+    LINK_MS = 200
+    out = []
+    for ev in events:
+        s, e = ev["start_ms"], ev["end_ms"]
+        linked: list[int] = []
+        for i, w in enumerate(words):
+            ws, we = w.start_ms, w.end_ms
+            # overlap, or event immediately adjacent to the word
+            if s < we and e > ws:
+                linked.append(i)
+            elif abs(s - we) <= LINK_MS or abs(e - ws) <= LINK_MS:
+                linked.append(i)
+        out.append(dict(ev, word=words[linked[0]].text if linked else None,
+                        word_ids=linked))
+    return out

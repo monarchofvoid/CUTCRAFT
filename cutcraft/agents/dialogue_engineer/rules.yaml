@@ -12,3 +12,4 @@ max_gain_db: 6.0
 min_gain_step_db: 1.0
 level_spread_db: 3.0
 peak_ceiling_db: -0.5
+spectral_flatness_delta: 0.15   # max spectral flatness increase from denoising/dereverb

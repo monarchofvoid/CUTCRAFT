@@ -73,6 +73,24 @@ def run_qc(project: Project, plan: EditPlan | EditPlanV3, manifest: dict) -> QCR
     elif plan.captions.enabled:
         add("subtitle_bounds", "warning", "captions are on but no caption track was produced (no real transcript)")
 
+    # Flash/strobe detection: measure luminance variance between consecutive frames
+    strobe_count = 0
+    try:
+        r = ffmpeg(["-i", str(path), "-an", "-vf", "signalstats", "-f", "null", "-"])
+        yavgs: list[float] = []
+        for line in r.stderr.splitlines():
+            m = re.search(r"YAVG:\s*([0-9.]+)", line)
+            if m:
+                yavgs.append(float(m.group(1)))
+        for i in range(1, len(yavgs)):
+            if abs(yavgs[i] - yavgs[i - 1]) / max(yavgs[i - 1], 1e-6) > 0.5:  # >50% luminance change = flash
+                strobe_count += 1
+    except FFmpegError:
+        pass  # signalstats not available; skip flash detection
+    add("flash_strobe", "warning" if strobe_count > 0 else "passed", f"{strobe_count} strobe/flash event(s) detected" if strobe_count else "")
+    if strobe_count > 0:
+        fixes.append("Rapid brightness changes (flash/strobe) detected: consider softening rapid exposure or color changes.")
+
     ctx = ops.OpContext(assets={x.asset_id: x for x in project.assets()}, transcripts=project.transcripts())
     cut_words: list[str] = []
     if isinstance(plan, EditPlanV3):

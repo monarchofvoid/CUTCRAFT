@@ -15,6 +15,7 @@ from cutcraft.analysis.pipeline import stage_align, stage_derive
 from cutcraft.core.schemas import Transcript, Word
 from cutcraft.core.store import Workspace, atomic_write_json, read_json
 from cutcraft.media import align, ingest
+from cutcraft.media.audio_events import link_events_to_words
 from cutcraft.tools.registry import ToolBelt
 
 BURSTS = [(200, 600), (1000, 1400), (1800, 2500)]
@@ -70,6 +71,42 @@ def test_interior_word_boundary_inside_one_speech_run_is_left_alone(tmp_path):
     aligned, report = align.align_transcript(wav, _transcript(words))
     assert [(w.start_ms, w.end_ms) for w in aligned.words] == [(300, 600), (600, 900)]
     assert report["edges_snapped"] == 2 and report["words_shifted"] == 2
+
+
+def test_acoustic_forced_alignment_snaps_inner_word_edges(tmp_path):
+    """R3.3: inner word edges inside one speech run snap to measured energy dips,
+    not just pause-adjacent transitions."""
+    sr = 16000
+    total_ms = 1200
+    n = sr * total_ms // 1000
+    t = np.arange(n) / sr
+    x = np.zeros(n, dtype=np.float64)
+    # speech region 300-900 with a 15ms quiet dip at 585-600 (below MIN_GAP_MS, so merged)
+    x[sr * 300 // 1000:sr * 585 // 1000] = 0.4 * np.sin(2 * np.pi * 440 * t[sr * 300 // 1000:sr * 585 // 1000])
+    x[sr * 585 // 1000:sr * 600 // 1000] = 0.03 * np.sin(2 * np.pi * 440 * t[sr * 585 // 1000:sr * 600 // 1000])
+    x[sr * 600 // 1000:sr * 900 // 1000] = 0.4 * np.sin(2 * np.pi * 440 * t[sr * 600 // 1000:sr * 900 // 1000])
+    wav = tmp_path / "dip.wav"
+    pcm = (x * 32767).astype(np.int16)
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+
+    # one region 300-900, interior boundary at 600 marked by the dip
+    assert align.speech_regions(wav) == [(300, 900)]
+    words = [Word(text="one", start_ms=300, end_ms=620), Word(text="two", start_ms=620, end_ms=900)]
+    before = align.measure(wav, words)
+    assert before["silent_words"] == 0  # both words inside the region
+    aligned, report = align.align_transcript(wav, _transcript(words))
+    # interior boundary snapped from 620 to the dip (~590-600), within MAX_SHIFT_MS
+    assert abs(aligned.words[0].end_ms - 600) <= 30, aligned.words
+    assert abs(aligned.words[1].start_ms - 600) <= 30, aligned.words
+    # both edges moved to the same dip (shared boundary)
+    assert aligned.words[0].end_ms == aligned.words[1].start_ms
+    assert report["edges_snapped"] >= 2  # at least the two interior edges
+    after = align.measure(wav, aligned.words)
+    assert after["median_error_ms"] <= 5  # boundary error now at the dip
 
 
 def test_align_skips_placeholder_and_continuous_audio(tmp_path):
@@ -159,3 +196,28 @@ def test_gate_fails_on_unaligned_or_silent_words_and_passes_after_alignment(tmp_
     assert res.status == "failed" and res.measured == "speech.wav: 1 word(s) in silence"
     assert _gate(proj, _transcript(_words(), placeholder=True), rules).status == "skipped"
     assert _gate(_Proj(tmp_path / "missing.wav"), aligned, rules).status == "skipped"
+
+
+def test_link_events_to_words_matches_overlaps_and_adjacency():
+    """Audio events link to words they overlap or sit immediately beside."""
+    words = [Word(text="hello", start_ms=0, end_ms=500, prob=0.9),
+             Word(text="world", start_ms=600, end_ms=1100, prob=0.9)]
+    events = [
+        {"type": "breath", "start_ms": 450, "end_ms": 550, "duration_ms": 100},   # overlaps both words
+        {"type": "lip_smack", "start_ms": 1120, "end_ms": 1180, "duration_ms": 60},  # right after "world"
+        {"type": "emphasis", "start_ms": 200, "end_ms": 400, "duration_ms": 200},  # inside "hello"
+        {"type": "breath", "start_ms": 5000, "end_ms": 5200, "duration_ms": 200},  # no nearby word
+    ]
+    linked = link_events_to_words(events, words)
+    assert linked[0]["word"] == "hello" and set(linked[0]["word_ids"]) == {0, 1}
+    assert linked[1]["word"] == "world" and linked[1]["word_ids"] == [1]
+    assert linked[2]["word"] == "hello" and set(linked[2]["word_ids"]) == {0, 1}
+    assert linked[3]["word"] is None and linked[3]["word_ids"] == []
+
+
+def test_link_events_to_words_empty_inputs():
+    """Empty events or words return empty/unchanged results."""
+    words = [Word(text="a", start_ms=0, end_ms=100, prob=0.9)]
+    assert link_events_to_words([], []) == []
+    linked = link_events_to_words([{"type": "breath", "start_ms": 0, "end_ms": 50, "duration_ms": 50}], words)
+    assert linked[0]["word"] == "a"

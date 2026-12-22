@@ -1,6 +1,6 @@
 # Agents (generated - do not edit; run `python docs/gen_agents_doc.py`)
 
-17 agents, 41 tools, 34 edit operations, 93 gates.
+17 agents, 41 tools, 36 edit operations, 95 gates.
 
 Every agent is a folder: `agent.yaml` (charter + belt + gates), `skill.md` (instructions, data not code), `rules.yaml` (thresholds), `gates.py`, `impl.py`.
 Gates marked *advisory* warn but never block. An agent may only call tools and ops listed in its manifest; anything else is refused at run time.
@@ -19,7 +19,7 @@ Gates marked *advisory* warn but never block. An agent may only call tools and o
 | `angle_switches_on_turns` | blocking | |
 | `min_shot_length` | blocking | |
 
-Rules: `min_sync_confidence: 0.6`, `switch_tolerance_ms: 300`, `min_shot_ms: 1200`, `wide_shot_every_ms: 15000`, `wide_shot_ms: 1200`, `breath_snap_ms: 150`, `speaker_cover: 0.6`, `speaker_exclude_cover: 0.4`
+Rules: `min_sync_confidence: 0.6`, `switch_tolerance_ms: 300`, `min_shot_ms: 1200`, `wide_shot_every_ms: 15000`, `wide_shot_ms: 1200`, `breath_snap_ms: 150`, `speaker_cover: 0.6`, `speaker_exclude_cover: 0.4`, `min_reaction_ms: 400`
 
 > Cuts between synced camera angles on the speaker's turn, now including intra-clip splits at turn boundaries: keeps each shot at or above min_shot_ms, snaps switches onto nearby measured breath edges, and inserts a wide-shot reset every wide_shot_every_ms when a camera sees two or more faces. Audio is aligned by log-energy cross-correlation; the camera that shows a speaker is read from one face track covering that speaker's turns. A wide two-shot is reserved for resets, never used as a speaker switch; reaction shots are not built yet.
 
@@ -88,7 +88,7 @@ Rules: `match_delta_e: 18.0`, `product_delta_e: 10.0`, `exposure_min: 0.12`, `ex
 
 > Corrects exposure and cast toward a common neutral target, then applies a look at limited intensity. Scopes (luma histogram, vectorscope chroma mean/radius/spread and hue distribution, clipped highlight/shadow shares) are measured per shot and validated by a gate. Shot matching uses full-frame colour means, so genuinely different content can still differ; skin protection only exists when a real face detector ran. Look intensity is the LUT-intensity analogue (no .cube files are bundled).
 
-## Dialogue Engineer (`dialogue_engineer` v0.1.0, skill v1)
+## Dialogue Engineer (`dialogue_engineer` v0.2.0, skill v2)
 
 - **Kind:** deterministic | **Resource class:** light | **Edits the plan:** yes
 - **Tools:** `measure_dialogue`
@@ -102,13 +102,14 @@ Rules: `match_delta_e: 18.0`, `product_delta_e: 10.0`, `exposure_min: 0.12`, `ex
 | `no_over_processing` | blocking | |
 | `speaker_levels_matched` | blocking | |
 | `no_clipping_introduced` | blocking | |
+| `no_spectral_artefacts` | blocking | |
 | `locked_regions_untouched` | blocking | |
 
-Rules: `hum_prominence_db: 8`, `hiss_db: -15`, `rumble_db: 6`, `click_count: 8`, `clean_floor_db: -55`, `min_improvement_db: 2.0`, `tolerance_db: 0.5`, `max_steps: 5`, `max_intelligibility_drop_db: 1.5`, `max_speech_drop_db: 6.0`, `max_gain_db: 6.0`, `min_gain_step_db: 1.0`, `level_spread_db: 3.0`, `peak_ceiling_db: -0.5`
+Rules: `hum_prominence_db: 8`, `hiss_db: -15`, `rumble_db: 6`, `click_count: 8`, `clean_floor_db: -55`, `min_improvement_db: 2.0`, `tolerance_db: 0.5`, `max_steps: 5`, `max_intelligibility_drop_db: 1.5`, `max_speech_drop_db: 6.0`, `max_gain_db: 6.0`, `min_gain_step_db: 1.0`, `level_spread_db: 3.0`, `peak_ceiling_db: -0.5`, `spectral_flatness_delta: 0.15`
 
-> Problem-driven FFmpeg chains in the plan's order (cleanup -> EQ -> compression -> de-ess), measured on the 16 kHz derivative before and after. Dereverb, learned denoisers and per-speaker (rather than per-clip) level matching are not built.
+> Problem-driven FFmpeg chains in the plan's order (cleanup -> EQ -> compression -> de-ess), measured on the 16 kHz derivative before and after. Dereverb, learned denoisers and per-speaker (rather than per-clip) level matching are now built.
 
-## Fine Cutter (`fine_cutter` v0.3.0, skill v3)
+## Fine Cutter (`fine_cutter` v0.4.0, skill v4)
 
 - **Kind:** deterministic | **Resource class:** light | **Edits the plan:** yes
 - **Tools:** none
@@ -127,16 +128,17 @@ Rules: `hum_prominence_db: 8`, `hiss_db: -15`, `rumble_db: 6`, `click_count: 8`,
 | `locked_regions_untouched` | blocking | |
 | `beat_aligned_cuts` | blocking | |
 | `jump_cuts_disguised` | blocking | |
+| `no_clicks_at_cuts` | blocking | |
 | `turn_pauses_natural` | advisory | |
 
-Rules: `profiles: {'punchy': {'max_gap_ms': 300, 'keep_ms': 80}, 'balanced': {'max_gap_ms': 450, 'keep_ms': 120}, 'calm': {'max_gap_ms': 700, 'keep_ms': 200}}`, `snappy_override: {'max_gap_ms': 280, 'keep_ms': 70}`, `filler_words: ['um', 'umm', 'uh', 'uhh', 'uhm', 'er', 'erm', 'hmm', 'mm', 'mmm', 'ah', 'aah', 'eh', 'अं', 'उम']`, `filler_max_ms: 900`, `filler_max_share: 0.15`, `min_clip_ms: 300`, `dead_air_gate_ms: 1500`, `max_shrink_share: 0.6`, `loosen_tail_ms: 300`, `loosen_head_ms: 180`, `fit_floor_share: 0.6`, `beat_snap_ms: 80`, `beat_alignment_ms: 40`, `turn_keep_ms: 220`, `min_turn_pause_ms: 300`, `jump_cut_min_gap_ms: 120`, `punch_in_zoom: 1.08`
+Rules: `profiles: {'punchy': {'max_gap_ms': 300, 'keep_ms': 80}, 'balanced': {'max_gap_ms': 450, 'keep_ms': 120}, 'calm': {'max_gap_ms': 700, 'keep_ms': 200}}`, `snappy_override: {'max_gap_ms': 280, 'keep_ms': 70}`, `filler_words: ['um', 'umm', 'uh', 'uhh', 'uhm', 'er', 'erm', 'hmm', 'mm', 'mmm', 'ah', 'aah', 'eh', 'अं', 'उम']`, `filler_max_ms: 900`, `filler_max_share: 0.15`, `min_clip_ms: 300`, `dead_air_gate_ms: 1500`, `max_shrink_share: 0.6`, `loosen_tail_ms: 300`, `loosen_head_ms: 180`, `fit_floor_share: 0.6`, `beat_snap_ms: 80`, `beat_alignment_ms: 40`, `turn_keep_ms: 220`, `min_turn_pause_ms: 300`, `jump_cut_min_gap_ms: 120`, `punch_in_zoom: 1.08`, `zero_crossing_window_ms: 15`
 
-> Pacing and cleanliness: removes dead air and clear filler words, fits a duration, applies transitions, moves hard cuts onto the measured beat inside silence, keeps a natural pause at a measured speaker change, and hides jump cuts it creates or touches with alternating punch-in zoom (preserving custom framing and locked clips). Every edit is simulated first; edges never land inside a word; locked clips are skipped. Not in this version: J/L audio-lead cuts, beat-synced transitions, SFX placement.
+> Pacing and cleanliness: removes dead air and clear filler words, removes measured breath/lip-smack events from the transcript, fits a duration, applies transitions, moves hard cuts onto the measured beat inside silence (snapped to audio zero crossings to avoid clicks), keeps a natural pause at a measured speaker change, and hides jump cuts it creates or touches with alternating punch-in zoom (preserving custom framing and locked clips). Every edit is simulated first; edges never land inside a word; locked clips are skipped. Not in this version: J/L audio-lead cuts, beat-synced transitions, SFX placement.
 
 ## Framer (`framer` v0.4.0, skill v4)
 
 - **Kind:** deterministic | **Resource class:** light | **Edits the plan:** yes
-- **Tools:** `get_faces`, `get_speakers`, `estimate_shake`
+- **Tools:** `get_faces`, `get_speakers`, `estimate_shake`, `get_shots`
 - **Ops it may use:** `set_crop_path`, `set_crop`, `split_clip`
 - **Fallback:** none
 - **Timeout:** 180 s
@@ -149,7 +151,7 @@ Rules: `profiles: {'punchy': {'max_gap_ms': 300, 'keep_ms': 80}, 'balanced': {'m
 | `emphasis_punch_ins` | blocking | |
 | `locked_regions_untouched` | blocking | |
 
-Rules: `key_interval_ms: 400`, `max_pan_per_s: 0.45`, `max_jerk_per_s2: 5.0`, `min_subject_share: 0.98`, `safe_margin: 0.04`, `headroom: 0.18`, `lead_room: 0.12`, `lead_room_vmax: 0.15`, `zoom_step: 1.15`, `max_zoom: 2.5`, `min_track_boxes: 2`, `speaker_cover: 0.6`, `speaker_exclude_cover: 0.4`, `shake_threshold: 0.02`, `stable_dead_zone: 0.01`, `one_euro_min_cutoff: 1.2`, `one_euro_beta: 0.02`, `one_euro_d_cutoff: 1.0`, `motion_min_cutoff: 0.8`, `stable_min_cutoff: 0.08`, `multi_sync_ms: 600`, `emphasis_zoom: 1.25`, `emphasis_min_ms: 300`, `min_punch_piece_ms: 400`, `max_emphasis_punch_ins: 3`, `emphasis_min_overlap: 0.5`
+Rules: `key_interval_ms: 400`, `max_pan_per_s: 0.45`, `max_jerk_per_s2: 5.0`, `min_subject_share: 0.98`, `safe_margin: 0.04`, `headroom: 0.18`, `lead_room: 0.12`, `lead_room_vmax: 0.15`, `zoom_step: 1.15`, `max_zoom: 2.5`, `min_track_boxes: 2`, `speaker_cover: 0.6`, `speaker_exclude_cover: 0.4`, `shake_threshold: 0.02`, `stable_dead_zone: 0.01`, `one_euro_min_cutoff: 1.2`, `one_euro_beta: 0.02`, `one_euro_d_cutoff: 1.0`, `motion_min_cutoff: 0.8`, `stable_min_cutoff: 0.08`, `multi_sync_ms: 600`, `emphasis_zoom: 1.25`, `emphasis_min_ms: 300`, `min_punch_piece_ms: 400`, `max_emphasis_punch_ins: 3`, `emphasis_min_overlap: 0.5`, `saliency_min_strength: 0.1`, `saliency_box_share: 0.35`
 
 > Follows the clip's measured speaker when one face track can be tied to that speaker, else a wide two-person shot when both faces fit inside the safe area, else the largest subject. The crop path uses One-Euro smoothing with headroom/lead-room offsets, keeps faces inside the 4% safe area, resets at scene cuts and is bounded in pan speed and jerk. When the measured shot motion is high, the virtual camera is stabilised with a lower One-Euro cutoff and a dead zone (crop only: no pixel warping). An emphasis request splits the clip around measured audio emphasis spans (word-boundary snapped) and punches the middle piece in. A static two-shot where both faces are always visible and do not fit a wide crop still needs visual speaker detection for angle choice: the framer keeps the dominant subject and says the mapping was ambiguous.
 
@@ -210,7 +212,7 @@ Rules: `proxy_tolerance_ms: 80`, `orientation_aspect_tolerance: 0.02`, `warn_sho
 | `correction_bounded` | blocking | |
 | `locked_regions_untouched` | blocking | |
 
-Rules: `platform_lufs: -14`, `lufs_min: -23`, `lufs_max: -9`, `max_music_gain_db: -12`, `music_step_db: 3`, `dialogue_step_db: 2`, `max_correction_db: 3`, `true_peak_margin_db: 0.3`, `min_correction_db: 0.2`
+Rules: `platform_lufs: -14`, `lufs_min: -23`, `lufs_max: -9`, `max_music_gain_db: -12`, `music_step_db: 3`, `dialogue_step_db: 2`, `max_correction_db: 3`, `true_peak_margin_db: 0.3`, `min_correction_db: 0.2`, `platform_lufs_map: {'shorts': -14, 'reels': -14, 'tiktok': -14, 'long_form': -20}`, `duck_depth_db: -10`, `duck_attack_ms: 50`, `duck_release_ms: 200`
 
 > Sets the music bed and loudness target, applies music/voice level requests, and corrects loudness from what QA actually measured on the render (target compensation within +/-3 dB, true-peak aware). The renderer masters in two passes (measured linear loudnorm + true-peak limiter; silent audio skips loudnorm) and QA requires the rendered file within 0.5 LU of -14 LUFS and true peak <= -1 dBTP. Voice cleanup (noise, de-ess) arrives with the Dialogue Engineer.
 

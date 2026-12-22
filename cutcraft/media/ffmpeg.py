@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Callable, Optional
@@ -127,3 +128,49 @@ def ffmpeg_with_progress(args: list[str], total_ms: int, on_progress: Callable[[
         tail = " | ".join(x for x in dict.fromkeys([culprit, lines[-1] if lines else ""]) if x)
         raise FFmpegError(f"render failed ({proc.returncode}): {tail}", stderr)
     return stderr
+
+
+# Candidate hardware H.264 encoders in preference order. Hardware encoding is opt-in via
+# CUTCRAFT_HW_ENCODER; without it, libx264 is always used (avoids regressions where an
+# advertised encoder doesn't handle real content). Each call probes ffmpeg once (fast) so there
+# is no global cache to leak between tests.
+_HW_ENCODERS = ["h264_nvenc", "h264_amf", "h264_qsv", "h264_videotoolbox"]
+
+
+def _encoder_works(enc: str) -> bool:
+    """Smoke-test a hardware encoder by encoding 1 s of test video to null. Fast and safe."""
+    import subprocess
+    try:
+        r = run([
+            get_settings().ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc2=size=64x64:duration=1",
+            "-c:v", enc, "-f", "null", "-",
+        ], timeout=30)
+        return r.returncode == 0
+    except (FFmpegError, subprocess.TimeoutExpired, OSError):  # noqa: BLE001
+        return False
+
+
+def detect_hw_encoder(preferred: str | None = None) -> str | None:
+    """Return an available hardware H.264 encoder name, or None to use libx264.
+
+    Hardware encoding is opt-in: set ``CUTCRAFT_HW_ENCODER`` to a specific encoder name (or
+    ``auto`` to probe all candidates) to enable it. Without it, libx264 is used. Probes
+    `ffmpeg -encoders` and smoke-tests each candidate; the first one that actually encodes is
+    returned. Keeps the arg-array rule: no shell strings.
+    """
+    env_enc = os.environ.get("CUTCRAFT_HW_ENCODER")
+    if env_enc is None and preferred is None:
+        return None
+    preferred = preferred or env_enc
+    order = [e for e in _HW_ENCODERS] if preferred == "auto" else [preferred]
+    for enc in order:
+        try:
+            r = run([get_settings().ffmpeg, "-hide_banner", "-encoders"])
+            if enc not in r.stdout.split():
+                continue
+            if _encoder_works(enc):
+                return enc
+        except FFmpegError:  # ffmpeg missing or broken: stay on libx264
+            break
+    return None

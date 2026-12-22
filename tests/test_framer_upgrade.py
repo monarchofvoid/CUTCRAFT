@@ -1,20 +1,22 @@
 """Wave B framer upgrade: tracker identity, One-Euro smoothing, headroom/lead-room safe area, scene-cut resets,
 multi-person wide framing and Brain-requested emphasis punch-ins."""
 import json
+import tempfile
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from cutcraft.agents.base import AgentContext, AgentOutput
 from cutcraft.agents.framer import gates as _framer_gates  # noqa: F401  (registers the gates)
-from cutcraft.agents.framer.impl import _focus_point, _one_euro, plan_path
+from cutcraft.agents.framer.impl import _focus_point, _one_euro, plan_path, subject_track, visual_active_track, saliency_track
 from cutcraft.agents.framer.impl import Framer
 from cutcraft.agents.gates import GATES, GateContext
 from cutcraft.agents.registry import get_registry
 from cutcraft.core.ops import OpContext
-from cutcraft.core.schemas import (Clip, CropKey, CropSpec, EditPlan, FaceBox, FaceTrack, MediaAsset, OutputProfile, Scene,
-                                   Transcript, Word)
+from cutcraft.core.schemas import (Clip, CropKey, CropSpec, Diarisation, EditPlan, FaceBox, FaceTrack, MediaAsset,
+                                   OutputProfile, Scene, ShotInfo, SpeakerTurn, Transcript, Word)
 from cutcraft.core.store import Workspace
 from cutcraft.core.txn import execute_batch
 from cutcraft.intent.revision import classify
@@ -29,8 +31,10 @@ def _asset(width=1280, height=720, duration_ms=8000):
 
 
 class Stub:
-    def __init__(self, asset, tracks=None, scenes=None, diarisation=None):
+    def __init__(self, asset, tracks=None, scenes=None, diarisation=None, shots=None):
         self._asset, self.tracks, self.scenes, self._d = asset, tracks or [], scenes or [], diarisation
+        self._shots = shots or {}
+        self._tmp = Path(tempfile.mkdtemp(prefix="cutcraft_framer_test_"))
 
     def load_faces(self, asset_id):
         return ("yunet" if self.tracks else "none"), self.tracks
@@ -44,6 +48,17 @@ class Stub:
     def load_diarisation(self, asset_id):
         return self._d
 
+    def analysis_path(self, name):
+        return self._tmp / name
+
+    def load_shots(self, asset_id):
+        return self._shots.get(asset_id, ("none", []))
+
+    def assets(self):
+        return [self._asset]
+
+    def transcripts(self):
+        return {}
 
 def _ctx(plan, project, objective=None, rules=RULES):
     return AgentContext(project=project, run_id="r", task={"objective": objective or {}}, plan=plan, blackboard={}, toolbelt=None,
@@ -173,6 +188,163 @@ def test_two_person_shot_uses_a_wide_crop_and_resets_zoom_when_both_faces_fit():
     assert clip.crop.path[len(clip.crop.path) // 2].focus_x == pytest.approx(0.5, abs=0.05)
     assert _gate("subject_in_frame", res.plan, project).status == "passed"
     assert _gate("active_speaker_framed", res.plan, project).status == "skipped"
+
+
+# ------------------------------------------------------------------ visual active speaker
+def test_visual_active_track_maps_speaker_to_mouth_motion_track():
+    """visual_active_track returns the track the visual report mapped to the speaker, if visible in the clip."""
+    boxes_a = [FaceBox(t_ms=t, x=0.3, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 8001, 400)]
+    boxes_b = [FaceBox(t_ms=t, x=0.7, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 8001, 400)]
+    tracks = [FaceTrack(track_id="A", asset_id="a", boxes=boxes_a),
+              FaceTrack(track_id="B", asset_id="a", boxes=boxes_b)]
+    visual = {"provider": "mouth_motion", "speaker_tracks": {"S1": "A"}, "tracks": ["A", "B"],
+              "turns": [{"speaker": "S1", "start_ms": 0, "end_ms": 4000, "track_id": "A",
+                         "correlation": 0.8, "margin": 0.2, "ambiguous": False}]}
+    assert visual_active_track(tracks, visual, "S1", 0, 8000).track_id == "A"
+
+
+def test_visual_active_track_none_when_provider_is_none():
+    """visual_active_track returns None when the visual provider is 'none' (no face model / no turns)."""
+    boxes_a = [FaceBox(t_ms=t, x=0.3, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 8001, 400)]
+    tracks = [FaceTrack(track_id="A", asset_id="a", boxes=boxes_a)]
+    visual = {"provider": "none", "speaker_tracks": {}, "tracks": ["A"], "turns": []}
+    assert visual_active_track(tracks, visual, "S1", 0, 8000) is None
+
+
+def test_visual_active_track_none_when_speaker_not_mapped():
+    """visual_active_track returns None when the speaker has no mouth-motion-mapped track."""
+    boxes_a = [FaceBox(t_ms=t, x=0.3, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 8001, 400)]
+    tracks = [FaceTrack(track_id="A", asset_id="a", boxes=boxes_a)]
+    visual = {"provider": "mouth_motion", "speaker_tracks": {"S2": "A"}, "tracks": ["A"],
+              "turns": [{"speaker": "S2", "start_ms": 0, "end_ms": 4000, "track_id": "A",
+                         "correlation": 0.8, "margin": 0.2, "ambiguous": False}]}
+    assert visual_active_track(tracks, visual, "S1", 0, 8000) is None
+
+
+def test_subject_track_uses_visual_active_speaker_over_audio_heuristic():
+    """subject_track prefers the visual active-speaker mapping; provider is reported as mouth_motion."""
+    boxes_a = [FaceBox(t_ms=t, x=0.3, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 8001, 400)]
+    boxes_b = [FaceBox(t_ms=t, x=0.7, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 8001, 400)]
+    tracks = [FaceTrack(track_id="A", asset_id="a", boxes=boxes_a),
+              FaceTrack(track_id="B", asset_id="a", boxes=boxes_b)]
+    d = Diarisation(asset_id="a", provider="diar", speakers=["S1", "S2"],
+                    turns=[SpeakerTurn(speaker="S1", start_ms=0, end_ms=4000),
+                           SpeakerTurn(speaker="S2", start_ms=4000, end_ms=8000)])
+    visual = {"provider": "mouth_motion", "speaker_tracks": {"S1": "A"}, "tracks": ["A", "B"],
+              "turns": [{"speaker": "S1", "start_ms": 0, "end_ms": 4000, "track_id": "A",
+                         "correlation": 0.8, "margin": 0.2, "ambiguous": False}]}
+    project = Stub(_asset(), tracks=tracks, diarisation=d)
+    project.analysis_path(f"active_speaker_a.json").write_text(json.dumps(visual))
+    clip = Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=8000, crop=CropSpec(focus_x=0.5, focus_y=0.5))
+    track, info = subject_track(project, clip, RULES, 16 / 9)
+    assert track.track_id == "A"
+    assert info["active"] is True
+    assert info["provider"] == "mouth_motion"
+
+
+def test_subject_track_falls_back_to_audio_when_visual_missing():
+    """subject_track falls back to audio diarisation tracking when no visual speaker report exists."""
+    boxes_a = [FaceBox(t_ms=t, x=0.3, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 5001, 400)]
+    boxes_b = [FaceBox(t_ms=t, x=0.7, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(5000, 8001, 400)]
+    tracks = [FaceTrack(track_id="A", asset_id="a", boxes=boxes_a),
+              FaceTrack(track_id="B", asset_id="a", boxes=boxes_b)]
+    d = Diarisation(asset_id="a", provider="diar", speakers=["S1", "S2"],
+                    turns=[SpeakerTurn(speaker="S1", start_ms=0, end_ms=5000),
+                           SpeakerTurn(speaker="S2", start_ms=5000, end_ms=8000)])
+    project = Stub(_asset(), tracks=tracks, diarisation=d)
+    clip = Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=8000, crop=CropSpec(focus_x=0.5, focus_y=0.5))
+    track, info = subject_track(project, clip, RULES, 16 / 9)
+    assert track.track_id == "A"
+    assert info["active"] is True
+    assert info["provider"] == "yunet"
+
+
+# ------------------------------------------------------------------ saliency consumption
+def test_saliency_track_uses_shot_salient_centre_when_no_face_tracks():
+    """saliency_track builds synthetic face tracks from per-shot saliency centres."""
+    from cutcraft.media.saliency import shot_saliency
+    shots = [ShotInfo(shot_id="s1", asset_id="a", start_ms=0, end_ms=4000,
+                      salient_x=0.7, salient_y=0.5, saliency_strength=0.8, saliency_area=0.15,
+                      sharpness=0.5, exposure=0.5, motion=0.1, noise=0.1, shot_type="b_roll"),
+             ShotInfo(shot_id="s2", asset_id="a", start_ms=4000, end_ms=8000,
+                      salient_x=0.3, salient_y=0.6, saliency_strength=0.9, saliency_area=0.2,
+                      sharpness=0.5, exposure=0.5, motion=0.1, noise=0.1, shot_type="b_roll")]
+    project = Stub(_asset(), tracks=[], shots={"a": ("saliency", shots)})
+    clip = Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=8000, crop=CropSpec(focus_x=0.5, focus_y=0.5))
+    track = saliency_track(project, clip, RULES, 0, 8000)
+    assert track is not None
+    assert track.track_id == "saliency"
+    assert len(track.boxes) == 2
+    assert track.boxes[0].x == 0.7 and track.boxes[0].y == 0.5
+    assert track.boxes[1].x == 0.3 and track.boxes[1].y == 0.6
+
+
+def test_saliency_track_none_when_no_shots():
+    """saliency_track returns None when there are no shots."""
+    project = Stub(_asset(), tracks=[], shots={"a": ("none", [])})
+    clip = Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=8000, crop=CropSpec(focus_x=0.5, focus_y=0.5))
+    assert saliency_track(project, clip, RULES, 0, 8000) is None
+
+
+def test_saliency_track_none_when_strength_too_low():
+    """saliency_track returns None when all shots are below the strength threshold."""
+    shots = [ShotInfo(shot_id="s1", asset_id="a", start_ms=0, end_ms=4000,
+                      salient_x=0.7, salient_y=0.5, saliency_strength=0.05, saliency_area=0.05,
+                      sharpness=0.5, exposure=0.5, motion=0.1, noise=0.1, shot_type="b_roll")]
+    project = Stub(_asset(), tracks=[], shots={"a": ("saliency", shots)})
+    clip = Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=8000, crop=CropSpec(focus_x=0.5, focus_y=0.5))
+    assert saliency_track(project, clip, RULES, 0, 8000) is None
+
+
+def test_subject_track_uses_saliency_when_no_face_tracks():
+    """subject_track falls back to saliency when no face model ran (motion fallback)."""
+    shots = [ShotInfo(shot_id="s1", asset_id="a", start_ms=0, end_ms=8000,
+                      salient_x=0.75, salient_y=0.5, saliency_strength=0.9, saliency_area=0.2,
+                      sharpness=0.5, exposure=0.5, motion=0.1, noise=0.1, shot_type="b_roll")]
+    project = Stub(_asset(), tracks=[], shots={"a": ("saliency", shots)})
+    clip = Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=8000, crop=CropSpec(focus_x=0.5, focus_y=0.5))
+    track, info = subject_track(project, clip, RULES, 16 / 9)
+    assert track is not None
+    assert track.track_id == "saliency"
+    assert info["active"] is True
+    assert info["provider"] == "saliency"
+
+
+def test_subject_frame_splits_multi_person_when_wide_crop_doesnt_fit():
+    """R4.2: when two faces don't fit one wide crop, split the clip into per-person segments."""
+    # Two faces far apart (0.3 and 0.7) - can't fit in one 16:9 crop with 4% safe margin
+    boxes_a = [FaceBox(t_ms=t, x=0.25, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 6001, 400)]
+    boxes_b = [FaceBox(t_ms=t, x=0.75, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 6001, 400)]
+    tracks = [FaceTrack(track_id="A", asset_id="a", boxes=boxes_a),
+              FaceTrack(track_id="B", asset_id="a", boxes=boxes_b)]
+    d = Diarisation(asset_id="a", provider="diar", speakers=["S1", "S2"],
+                    turns=[SpeakerTurn(speaker="S1", start_ms=0, end_ms=3000),
+                           SpeakerTurn(speaker="S2", start_ms=3000, end_ms=6000)])
+    project = Stub(_asset(width=1920, height=1080), tracks=tracks, diarisation=d)
+    plan = EditPlan(project_id="p", profile=OutputProfile(width=1920, height=1080, name="landscape_1080"),
+                    clips=[Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=6000, crop=CropSpec(zoom=1.5))])
+    out = Framer().run(_ctx(plan, project))
+    # Should produce split_clip + set_crop_path ops
+    split_ops = [o for o in out.ops if o["tool"] == "split_clip"]
+    crop_path_ops = [o for o in out.ops if o["tool"] == "set_crop_path"]
+    assert len(split_ops) == 1, f"expected 1 split, got {split_ops}"
+    assert len(crop_path_ops) == 2, f"expected 2 crop_path ops, got {crop_path_ops}"
+    assert out.data["multi_person"] == 2
+
+
+def test_subject_frame_wide_crop_when_faces_fit():
+    """When two faces fit in one crop, no split should occur (wide shot)."""
+    boxes_a = [FaceBox(t_ms=t, x=0.35, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 6001, 400)]
+    boxes_b = [FaceBox(t_ms=t, x=0.65, y=0.5, w=0.15, h=0.3, score=0.9) for t in range(0, 6001, 400)]
+    tracks = [FaceTrack(track_id="A", asset_id="a", boxes=boxes_a),
+              FaceTrack(track_id="B", asset_id="a", boxes=boxes_b)]
+    project = Stub(_asset(width=1920, height=1080), tracks=tracks)
+    plan = EditPlan(project_id="p", profile=OutputProfile(width=1920, height=1080, name="landscape_1080"),
+                    clips=[Clip(id="c", asset_id="a", src_in_ms=0, src_out_ms=6000, crop=CropSpec(zoom=1.5))])
+    out = Framer().run(_ctx(plan, project))
+    split_ops = [o for o in out.ops if o["tool"] == "split_clip"]
+    assert len(split_ops) == 0, f"expected no split when faces fit, got {split_ops}"
+    assert out.data["multi_person"] == 1
 
 
 # ------------------------------------------------------------------ emphasis punch-ins

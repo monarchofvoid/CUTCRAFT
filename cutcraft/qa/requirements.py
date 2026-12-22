@@ -244,6 +244,52 @@ def _opens(c: CheckContext, p: dict) -> R:
     return R("passed" if found else "failed", f"{len(hit)} key words in the first {len(words)} words", p["phrase"], "keyword-proximity match (not semantic understanding)", {"matched": hit})
 
 
+@check("flash_strobe_free")
+def _flash_strobe(c: CheckContext, p: dict) -> R:
+    """No rapid brightness changes (flash/strobe) in the rendered video."""
+    checks = c.qc.get("checks", []) if c.qc else []
+    for chk in checks:
+        if chk.get("name") == "flash_strobe":
+            if chk.get("status") == "passed":
+                return R("passed", chk.get("details", "no flash/strobe detected"), "")
+            else:
+                return R("failed", chk.get("details", "flash/strobe detected"), "")
+    # No QC data available yet
+    return R("unverified", "", f"flash/strobe check not available (tolerance {p.get('max_delta', 0.5)})", "render QC did not include flash/strobe measurement")
+
+
+@check("jump_cut_rate")
+def _jump_cut_rate(c: CheckContext, p: dict) -> R:
+    """Cuts per minute must not exceed the limit."""
+    tol = float(p.get("max_cuts_per_minute", 12))
+    placed = layout(c.plan)
+    cuts = [a for a, b in zip(placed, placed[1:]) if b.clip.transition_in.kind == "cut"]
+    dur = plan_duration_ms(c.plan) / 1000 / 60  # minutes
+    rate = len(cuts) / dur if dur > 0 else 0
+    if rate <= tol:
+        return R("passed", f"{rate:.1f} cuts/min", f"<= {tol:.0f} cuts/min", evidence={"cuts": len(cuts), "duration_min": round(dur, 2)})
+    return R("failed", f"{rate:.1f} cuts/min", f"<= {tol:.0f} cuts/min", evidence={"cuts": len(cuts), "duration_min": round(dur, 2)})
+
+
+@check("silence_run_max")
+def _silence_run(c: CheckContext, p: dict) -> R:
+    """No silence run longer than the limit."""
+    checks = c.qc.get("checks", []) if c.qc else []
+    for chk in checks:
+        if chk.get("name") == "audio_holes":
+            if chk.get("status") == "passed":
+                return R("passed", chk.get("details", "no long silences"), "")
+            else:
+                return R("failed", chk.get("details", "long silence detected"), "")
+    # Fall back to measuring from the plan's silence map if available
+    silences = []
+    for clip in c.plan.clips:
+        # Check the asset's silence map if available
+        pass
+    return R("unverified", "", f"silence run <= {p.get('max_silence_s', 2.0)}s", "silence data not available from QC")
+
+
+
 @check("locks_respected")
 def _locks(c: CheckContext, p: dict) -> R:
     from ..core.txn import find_lock_violations

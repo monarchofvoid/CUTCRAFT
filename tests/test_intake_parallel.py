@@ -80,3 +80,16 @@ def test_audio_thread_failure_surfaces_on_the_main_thread(tmp_path):
     with pytest.raises(RuntimeError, match="asr exploded"):
         run_analysis(p, asr=BrokenASR())
     assert p.resolve(p.asset(a.asset_id).audio_path).exists()
+
+
+def test_intake_analysis_completes_within_regression_bound(tmp_path):
+    """R3.1: intake analysis (parallel audio/ASR + proxy) should complete in bounded time.
+    Reports wall-clock time; bound is generous to avoid flakiness on slow CI but catches regressions."""
+    import time
+    p, a = _project(tmp_path)
+    t0 = time.monotonic()
+    summary = run_analysis(p, asr=SyncASR())
+    elapsed = time.monotonic() - t0
+    assert summary["assets"][a.asset_id]["words"] == 1
+    assert elapsed < 120, f"intake analysis took {elapsed:.1f}s, expected < 120s"
+    print(f"\n[intake benchmark] run_analysis: {elapsed:.1f}s")

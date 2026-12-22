@@ -12,7 +12,7 @@ from ..core.store import Project, atomic_write_json, new_id, sha256_file
 from ..core.timebase import Placed, clip_length_ms, crop_window, layout, layout_v3, plan_duration_ms, prop_value
 from ..media.colour import effective
 from ..media.dialogue import chain_filter
-from ..media.ffmpeg import ffmpeg, ffmpeg_with_progress
+from ..media.ffmpeg import detect_hw_encoder, ffmpeg, ffmpeg_with_progress
 from ..media.loudness import parse_loudnorm_json
 from ..media.hdr import SDR_TAGS, tone_map_filter
 from .captions_ass import build_ass, build_ass_v3
@@ -38,6 +38,11 @@ FX = {  # voice chains; each is a plain FFmpeg audio filter string
 SPECS = {
     "preview": Spec("preview", True, 0.5, "ultrafast", 29),
     "final": Spec("final", False, 1.0, "veryfast", 19),
+    # Platform export presets
+    "shorts": Spec("shorts", False, 1.0, "slow", 18),   # 9:16 vertical, high quality
+    "reels": Spec("reels", False, 1.0, "slow", 18),     # 9:16 vertical
+    "tiktok": Spec("tiktok", False, 1.0, "slow", 18),   # 9:16 vertical
+    "long_form": Spec("long_form", False, 1.0, "slow", 17),  # 16:9 horizontal, high quality
 }
 
 
@@ -149,14 +154,21 @@ def _p_clip(p) -> Clip:
 
 def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spec, out_w: int, out_h: int,
              fps: int, ar: int, inputs: list[str], chains: list[str], k: int, vout: str,
-             audio_only: bool = False) -> None:
-    """Append one clip's input args and per-clip picture/sound chains (labels [vout] and [a{k}])."""
+             audio_only: bool = False) -> int:
+    """Append one clip's input args and per-clip picture/sound chains (labels [vout] and [a{k}]).
+    Returns the number of FFmpeg inputs added (1 normally, 2 when A/V offset correction adds
+    a dedicated audio input). Callers must update their input counter by this amount.
+    shortcut: if an offset-corrected clip is followed by more clips, subsequent input indices
+    assume one input per clip; upgrade by threading a running input counter through callers."""
     a = assets[c.asset_id]
     use_proxy = bool(spec.use_proxy and a.proxy_path)
     rel = a.proxy_path if use_proxy else a.relative_path
     iw, ih = (a.proxy_width, a.proxy_height) if use_proxy else (a.width, a.height)
     tm = tone_map_filter(a, use_proxy=use_proxy)
     tm = f"{tm}," if tm else ""
+    # Video is the reference clock. A/V start offset (audio_start - video_start) is corrected on the
+    # audio side: pull audio from stream-time src_in_ms - offset so it lines up with video at wall time.
+    # (R3.1 intake completion: offset was measured + warned but never corrected in export timing.)
     inputs += ["-ss", f"{c.src_in_ms / 1000:.3f}", "-t", f"{c.source_ms / 1000:.3f}", "-i", str(project.resolve(rel))]
     if not audio_only:
         aspect = out_w / out_h
@@ -187,11 +199,20 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
     chain = chain_filter(c.audio_chain)
     fx += f",{chain}" if chain else ""
     mute = ",volume=0" if c.muted else ""
+    n_in = 1  # one input added above (video+audio share the same -i)
     if a.has_audio:
         tempo = f",atempo={c.speed:.4f}" if abs(c.speed - 1) > 1e-3 else ""
-        chains.append(f"[{k}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
+        offset_ms = int(a.av_offset_ms or 0)
+        if offset_ms != 0:
+            audio_ss = max(0, c.src_in_ms - offset_ms)
+            inputs += ["-ss", f"{audio_ss / 1000:.3f}", "-t", f"{c.source_ms / 1000:.3f}", "-i", str(project.resolve(rel))]
+            chains.append(f"[{k + 1}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
+            n_in = 2
+        else:
+            chains.append(f"[{k}:a]asetpts=PTS-STARTPTS{tempo},aresample={ar},aformat=channel_layouts=stereo{fx}{gain}{mute},{fade}[a{k}]")
     else:
         chains.append(f"anullsrc=r={ar}:cl=stereo,atrim=duration={L:.3f},asetpts=PTS-STARTPTS[a{k}]")
+    return n_in
 
 
 def _join_sequence(chains: list[str], placed: list, fps: int, vlabels: list[str], alabels: list[str], tag: str = "",
@@ -379,8 +400,10 @@ def build_graph(project: Project, plan: EditPlan | EditPlanV3, spec: Spec, out_w
     assets: dict[str, MediaAsset] = {a.asset_id: a for a in project.assets()}
     inputs: list[str] = []
     chains: list[str] = []
-    for k, p in enumerate(placed):
-        _clip_io(project, assets, p.clip, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=audio_only)
+    n_in = 0
+    for label_idx, p in enumerate(placed):
+        c = p.clip
+        n_in += _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, n_in, f"v{label_idx}", audio_only=audio_only)
     acc_v, acc_a, acc_len = _join_sequence(chains, placed, fps, [f"v{k}" for k in range(len(placed))],
                                           [f"a{k}" for k in range(len(placed))], audio_only=audio_only)
     if not audio_only:
@@ -413,11 +436,11 @@ def _build_graph_v3(project: Project, plan: EditPlanV3, spec: Spec, out_w: int, 
     alabels: list[str] = []
     for p in main_placed:
         c = p.item
-        k, n_in = n_in, n_in + 1
+        k = n_in
         if audio_only or c.transform == Transform():
-            _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=audio_only)
+            n_in += _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=audio_only)
         else:
-            _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"vr{k}")
+            n_in += _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"vr{k}")
             _transform_layer(chains, f"vr{k}", f"v{k}", c.transform, out_w, out_h, fps, clip_length_ms(c) / 1000, False)
         if not audio_only:
             vlabels.append(f"v{k}")
@@ -444,15 +467,15 @@ def _build_graph_v3(project: Project, plan: EditPlanV3, spec: Spec, out_w: int, 
         ea: list[str] = []
         for p in eplaced:
             c = p.item
-            k, n_in = n_in, n_in + 1
+            k = n_in
             if audio_only:
-                _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=True)
+                n_in += _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}", audio_only=True)
             elif c.transform == Transform():
-                _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}")
+                n_in += _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"v{k}")
                 chains.append(f"[v{k}]format=rgba[vt{k}]")
                 ev.append(f"vt{k}")
             else:
-                _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"vr{k}")
+                n_in += _clip_io(project, assets, c, spec, out_w, out_h, fps, ar, inputs, chains, k, f"vr{k}")
                 _transform_layer(chains, f"vr{k}", f"vt{k}", c.transform, out_w, out_h, fps, clip_length_ms(c) / 1000, True)
                 ev.append(f"vt{k}")
             ea.append(f"a{k}")
@@ -515,11 +538,13 @@ def measure_loudness(project: Project, plan: EditPlan | EditPlanV3, spec: Spec, 
 
 
 def render(project: Project, plan: EditPlan | EditPlanV3, kind: str, on_progress: Callable[[float], None] | None = None, cancel=None,
-           start_ms: int = 0, end_ms: int | None = None) -> dict:
+           start_ms: int = 0, end_ms: int | None = None, platform: str | None = None) -> dict:
     """Render the whole plan, or a timeline range (range renders trim the finished filtergraph, so the full graph is encoded)."""
     if plan_duration_ms(plan) <= 0:
         raise ValueError("the timeline is empty")
-    spec = SPECS["final" if kind == "final" else "preview"]
+    # Platform presets override kind-based specs
+    platform_key = platform if platform and platform in SPECS else None
+    spec = SPECS[platform_key] if platform_key else SPECS["final" if kind == "final" else "preview"]
     out_w, out_h = _even(plan.profile.width * spec.scale), _even(plan.profile.height * spec.scale)
     rid = new_id("render")
     outdir = project.render_dir(spec.kind)
@@ -536,8 +561,11 @@ def render(project: Project, plan: EditPlan | EditPlanV3, kind: str, on_progress
     hi = total_ms if end_ms is None else max(lo + 1, min(int(end_ms), total_ms))
     out = outdir / f"{rid}.mp4"
     tmp = outdir / f"{rid}.part.mp4"
+    hw_enc = detect_hw_encoder()
+    vcodec = ["-c:v", hw_enc] if hw_enc else ["-c:v", "libx264"]
+    vquality = ["-qp", str(spec.crf)] if hw_enc else ["-crf", str(spec.crf)]
     args = [*inputs, "-filter_complex", graph, "-map", "[vout]", "-map", "[aout]", "-ss", f"{lo / 1000:.3f}", "-t", f"{(hi - lo) / 1000:.3f}",
-            "-c:v", "libx264", "-preset", spec.preset, "-crf", str(spec.crf),
+            *vcodec, "-preset", spec.preset, *vquality,
             "-pix_fmt", "yuv420p", *SDR_TAGS, "-r", str(plan.profile.fps), "-c:a", "aac", "-b:a", "192k", "-ar", str(plan.profile.audio_rate),
             "-movflags", "+faststart", "-y", str(tmp)]
     t0 = time.time()

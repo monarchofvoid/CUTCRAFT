@@ -1,12 +1,12 @@
 id: fine_cutter
-version: 0.3.0
+version: 0.4.0
 role: Fine Cutter
 kind: deterministic
 skill_pack: agents/fine_cutter
-skill_version: 3
+skill_version: 4
 resource_class: light
 mutates_plan: true
-reads: [plan, transcript, silences, brief, beats, speakers]
+reads: [plan, transcript, silences, audio_events, brief, beats, speakers]
 tools: []
 ops: [tighten_silences, edit_transcript_range, trim_clip, delete_clip, set_transition, set_crop, ripple_delete, roll_edit, slip_clip, slide_clip]
 gates:
@@ -19,7 +19,8 @@ gates:
   - locked_regions_untouched
   - beat_aligned_cuts
   - jump_cuts_disguised
+  - no_clicks_at_cuts
   - {name: turn_pauses_natural, severity: SHOULD}
 fallback: null
 timeouts: {task_s: 180}
-notes: "Pacing and cleanliness: removes dead air and clear filler words, fits a duration, applies transitions, moves hard cuts onto the measured beat inside silence, keeps a natural pause at a measured speaker change, and hides jump cuts it creates or touches with alternating punch-in zoom (preserving custom framing and locked clips). Every edit is simulated first; edges never land inside a word; locked clips are skipped. Not in this version: J/L audio-lead cuts, beat-synced transitions, SFX placement."
+notes: "Pacing and cleanliness: removes dead air and clear filler words, removes measured breath/lip-smack events from the transcript, fits a duration, applies transitions, moves hard cuts onto the measured beat inside silence (snapped to audio zero crossings to avoid clicks), keeps a natural pause at a measured speaker change, and hides jump cuts it creates or touches with alternating punch-in zoom (preserving custom framing and locked clips). Every edit is simulated first; edges never land inside a word; locked clips are skipped. Not in this version: J/L audio-lead cuts, beat-synced transitions, SFX placement."

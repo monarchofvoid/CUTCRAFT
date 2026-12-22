@@ -137,15 +137,26 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
 
     # Build the task chain: template tasks are the default preset; treatment drives goals/constraints/playbook.
     entries: list[dict] = list(tpl["tasks"])
+    # Model scheduler may name extra specialists; add any not already present.
     if chosen:
         keep, note = chosen
-        entries = [t for t in entries if t["agent"] in CORE_CREATE or t["agent"] in keep]
-    wanted = (chosen[0] if chosen else set()) | (set(treatment.agents) if treatment else set())
+        for agent_id in keep:
+            if agent_id not in {t["agent"] for t in entries}:
+                m = registry.get(agent_id)
+                if m:
+                    entry = {"agent": agent_id, "label": f"{m.manifest.role}: model-added",
+                             "goal": "", "constraints": [], "playbook_slice": [],
+                             "depends_on": [], "resource_class": m.manifest.resource_class,
+                             "mutates_plan": m.manifest.mutates_plan, "gates": [g.name for g in m.manifest.gates]}
+                    # Use the template-defined id and deps when available (e.g. sound_designer -> t06g).
+                    if agent_id in ADDABLE_CREATE:
+                        entry.update(ADDABLE_CREATE[agent_id])
+                    entries.append(entry)
+    wanted = set(treatment.agents) if treatment else set()
     for extra in sorted(wanted & ADDABLE_CREATE.keys()):
         if extra not in {t["agent"] for t in entries}:
             entries.append({"agent": extra, **ADDABLE_CREATE[extra]})
-    if chosen or wanted & ADDABLE_CREATE.keys():
-        entries.sort(key=lambda t: CANONICAL.index(t["agent"]) if t["agent"] in CANONICAL else 99)
+    entries.sort(key=lambda t: CANONICAL.index(t["agent"]) if t["agent"] in CANONICAL else 99)
 
     # Treatment-driven: annotate each entry with goal + constraints + playbook slice from the treatment.
     if treatment and treatment.structure:
@@ -172,12 +183,18 @@ def build_run(project: Project, registry: AgentRegistry, settings, *, template: 
     for i, e in enumerate(entries):
         if "id" not in e:
             e["id"] = f"t{i:02d}"
-    # Chain treatment-derived tasks sequentially so mutating tasks are ordered (single-writer rule).
-    if treatment and treatment.structure:
-        for i in range(1, len(entries)):
-            prev_id = entries[i - 1]["id"]
-            if prev_id not in entries[i].get("depends_on", []):
-                entries[i].setdefault("depends_on", []).append(prev_id)
+    # Chain ONLY newly-added mutating tasks (empty depends_on) into the sequence.
+    # Template tasks already carry correct depends_on from the template; chaining
+    # them by CANONICAL order would conflict with the template's dependency graph
+    # and create cycles (e.g. dialogue_engineer before framer in CANONICAL but
+    # framer depends on dialogue_engineer in the template).
+    prev_mut_id = None
+    for t in entries:
+        m = registry.get(t["agent"])
+        if m and m.manifest.mutates_plan:
+            if prev_mut_id and not t.get("depends_on") and prev_mut_id not in t.get("depends_on", []):
+                t.setdefault("depends_on", []).append(prev_mut_id)
+            prev_mut_id = t["id"]
 
     skipped = {t["id"] for t in entries if t.get("when") == "multicam" and not multicam}
     kept_ids = {t["id"] for t in entries if t["id"] not in skipped}

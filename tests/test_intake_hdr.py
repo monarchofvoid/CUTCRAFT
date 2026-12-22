@@ -1,4 +1,5 @@
 """Wave A intake: colour/HDR metadata, tone-mapped proxy + export, A/V start offset, intake gates."""
+import os
 import shutil
 from pathlib import Path
 
@@ -137,3 +138,60 @@ def test_hdr_export_tonemaps_original_while_preview_reads_sdr_proxy_and_sdr_is_u
     b, _ = stage_derive(p, b)
     sdr_plan = EditPlan(project_id=p.id, profile=profile, clips=[Clip(id="c1", asset_id=b.asset_id, src_in_ms=0, src_out_ms=900)])
     assert TONE_MAP not in build_graph(p, sdr_plan, SPECS["final"], 320, 240, None)[1]
+
+
+def _input_ss_pairs(inputs: list[str], file_arg: str) -> list[str]:
+    """Return the -ss values for each -i <file_arg> entry in a flat ffmpeg args list."""
+    out = []
+    i = 0
+    while i < len(inputs) - 1:
+        if inputs[i] == "-i" and inputs[i + 1] == file_arg:
+            # pattern: -ss <val> -t <val> -i <path>
+            out.append(inputs[i - 3])
+        i += 1
+    return out
+
+
+def test_av_start_offset_is_corrected_in_export_timing(tmp_path):
+    """R3.1: measured A/V start offset is corrected in render - audio is pulled from
+    stream-time src_in_ms - offset so it lines up with video at wall time."""
+    hlg = _hlg(tmp_path / "hlg_offset.mp4", offset_s=0.2)  # audio starts ~200ms after video
+    p = Workspace(tmp_path / "ws").create("offset")
+    a = ingest.ingest_file(p, hlg, "hlg_offset.mp4", move=False)
+    assert a.av_offset_ms >= 150  # offset was measured at ingest
+    a, _ = stage_derive(p, a)
+    profile = OutputProfile(width=320, height=240, fps=30, audio_rate=48000, name="tiny")
+    offset_ms = int(a.av_offset_ms)
+    # clip starts at 500ms: video -ss 0.500, audio -ss (500 - offset_ms)
+    plan = EditPlan(project_id=p.id, profile=profile,
+                    clips=[Clip(id="c1", asset_id=a.asset_id, src_in_ms=500, src_out_ms=900)])
+    inputs, graph, _ = build_graph(p, plan, SPECS["final"], 320, 240, None)
+    file_arg = str(p.resolve(a.relative_path))
+    ss = _input_ss_pairs(inputs, file_arg)
+    assert len(ss) == 2, f"expected 2 inputs (video + corrected audio), got {len(ss)}: {inputs}"
+    expected_audio_ss = f"{(500 - offset_ms) / 1000:.3f}"
+    assert "0.500" in ss and expected_audio_ss in ss, (ss, expected_audio_ss)
+
+
+def test_no_av_offset_means_single_input(tmp_path):
+    """When av_offset_ms is 0, only one input is added (no redundant audio input)."""
+    sdr = _sdr(tmp_path / "sdr_no_offset.mp4")
+    p = Workspace(tmp_path / "ws").create("noffset")
+    a = ingest.ingest_file(p, sdr, "sdr_no_offset.mp4", move=False)
+    assert a.av_offset_ms == 0
+    a, _ = stage_derive(p, a)
+    profile = OutputProfile(width=320, height=240, fps=30, audio_rate=48000, name="tiny")
+    plan = EditPlan(project_id=p.id, profile=profile,
+                    clips=[Clip(id="c1", asset_id=a.asset_id, src_in_ms=0, src_out_ms=900)])
+    inputs, graph, _ = build_graph(p, plan, SPECS["final"], 320, 240, None)
+    file_arg = str(p.resolve(a.relative_path))
+    ss = _input_ss_pairs(inputs, file_arg)
+    assert len(ss) == 1, f"expected 1 input when no offset, got {len(ss)}: {inputs}"
+    assert ss == ["0.000"], ss
+
+
+def test_detect_hw_encoder_defaults_to_none():
+    """Hardware encoder detection is opt-in (CUTCRAFT_HW_ENCODER); defaults to libx264 (None)."""
+    from cutcraft.media.ffmpeg import detect_hw_encoder
+    assert detect_hw_encoder() is None
+    assert detect_hw_encoder("h264_nvenc") is None

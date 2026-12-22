@@ -24,3 +24,5 @@ emphasis_min_ms: 300           # shortest emphasis span worth a punch-in
 min_punch_piece_ms: 400        # keep at least this much untouched footage either side of a punch-in
 max_emphasis_punch_ins: 3      # punch-ins per clip
 emphasis_min_overlap: 0.5      # share of a measured emphasis event a punched clip must cover
+saliency_min_strength: 0.1     # minimum saliency strength to frame a non-face subject
+saliency_box_share: 0.35       # share of crop width/height to frame around a salient point

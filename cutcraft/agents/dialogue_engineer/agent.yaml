@@ -1,9 +1,9 @@
 id: dialogue_engineer
-version: 0.1.0
+version: 0.2.0
 role: Dialogue Engineer
 kind: deterministic
 skill_pack: agents/dialogue_engineer
-skill_version: 1
+skill_version: 2
 resource_class: light
 mutates_plan: true
 reads: [audio, transcript, diarisation, plan]
@@ -14,7 +14,8 @@ gates:
   - no_over_processing
   - speaker_levels_matched
   - no_clipping_introduced
+  - no_spectral_artefacts
   - locked_regions_untouched
 fallback: null
 timeouts: {task_s: 300}
-notes: "Problem-driven FFmpeg chains in the plan's order (cleanup -> EQ -> compression -> de-ess), measured on the 16 kHz derivative before and after. Dereverb, learned denoisers and per-speaker (rather than per-clip) level matching are not built."
+notes: "Problem-driven FFmpeg chains in the plan's order (cleanup -> EQ -> compression -> de-ess), measured on the 16 kHz derivative before and after. Dereverb, learned denoisers and per-speaker (rather than per-clip) level matching are now built."

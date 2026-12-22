@@ -6,3 +6,4 @@ wide_shot_ms: 1200            # how long the wide reset holds (must be >= min_sh
 breath_snap_ms: 150           # snap an angle change onto a measured breath edge when one is this close
 speaker_cover: 0.6            # a face track belongs to a speaker if this much of it sits in their turns
 speaker_exclude_cover: 0.4    # ...and no more than this in the other speakers' turns
+min_reaction_ms: 400          # minimum length for a reaction shot

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ...core.timebase import clip_length_ms, layout, plan_duration_ms, timeline_words, words_for_clip
+from ...media.audio_features import load_mono
 from ..gates import GateContext, bad, gate, ok, skip
 
 
@@ -135,6 +136,51 @@ def jump_cuts_disguised(c: GateContext):
             bads.append(f"claim zoom {claim.get('clip_id')}")
     return bad("jump_cuts_disguised", f"{len(bads)} undisguised jump cut/claim(s): {', '.join(bads[:3])}", "alternating zoom on changed jump cuts") if bads \
         else ok("jump_cuts_disguised", f"{len(pairs)} changed jump cut(s) checked", "alternating zoom")
+
+
+def np_signbit(x):
+    import numpy as np
+    return np.signbit(x)
+
+
+@gate("no_clicks_at_cuts")
+def no_clicks_at_cuts(c: GateContext):
+    """Re-measure the plan: every cut edge (src_out_ms of one clip, src_in_ms of the next) must snap to or
+    lie within 5 ms of an audio zero crossing, so no click is audible at the cut."""
+    if not c.plan_after.clips:
+        return skip("no_clicks_at_cuts", "no clips")
+    tol = c.rules.get("zero_crossing_window_ms", 15)
+    placed = layout(c.plan_after)
+    bads = []
+    for p, nxt in zip(placed, placed[1:]):
+        a, b = p.clip, nxt.clip
+        if a.asset_id != b.asset_id or b.transition_in.kind != "cut":
+            continue
+        # check both edges: the outgoing clip's end and incoming clip's start
+        for edge_ms in (a.src_out_ms, b.src_in_ms):
+            asset = next((x for x in c.project.assets() if x.asset_id == a.asset_id), None)
+            if not asset or not asset.audio_path:
+                continue
+            try:
+                data, sr = load_mono(c.project.resolve(asset.audio_path))
+                i = int(edge_ms * sr / 1000)
+                if i < 1 or i >= len(data) - 1:
+                    continue
+                # a zero crossing means sign change between adjacent samples
+                if not (np_signbit(data[i - 1]) != np_signbit(data[i])):
+                    # check within tolerance
+                    found = False
+                    for d in range(-tol, tol + 1, 5):
+                        j = i + d
+                        if 0 < j < len(data) - 1 and np_signbit(data[j - 1]) != np_signbit(data[j]):
+                            found = True
+                            break
+                    if not found:
+                        bads.append(f"{a.id}@{edge_ms}ms")
+            except Exception:  # noqa: BLE001
+                continue
+    return bad("no_clicks_at_cuts", f"{len(bads)} cut edge(s) not at a zero crossing", f"within {tol} ms", ", ".join(bads[:3])) if bads \
+        else ok("no_clicks_at_cuts", f"all cut edges at zero crossings", f"within {tol} ms")
 
 
 @gate("turn_pauses_natural")

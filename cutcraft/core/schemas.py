@@ -378,8 +378,8 @@ class ColorSpec(Strict):
     intensity: float = Field(default=1.0, ge=0.0, le=1.0)  # look strength (a LUT-intensity analogue)
 
 
-AudioStep = Literal["declick", "dehum", "dehiss", "highpass", "eq", "compress", "deess"]
-AUDIO_STEPS: tuple[AudioStep, ...] = ("declick", "dehum", "dehiss", "highpass", "eq", "compress", "deess")
+AudioStep = Literal["declick", "dehum", "dehiss", "deverb", "highpass", "eq", "compress", "deess"]
+AUDIO_STEPS: tuple[AudioStep, ...] = ("declick", "dehum", "dehiss", "deverb", "highpass", "eq", "compress", "deess")
 
 
 class Clip(Strict):

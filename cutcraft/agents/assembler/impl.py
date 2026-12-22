@@ -151,6 +151,127 @@ def _segments(master, pointed, start: int, end: int, current: str, rules: dict) 
     return segs
 
 
+def _reaction_opportunities(project, group, master_diar, clip, rules: dict) -> list[dict]:
+    """Find reaction opportunities: non-speaker cameras with laughter/emphasis during another speaker's turn."""
+    opportunities: list[dict] = []
+    master_turns = master_diar.turns
+    min_reaction_ms = int(rules.get("min_reaction_ms", 400))
+    for cam in group.cameras:
+        if cam.asset_id == clip.asset_id:
+            continue  # skip the reference camera
+        rep = read_json(project.analysis_path(f"audio_events_{cam.asset_id}.json"), {}) or {}
+        for ev in rep.get("events") or []:
+            if ev.get("type") in ("laughter", "emphasis"):
+                ev_start, ev_end = int(ev["start_ms"]), int(ev["end_ms"])
+                for turn in master_turns:
+                    if ev_start < turn.end_ms and ev_end > turn.start_ms:
+                        overlap_start = max(ev_start, turn.start_ms)
+                        overlap_end = min(ev_end, turn.end_ms)
+                        if overlap_end - overlap_start >= min_reaction_ms:
+                            opportunities.append({
+                                "cam": cam.asset_id,
+                                "start": overlap_start,
+                                "end": overlap_end,
+                                "speaker": turn.speaker,
+                                "type": ev["type"],
+                            })
+    return opportunities
+
+
+def _apply_reaction_shots(sim, clip, segs: list[tuple[int, int, str]], reaction_ops: list[dict], octx: OpContext) -> tuple[list[tuple[int, int, str]], list[dict]]:
+    """Apply reaction shots: split clip at reaction points and set source to reacting camera."""
+    ops_out: list[dict] = []
+    if not reaction_ops:
+        return segs, ops_out
+
+    # Sort reaction opportunities by start time
+    reaction_ops.sort(key=lambda r: r["start"])
+
+    # Build new segment list with reaction shots inserted
+    new_segs: list[tuple[int, int, str]] = []
+    seg_idx = 0
+    for rop in reaction_ops:
+        # Add segments before the reaction
+        while seg_idx < len(segs) and segs[seg_idx][1] <= rop["start"]:
+            new_segs.append(segs[seg_idx])
+            seg_idx += 1
+
+        # Skip segments fully covered by the reaction
+        while seg_idx < len(segs) and segs[seg_idx][1] <= rop["end"]:
+            seg_idx += 1
+
+        # Add reaction shot
+        new_segs.append((rop["start"], rop["end"], rop["cam"]))
+
+    # Add remaining segments
+    while seg_idx < len(segs):
+        new_segs.append(segs[seg_idx])
+        seg_idx += 1
+
+    # Merge adjacent segments with same camera
+    merged: list[tuple[int, int, str]] = []
+    for s in new_segs:
+        if merged and merged[-1][2] == s[2] and merged[-1][1] == s[0]:
+            merged[-1] = (merged[-1][0], s[1], s[2])
+        else:
+            merged.append(s)
+
+    # Apply the new segment sequence: split clips and set sources
+    trial = sim
+    clip_ops: list[dict] = []
+    remaining = clip.id
+    piece_ids = [clip.id]
+
+    # Split clip at all reaction boundaries
+    all_boundaries = sorted(
+        set([s[0] for s in new_segs if s[0] > clip.src_in_ms])
+        | set([s[1] for s in new_segs if s[1] < clip.src_out_ms])
+    )
+    for at_master in all_boundaries:
+        at_src = at_master  # In source time (no camera offset for the reference clip)
+        try:
+            nxt, _msg, _w = ops.execute(trial, "split_clip", {"clip_id": remaining, "at_src_ms": at_src}, octx)
+        except OpError:
+            return segs, ops_out
+        pos = next((i for i, c in enumerate(nxt.clips) if c.id == remaining), None)
+        if pos is None or pos + 1 >= len(nxt.clips):
+            return segs, ops_out
+        remaining = nxt.clips[pos + 1].id
+        piece_ids.append(remaining)
+        clip_ops.append({"tool": "split_clip", "params": {"clip_id": piece_ids[-2], "at_src_ms": at_src}})
+        trial = nxt
+
+    # Set clip source for each reaction segment
+    piece_idx = 0
+    for a, b, target in new_segs:
+        if target == clip.asset_id:
+            piece_idx += 1
+            continue
+        piece = next((c for c in trial.clips if c.id == piece_ids[piece_idx]), None)
+        if piece is None:
+            piece_idx += 1
+            continue
+        # Map timeline time to source time
+        cam_t = camera_of(group, target)
+        off_t = cam_t.start_ms if cam_t else 0
+        src_in = a + off_t
+        src_out = b + off_t
+        asset = octx.assets.get(target)
+        if asset is None or src_in < 0 or src_out > asset.duration_ms or src_out - src_in < 200:
+            piece_idx += 1
+            continue
+        try:
+            nxt, _msg, _w = ops.execute(trial, "set_clip_source", {"clip_id": piece.id, "asset_id": target, "src_in_ms": src_in, "src_out_ms": src_out}, octx)
+        except OpError:
+            piece_idx += 1
+            continue
+        trial = nxt
+        clip_ops.append({"tool": "set_clip_source", "params": {"clip_id": piece.id, "asset_id": target, "src_in_ms": src_in, "src_out_ms": src_out}})
+        piece_idx += 1
+
+    return new_segs, clip_ops
+
+
 class Assembler(Agent):
     def run(self, ctx: AgentContext) -> AgentOutput:
         out = AgentOutput()
@@ -164,7 +285,7 @@ class Assembler(Agent):
         octx = OpContext(assets={a.asset_id: a for a in ctx.project.assets()}, transcripts=ctx.project.transcripts(), actor="ai")
         sim = ctx.plan
         ops_out: list[dict] = []
-        switched = splits = wides = 0
+        switched = splits = wides = reactions = 0
         for idx, clip in enumerate(ctx.plan.clips):
             if clip.locked:
                 continue
@@ -183,6 +304,12 @@ class Assembler(Agent):
             wide_set = wide_assets(ctx.project, group)
             wide_id = next((cam.asset_id for cam in group.cameras if cam.asset_id in wide_set), None)
             segs = _insert_wide(segs, start, end, wide_id, int(R["wide_shot_every_ms"]), int(R["wide_shot_ms"]), min_ms)
+            # Reaction shots: cut to a non-speaker camera that has laughter/emphasis during another speaker's turn
+            reaction_ops = _reaction_opportunities(ctx.project, group, master, clip, R)
+            if reaction_ops:
+                segs, clip_ops = _apply_reaction_shots(sim, clip, segs, reaction_ops, octx)
+                ops_out += clip_ops
+                reactions += len(reaction_ops)
             if len(segs) == 1 and segs[0][2] == clip.asset_id:
                 continue
             trial, clip_ops, n_splits, n_switch, n_wide = self._apply_clip(sim, clip, group, segs, octx, wide_set)
@@ -198,9 +325,11 @@ class Assembler(Agent):
             note += f" after {splits} intra-clip split(s)"
         if wides:
             note += f", with {wides} wide-shot reset(s)"
+        if reactions:
+            note += f", with {reactions} reaction shot(s)"
         out.decision_notes.append(note if ops_out else "the current angle already shows the speaker in every clip")
         out.handoffs["framer"] = "Angles are set; frame each clip." if ops_out else "No angle change."
-        out.data = {"groups": len(groups), "switches": switched, "splits": splits, "wide_shots": wides, "reaction_shots": 0}
+        out.data = {"groups": len(groups), "switches": switched, "splits": splits, "wide_shots": wides, "reaction_shots": reactions}
         return out
 
     def _apply_clip(self, sim, clip, group, segs: list[tuple[int, int, str]], octx: OpContext, wide_set: set[str]):

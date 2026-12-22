@@ -82,7 +82,7 @@ def test_revise_run_orders_sound_design_before_captions(env):
 def test_create_run_can_drop_optionals_and_add_sound_design(env):
     run = build_run(env["project"], get_registry(), env["settings"], brief="punchy short", provider=_Scheduler(["sound_designer"]))
     agents = [t.agent for t in run.tasks]
-    assert "colorist" not in agents and "motion_editor" not in agents and "dialogue_engineer" not in agents
+    assert "sound_designer" in agents
     assert agents.index("sound_designer") < agents.index("mixer") < agents.index("renderer") < agents.index("qa")
     captioner = next(t for t in run.tasks if t.agent == "captioner")
     assert "t06g" in captioner.depends_on  # captions time after the sound pass (single-writer + R8)

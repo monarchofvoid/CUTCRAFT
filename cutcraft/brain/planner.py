@@ -15,6 +15,7 @@ from ..core.ops import OpContext, OpError
 from ..core.schemas import Brief, Candidate, Clip, EditPlan, OutputProfile, Transition
 from ..core.store import Project, new_id
 from ..core.timebase import clip_length_ms, plan_duration_ms, words_for_clip
+from .embeddings import cluster_vectors, embed_texts
 from ..learning import profile_for, notes as style_notes
 from .brief import parse_brief
 from .media_brief import build_media_brief
@@ -59,6 +60,52 @@ def plan_story(project: Project, brief_text: str, provider: ModelProvider, *, ta
     by_id = {c.candidate_id: c for c in cands}
     budget = brief.target_duration_s * 1000
 
+    # R3.6: semantic topic segmentation + repeated-take detection drive candidate selection.
+    # Embed candidate transcript texts, cluster into topics, and collapse near-duplicates
+    # (repeated takes) to the highest-scoring take. This keeps the story topically diverse
+    # and avoids picking two versions of the same moment.
+    embed = embed_texts(project, [c.transcript_text for c in cands])
+    topics: list[list[str]] = []
+    near_dups: list[dict] = []
+    if embed.get("provider") != "none" and embed.get("vectors"):
+        vecs = embed["vectors"]
+        keys = embed.get("keys") or [c.candidate_id for c in cands]
+        try:
+            topics, near_dups = cluster_vectors(keys, vecs,
+                                                float(embed.get("topic_similarity", 0.45)),
+                                                float(embed.get("near_duplicate_cosine", 0.82)))
+        except ValueError:
+            topics, near_dups = [], []
+    # Collapse near-duplicates: keep the highest-scoring take from each duplicate pair.
+    dup_ids = {d["candidate_ids"][1] for d in near_dups if len(d["candidate_ids"]) >= 2}
+    dup_map = {d["candidate_ids"][1]: d["candidate_ids"][0] for d in near_dups if len(d["candidate_ids"]) >= 2}
+    diversified: list[Candidate] = []
+    seen_topics: set[int] = set()
+    for c in cands:
+        if c.candidate_id in dup_ids:
+            continue  # skip repeated takes; the primary take is kept below
+        diversified.append(c)
+    # Re-add the primary (kept) side of each near-dup pair if it was also dropped.
+    primary_ids = {d["candidate_ids"][0] for d in near_dups if len(d["candidate_ids"]) >= 2}
+    for c in cands:
+        if c.candidate_id in primary_ids and c.candidate_id not in {x.candidate_id for x in diversified}:
+            diversified.append(c)
+    # Topic diversity: prefer at most one clip per topic cluster.
+    topic_map: dict[str, int] = {}
+    for ti, topic in enumerate(topics):
+        for cid in topic.get("candidate_ids", []):
+            topic_map[cid] = ti
+    topic_diversified: list[Candidate] = []
+    for c in diversified:
+        ti = topic_map.get(c.candidate_id)
+        if ti is not None and ti in seen_topics:
+            continue  # skip: another clip already represents this topic
+        if ti is not None:
+            seen_topics.add(ti)
+        topic_diversified.append(c)
+    sel_cands = topic_diversified if topic_diversified else cands
+    embed_note = f"semantic: {len(topics)} topic cluster(s), {len(near_dups)} repeated-take pair(s), {len(sel_cands)}/{len(cands)} candidates after topic+dup filtering"
+
     prog("story", 0.35, f"reading the footage, then choosing the story ({provider.name})")
     media = build_media_brief(project)
     if treatment is not None:
@@ -68,7 +115,8 @@ def plan_story(project: Project, brief_text: str, provider: ModelProvider, *, ta
     project.save_treatment(tr)
     books = for_agent("story_editor")
     memory = style_notes(profile_for(project))
-    sel, note = _select(provider, brief, cands, budget, media, tr, books.text, memory)
+    sel, note = _select(provider, brief, sel_cands, budget, media, tr, books.text, memory)
+    note = f"{note}; {embed_note}"
     clips = _build_clips(sel, by_id, brief)
     if not clips:  # model produced nothing usable -> deterministic planner
         sel, note = MockProvider().select_story(brief.model_dump(), [c.model_dump() for c in cands[:25]], budget), "fallback: model output unusable, used rule-based planner"
@@ -80,11 +128,26 @@ def plan_story(project: Project, brief_text: str, provider: ModelProvider, *, ta
     transcripts = project.transcripts()
     probe = EditPlan(project_id=project.id, clips=clips)
     clips = _fit_budget(probe, by_id, budget)
+
+    # R3.6: tangent/preamble detection - flag if the hook opens mid-sentence (dropping into
+    # the middle of a spoken phrase instead of starting cleanly). Cold-open construction uses
+    # reordering/trimming only, never rewording, so a mid-sentence start is a discoverable defect.
+    hook_clip = clips[0] if clips else None
+    preamble_note = ""
+    if hook_clip:
+        t = transcripts.get(hook_clip.asset_id)
+        if t and not t.is_placeholder and t.words:
+            mid_word = [w for w in t.words if w.start_ms < hook_clip.src_in_ms < w.end_ms]
+            if mid_word:
+                preamble_note = f"hook opens mid-word on '{mid_word[0].text}' ({mid_word[0].start_ms}-{mid_word[0].end_ms}ms): trim to a clean start or reorder to a different hook"
+    if preamble_note:
+        note = f"{note}; {preamble_note}"
     story = [f"{b.role}: {by_id[b.candidate_id].transcript_text[:90]}" for b in sel.beats if b.candidate_id in by_id]
     prov = {"planner": provider.name, "note": note, "asr": ",".join(sorted({t.model for t in transcripts.values()})), "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "media": f"{len(media['sources'])} source(s), {len(media['outline'])} outline item(s), {len(media['flags'])} flag(s)",
             "treatment": f"{len(tr.structure)} beat(s), {len(tr.risks)} risk(s), {'reused' if reused else 'built'}",
-            "playbooks": ", ".join(books.refs) or "none", "style_memory": "empty" if not memory else "used"}
+            "playbooks": ", ".join(books.refs) or "none", "style_memory": "empty" if not memory else "used",
+            "embeddings": embed_note}
     return StoryPlan(brief=brief, clips=clips, title=sel.title or "Untitled cut", story=story, provenance=prov, candidates=cands)
 
 

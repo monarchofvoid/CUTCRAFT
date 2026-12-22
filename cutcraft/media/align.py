@@ -21,6 +21,8 @@ MIN_RANGE_DB = 12.0
 MAX_SHIFT_MS = 80
 MIN_WORD_MS = 20
 MAX_OVERLAP_MS = 40  # same tolerance as the transcriber's word_timing_sane gate
+TRANSIENT_HOP_MS = 5
+TRANSIENT_DIP_DB = 8.0  # energy dip (dB) below both neighbours to count as an inner boundary
 
 
 def speech_regions(wav: Path) -> list[tuple[int, int]]:
@@ -57,6 +59,35 @@ def speech_regions(wav: Path) -> list[tuple[int, int]]:
         else:
             merged.append((a, b))
     return [(a * HOP_MS, b * HOP_MS) for a, b in merged]
+
+
+def speech_transients(wav: Path) -> list[int]:
+    """Energy-dip boundaries inside speech regions (inner word-boundary candidates, ms).
+
+    Short, sharp energy dips inside a speech run usually mark word boundaries (plosives,
+    closures, brief voice offsets). Returns the dip times; empty when no dips clear the
+    threshold. Shortcut: dips closer than one hop are deduplicated; dip depth is relative
+    to immediate neighbours, not absolute, so loud and quiet speech both work.
+    """
+    regions = speech_regions(wav)
+    if not regions:
+        return []
+    data, sr = load_mono(wav)
+    hop = max(1, int(sr * TRANSIENT_HOP_MS / 1000))
+    n = data.size // hop
+    if n < 3:
+        return []
+    frames = data[: n * hop].reshape(n, hop)
+    db = np.maximum(20 * np.log10(np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)), -80.0)
+    dips: set[int] = set()
+    for a, b in regions:
+        i0 = max(1, a // TRANSIENT_HOP_MS)
+        i1 = min(n - 2, b // TRANSIENT_HOP_MS)
+        for i in range(i0, i1):
+            # local minimum that is at least TRANSIENT_DIP_DB below the louder neighbour
+            if db[i] < db[i - 1] and db[i] < db[i + 1] and db[i] <= max(db[i - 1], db[i + 1]) - TRANSIENT_DIP_DB:
+                dips.add(i * TRANSIENT_HOP_MS)
+    return sorted(dips)
 
 
 def _nearest(times: list[int], target: int, limit: int) -> int | None:
@@ -105,16 +136,23 @@ def align_transcript(wav: Path, transcript: Transcript, *, max_shift_ms: int = M
     if not regions:
         return transcript, base
     onsets, offsets = [a for a, _ in regions], [b for _, b in regions]
+    transients = speech_transients(wav)
     new_words: list[Word] = []
     shifts: list[int] = []
     snapped = shifted = 0
     prev_end: int | None = None
     for w in words:
+        # Pause-adjacent edge: snap to nearest region onset/offset.
         ns = _nearest(onsets, w.start_ms, max_shift_ms)
+        if ns is None:
+            # Interior edge: snap to nearest energy-dip transient inside the speech run.
+            ns = _nearest(transients, w.start_ms, max_shift_ms)
         if ns is not None and (w.end_ms - ns < min_word_ms or (prev_end is not None and ns < prev_end - MAX_OVERLAP_MS)):
             ns = None
         start = ns if ns is not None else w.start_ms
         ne = _nearest(offsets, w.end_ms, max_shift_ms)
+        if ne is None:
+            ne = _nearest(transients, w.end_ms, max_shift_ms)
         if ne is not None and ne - start < min_word_ms:
             ne = None
         end = ne if ne is not None else w.end_ms

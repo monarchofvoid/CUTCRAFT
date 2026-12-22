@@ -1,4 +1,4 @@
-platform_lufs: -14
+platform_lufs: -14            # default platform target (Shorts/Reels/TikTok)
 lufs_min: -23
 lufs_max: -9
 max_music_gain_db: -12
@@ -7,3 +7,11 @@ dialogue_step_db: 2
 max_correction_db: 3           # measure-then-correct never moves the loudness target further than this from the platform value
 true_peak_margin_db: 0.3
 min_correction_db: 0.2
+platform_lufs_map:             # per-platform LUFS targets
+  shorts: -14
+  reels: -14
+  tiktok: -14
+  long_form: -20
+duck_depth_db: -10             # how much to duck music under dialogue
+duck_attack_ms: 50             # duck attack time
+duck_release_ms: 200           # duck release time

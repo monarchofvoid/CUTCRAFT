@@ -67,9 +67,24 @@ def measure_wav(path: Path) -> dict:
 
     d = np.abs(np.diff(data))
     clicks = int(np.sum(d > max(0.25, 10 * float(np.median(d) + 1e-9))))
+
+    # spectral flatness: ratio of geometric to arithmetic mean of the spectrum.
+    # Musical noise from aggressive denoising raises flatness (more noise-like).
+    sf_list = []
+    win = np.hanning(frame)  # Hann window applied per audio frame
+    wl = len(win)
+    for i in range(0, max(1, n - wl + 1), max(1, wl // 2)):
+        seg = frames[i:i + wl] * win
+        mag = np.abs(np.fft.rfft(seg)) + 1e-9
+        gm = np.exp(np.mean(np.log(mag + 1e-12)))
+        am = np.mean(mag)
+        sf_list.append(gm / (am + 1e-12))
+    spectral_flatness = float(np.mean(sf_list)) if sf_list else 0.0
+
     return {"speech_db": round(float(speech_db), 1), "noise_floor_db": round(float(floor), 1), "peak_db": round(float(peak), 1),
             "intelligibility_db": round(float(speech_db - floor), 1), "hum_db": round(float(hum), 1), "hiss_db": round(float(hiss), 1),
-            "rumble_db": round(float(rumble), 1), "clicks": clicks}
+            "rumble_db": round(float(rumble), 1), "clicks": clicks, "spectral_flatness": round(spectral_flatness, 3),
+            "has_audio": True}
 
 
 @lru_cache(maxsize=512)

@@ -7,6 +7,9 @@ cover with buttons/captions (bottom ~22%, sides ~8%).
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+from pathlib import Path
 
 from ..core.schemas import CaptionItem, CaptionStyle, EditPlan, EditPlanV3, GraphicItem, Overlay, Transcript
 from ..core.timebase import timeline_words, timeline_words_v3
@@ -14,6 +17,52 @@ from ..core.timebase import timeline_words, timeline_words_v3
 PAUSE_MS = 700
 MAX_CHARS = 26
 SAFE_BOTTOM_PORTRAIT, SAFE_BOTTOM_LANDSCAPE, SAFE_TOP_PORTRAIT, SAFE_TOP_LANDSCAPE, SAFE_SIDE = 0.22, 0.08, 0.12, 0.06, 0.08
+
+# Fallback fonts for Indic scripts when the requested font lacks Devanagari glyphs
+_INDIC_FONTS = [
+    "C:/Windows/Fonts/Nirmala.ttc",
+    "C:/Windows/Fonts/mangal.ttf",
+    "C:/Windows/Fonts/arialuni.ttf",
+    "C:/Windows/Fonts/segoeui.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.otf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+]
+
+
+def _font_has_devanagari(path: str | Path) -> bool:
+    """Best-effort check: does the font file contain Devanagari glyphs? Uses fc-list if available,
+    otherwise assumes True for common Indic font names."""
+    p = Path(path)
+    if not p.is_file():
+        return False
+    name = p.name.lower()
+    if any(k in name for k in ("notosansdevanagari", "lohit-devanagari", "mangal", "nirmala", "arialuni")):
+        return True
+    fc = shutil.which("fc-list")
+    if fc:
+        try:
+            out = subprocess.run([fc, "list", ":family", str(p)], capture_output=True, text=True, timeout=5).stdout
+            return "devanagari" in out.lower() or "noto sans devanagari" in out.lower() or "lohit devanagari" in out.lower()
+        except Exception:  # noqa: BLE001
+            return False
+    return False
+
+
+def _font_for_text(font: str, text: str) -> str:
+    """Return the requested font, or a Devanagari-capable fallback if the text contains
+    Indic characters and the requested font may not cover them."""
+    needs_deva = any("\u0900" <= ch <= "\u097F" for ch in text)
+    if not needs_deva:
+        return font
+    if _font_has_devanagari(font):
+        return font
+    for cand in _INDIC_FONTS:
+        if _font_has_devanagari(cand):
+            return cand
+    return font   # last resort: hope libass does fallback
 
 
 def _ass_color(hexrgb: str, alpha: int = 0) -> str:
@@ -34,13 +83,19 @@ def _clean(t: str) -> str:
 
 
 def _group(tw: list, max_words: int) -> list[list]:
+    """Group words into caption groups using linguistic phrase breaks rather than character-count
+    wrapping alone. Breaks occur at sentence-ending punctuation, commas, conjunctions, and
+    other natural pause points, plus max_words, pause duration, clip changes, and char limit."""
     groups, cur = [], []
     for item in tw:
         w, s, e, ci = item
         if cur:
             prev = cur[-1]
             chars = sum(len(x[0].text) + 1 for x in cur) + len(w.text)
-            if len(cur) >= max_words or s - prev[2] > PAUSE_MS or ci != prev[3] or chars > MAX_CHARS or re.search(r"[.!?\u0964]$", prev[0].text):
+            prev_text = prev[0].text.strip()
+            phrase_break = bool(re.search(r"[.!?\u0964,;:]\s*$", prev_text))
+            conj_break = bool(re.match(r"^(and|but|or|so|because|although|while|when|if|then|therefore|however|moreover|furthermore|nonetheless|consequently|meanwhile|accordingly|hence|thus)\b", w.text, re.IGNORECASE))
+            if (len(cur) >= max_words or s - prev[2] > PAUSE_MS or ci != prev[3] or chars > MAX_CHARS or phrase_break or conj_break):
                 groups.append(cur)
                 cur = []
         cur.append(item)
@@ -49,13 +104,14 @@ def _group(tw: list, max_words: int) -> list[list]:
     return groups
 
 
-def _setup(cs: CaptionStyle, profile_width: int, out_w: int, out_h: int):
+def _setup(cs: CaptionStyle, profile_width: int, out_w: int, out_h: int, tw: list | None = None):
     scale = out_w / profile_width
     portrait = out_h > out_w
     size = max(16, round(cs.size * scale))
     align = {"bottom": 2, "center": 5, "top": 8}[cs.position]
     mv = {"bottom": SAFE_BOTTOM_PORTRAIT if portrait else SAFE_BOTTOM_LANDSCAPE, "center": 0.0, "top": SAFE_TOP_PORTRAIT if portrait else SAFE_TOP_LANDSCAPE}[cs.position]
     margin_v, margin_lr = int(out_h * mv), int(out_w * SAFE_SIDE)
+    font = _font_for_text(cs.font, " ".join(w[0].text for w in tw) if tw else "")
     col, hi = _ass_color(cs.color), _ass_color(cs.highlight)
     black, soft = _ass_color("#000000"), _ass_color("#000000", 0x66)
 
@@ -130,13 +186,15 @@ def _overlay_event(o: Overlay | GraphicItem, scale: float, out_w: int, out_h: in
 
 def build_ass(plan: EditPlan, transcripts: dict[str, Transcript], out_w: int, out_h: int) -> str | None:
     cs = plan.captions
-    scale, styles, tstyle, lstyle = _setup(cs, plan.profile.width, out_w, out_h)
-    events: list[str] = []
+    tw = []
     if cs.enabled:
         tw = timeline_words(plan, transcripts)
         if any(t.is_placeholder for t in transcripts.values()):
             tw = []
-        tw = [x for x in tw if x[0].text.strip()]   # words hidden by a caption correction
+        tw = [x for x in tw if x[0].text.strip()]
+    scale, styles, tstyle, lstyle = _setup(cs, plan.profile.width, out_w, out_h, tw)
+    events: list[str] = []
+    if cs.enabled:
         events += _word_events(tw, cs)
     for o in plan.overlays:
         events.append(_overlay_event(o, scale, out_w, out_h))
@@ -150,7 +208,11 @@ def build_ass_v3(plan: EditPlanV3, transcripts: dict[str, Transcript], out_w: in
     every graphic item on non-muted graphics tracks. A caption item's `style` gets its own full ASS style line.
     Migrated 1.7 plans produce the same ASS as build_ass()."""
     cs = plan.captions
-    scale, styles, tstyle, lstyle = _setup(cs, plan.profile.width, out_w, out_h)
+    tw = timeline_words_v3(plan, transcripts) if cs.enabled else []
+    if any(t.is_placeholder for t in transcripts.values()):
+        tw = []
+    tw = [x for x in tw if x[0].text.strip()]
+    scale, styles, tstyle, lstyle = _setup(cs, plan.profile.width, out_w, out_h, tw)
     events: list[str] = []
     extra: list[str] = []
     video_tracks = [t for t in plan.tracks if t.kind == "video"]
@@ -171,10 +233,6 @@ def build_ass_v3(plan: EditPlanV3, transcripts: dict[str, Transcript], out_w: in
                 events.append(f"Dialogue: 0,{_ts(it.start_ms)},{_ts(it.end_ms)},{stl},,0,0,0,,{_clean(it.text)}")
     elif cs.enabled and not (any(t.kind == "caption" for t in plan.tracks)
                              and all(t.muted for t in plan.tracks if t.kind == "caption")):
-        tw = timeline_words_v3(plan, transcripts)
-        if any(t.is_placeholder for t in transcripts.values()):
-            tw = []
-        tw = [x for x in tw if x[0].text.strip()]
         events += _word_events(tw, cs)
     for t in plan.tracks:
         if t.kind != "graphics" or t.muted:

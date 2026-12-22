@@ -12,7 +12,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .schemas import (AUDIO_STEPS, AudioStep, WordFix, AudioMix, Brief, CaptionStyle, Clip, ColorSpec, CropKey, CropSpec, EditPlan, Lock, MediaAsset, OutputProfile, Overlay,
+from .schemas import (AUDIO_STEPS, AudioStep, WordFix, AudioMix, Brief, CaptionItem, CaptionStyle, Clip, ColorSpec, CropKey, CropSpec, EditPlan, Lock, MediaAsset, OutputProfile, Overlay,
                       ScopeRef, SoundItem, Transcript, Transition)
 from .store import new_id
 from .timebase import clip_length_ms, plan_duration_ms, words_for_clip
@@ -202,10 +202,27 @@ class EditCaptionWord(P):
     text: str = Field(max_length=60)   # empty = hide the word from the captions
 
 
+class AddCaptionItem(P):
+    """Add a first-class editable caption item on the caption track."""
+    text: str = Field(min_length=1, max_length=500)
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    style: Optional[CaptionStyle] = None   # per-caption style override; None = plan default
+
+
+class SetCaptionEmphasis(P):
+    """Mark one caption word for emphasis (karaoke highlight) and/or emoji."""
+    asset_id: str
+    start_ms: int = Field(ge=0)   # word start time
+    emphasis: Optional[bool] = None   # True = emphasize (bold/highlight), False = normal
+    emoji: Optional[str] = Field(default=None, max_length=16)   # emoji to show with the word
+
+
 class SetAudioMix(P):
     music_asset_id: Optional[str] = None
     clear_music: bool = False
     music_gain_db: Optional[float] = Field(default=None, ge=-48, le=0)
+    duck_depth_db: Optional[float] = Field(default=None, ge=-60, le=0)   # how much to duck music under dialogue
     music_src_in_ms: Optional[int] = Field(default=None, ge=0)
     music_fade_in_ms: Optional[int] = Field(default=None, ge=0, le=5000)
     ducking: Optional[bool] = None
@@ -252,7 +269,7 @@ class SetAudioChain(P):
     """Measured dialogue cleanup steps; the renderer runs them in the fixed on-site order, not the order given."""
 
     clip_id: str
-    steps: list[AudioStep] = Field(default_factory=list, max_length=7)
+    steps: list[AudioStep] = Field(default_factory=list, max_length=8)
 
 
 class DuplicateClip(P):
@@ -726,6 +743,61 @@ def _ecw(plan, p: EditCaptionWord, ctx):
         raise OpError("caption text must be a single line")
     plan.word_fixes = [f for f in plan.word_fixes if not (f.asset_id == p.asset_id and f.start_ms == p.start_ms)] + [WordFix(asset_id=p.asset_id, start_ms=p.start_ms, text=txt)]
     return f"caption word at {p.start_ms} ms now reads '{txt}'"
+
+
+@tool("add_caption_item", AddCaptionItem, "Add a first-class editable caption item on the caption track.", targets=lambda p: [])
+def _aci(plan, p: AddCaptionItem, ctx):
+    if p.start_ms >= p.end_ms:
+        raise OpError("caption end must be after start")
+    if p.end_ms > plan.duration_ms:
+        raise OpError("caption end is past the end of the edit")
+    # overlap check: caption items on the caption track may not overlap
+    caps = [it for t in plan.tracks if t.kind == "caption" for it in t.items if isinstance(it, CaptionItem)]
+    for existing in caps:
+        if p.start_ms < existing.end_ms and p.end_ms > existing.start_ms:
+            raise OpError(f"caption {p.start_ms}-{p.end_ms} overlaps existing caption {existing.start_ms}-{existing.end_ms}")
+    ci = CaptionItem(
+        id=new_id("cap"),
+        text=p.text,
+        start_ms=p.start_ms,
+        end_ms=p.end_ms,
+        style=p.style,
+    )
+    # find the caption track
+    caption_track = next((t for t in plan.tracks if t.kind == "caption"), None)
+    if caption_track is None:
+        raise OpError("no caption track in the plan")
+    caption_track.items.append(ci)
+    return f"added caption {p.start_ms}-{p.end_ms} ms"
+
+
+@tool("set_caption_emphasis", SetCaptionEmphasis, "Mark one caption word for emphasis (karaoke highlight) and/or emoji.", targets=lambda p: [])
+def _sce(plan, p: SetCaptionEmphasis, ctx):
+    if p.emphasis is None and p.emoji is None:
+        raise OpError("must set emphasis or emoji (or both)")
+    found = False
+    for t in plan.tracks:
+        if t.kind != "caption":
+            continue
+        for it in t.items:
+            if isinstance(it, CaptionItem):
+                for w in it.words:
+                    if w.start_ms == p.start_ms:
+                        if p.emphasis is not None:
+                            w.emphasis = p.emphasis
+                        if p.emoji is not None:
+                            w.emoji = p.emoji
+                        found = True
+                        break
+                if found:
+                    break
+        if found:
+            break
+    if not found:
+        raise OpError(f"no word starts at {p.start_ms} ms on the caption track")
+    return f"caption word at {p.start_ms} ms emphasis={p.emphasis} emoji={p.emoji or ''}"
+
+
 
 
 @tool("duplicate_clip", DuplicateClip, "Duplicate a clip and place the copy right after it.")

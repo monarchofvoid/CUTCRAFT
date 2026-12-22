@@ -7,7 +7,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -100,7 +100,13 @@ class EmbedIn(In):
 
 
 class RenderIn(In):
-    kind: str = Field(default="preview", pattern="^(preview|final)$")
+    kind: str = Field(default="preview", pattern="^(preview|final|shorts|reels|tiktok|long_form)$")
+    platform: Optional[str] = Field(default=None, pattern="^(shorts|reels|tiktok|long_form)$")
+    start_ms: Optional[int] = Field(default=None, ge=0)
+    end_ms: Optional[int] = Field(default=None, ge=0)
+
+
+RenderIn.model_rebuild()
 
 
 class RenderRefIn(In):
@@ -470,7 +476,7 @@ def _render(project, p: RenderIn, ctx):
         raise OpError("there is nothing to render yet")
     if plan_duration_ms(plan) <= 0:
         raise OpError("there is nothing to render yet")
-    return render(project, plan, p.kind, (lambda f: ctx.progress("render", f * 0.95, f"encoding {p.kind}")) if ctx else None, cancel=ctx.cancel if ctx else None)
+    return render(project, plan, p.kind, (lambda f: ctx.progress("render", f * 0.95, f"encoding {p.kind}")) if ctx else None, cancel=ctx.cancel if ctx else None, platform=p.platform, start_ms=p.start_ms, end_ms=p.end_ms)
 
 
 @tool("probe_output", "media", RenderRefIn, "ffprobe the rendered file: size, codecs, stream durations.", io="low")

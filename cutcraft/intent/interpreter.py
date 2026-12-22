@@ -164,7 +164,7 @@ def interpret_create(text: str, ctx: IntentContext | None = None, provider: Any 
                       captions=captions, music=music, must_haves=must, opens_with=opens, must_nots=nots, assumptions=assumptions, keywords=brief.keywords,
                       scope=ScopeRef(kind="whole"))
     if provider is not None and not rules_only:
-        if getattr(provider, "supports", lambda f: False)("structured_output"):
+        if getattr(provider, "interpret_intent", None) is not None:
             spec = _llm_refine(provider, raw, spec)
         spec = _model_directives_pass(provider, raw, spec)
     from .clarify import detect_questions

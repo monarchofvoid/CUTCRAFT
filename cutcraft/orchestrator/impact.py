@@ -24,6 +24,7 @@ CHANGES: dict[str, Change] = {
     "timing.beat_sync": Change("fine_cutter", "cut on the music's beat"),
     "timing.loosen": Change("fine_cutter", "more breathing room at cuts"),
     "timing.remove_filler": Change("fine_cutter", "remove um/uh fillers"),
+    "timing.remove_breath": Change("fine_cutter", "remove measured breath events"),
     "timing.fit_duration": Change("fine_cutter", "fit a length"),
     "timing.merge_tiny": Change("fine_cutter", "remove tiny fragments"),
     "content.hook": Change("story_editor", "a different or stronger opening"),

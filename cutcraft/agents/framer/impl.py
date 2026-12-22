@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from ...core import ops
 from ...core.ops import OpContext, OpError
-from ...core.schemas import CropKey, FaceBox
+from ...core.schemas import CropKey, FaceBox, FaceTrack
 from ...core.store import read_json
 from ...core.timebase import crop_window
 from ..base import Agent, AgentContext, AgentOutput
@@ -87,6 +87,30 @@ def active_track(tracks: list, d, speaker: str | None, src_in: int, src_out: int
     return found[0] if len(found) == 1 else None
 
 
+def visual_active_track(tracks: list, visual_report: dict | None, speaker: str | None,
+                        src_in: int, src_out: int):
+    """Return the face track the visual active-speaker analysis (mouth-motion correlation)
+    mapped to `speaker`, if that track is visible inside [src_in, src_out].
+
+    The visual report (from stage_active_speaker) stores speaker_tracks: {speaker: track_id},
+    computed by correlating each track's lower-face motion with the audio envelope per diarised turn.
+    This is more reliable than the audio-only active_track heuristic. Falls back to None when visual
+    data is absent or the speaker has no mouth-motion-mapped track.
+    shortcut: if the visual provider is not 'none' but speaker_tracks is empty, we still fall back
+    to audio diarisation rather than guessing.
+    """
+    if not visual_report or visual_report.get("provider") == "none" or not speaker:
+        return None
+    speaker_tracks = visual_report.get("speaker_tracks") or {}
+    track_id = speaker_tracks.get(speaker)
+    if not track_id:
+        return None
+    for t in tracks:
+        if t.track_id == track_id and any(src_in <= b.t_ms <= src_out for b in t.boxes):
+            return t
+    return None
+
+
 def multi_boxes(tracks: list, src_in: int, src_out: int, tolerance_ms: int = 600) -> list[FaceBox]:
     """Bounding boxes that enclose every visible subject at each sampled time (wide two-shot framing)."""
     per = []
@@ -125,13 +149,68 @@ def multi_fits(boxes: list[FaceBox], rules: dict, frame: tuple[int, int], aspect
     return all(b.w <= max_w + 1e-9 and b.h <= max_h + 1e-9 for b in boxes)
 
 
+def saliency_track(project: Project, clip, rules: dict, src_in: int, src_out: int) -> FaceTrack | None:
+    """Build a synthetic face track from per-shot saliency (spectral residual on grey frames).
+
+    When no face model ran (motion fallback or no faces), saliency still tells us where the
+    visually interesting region is. We convert each high-strength shot's salient centre into
+    a FaceBox so the One-Euro smoother can follow non-face subjects (product, object, scene).
+    """
+    loader = getattr(project, "load_shots", None)
+    if loader is None:
+        return None
+    try:
+        provider, shots = loader(clip.asset_id)
+    except Exception:  # noqa: BLE001
+        return None
+    if provider == "none" or not shots:
+        return None
+    min_str = float(rules.get("saliency_min_strength", 0.1))
+    box_share = float(rules.get("saliency_box_share", 0.35))
+    boxes: list[FaceBox] = []
+    for s in shots:
+        if s.saliency_strength < min_str:
+            continue
+        if not (src_in <= s.start_ms < src_out or src_in < s.end_ms <= src_out):
+            continue
+        tm = (s.start_ms + s.end_ms) // 2
+        w = h = box_share
+        boxes.append(FaceBox(t_ms=tm, x=s.salient_x, y=s.salient_y, w=w, h=h, score=s.saliency_strength))
+    if not boxes:
+        return None
+    return FaceTrack(track_id="saliency", asset_id=clip.asset_id, boxes=boxes)
+
+
 def subject_track(project, clip, rules: dict, aspect: float):
-    """Pick the subject for a clip: active speaker, else a wide two-person box when both fit, else the dominant track."""
+    """Pick the subject for a clip: visual active speaker (mouth-motion correlation),
+    else audio diarisation speaker, else saliency (non-face subject), else a wide two-person
+    box when both fit, else dominant."""
     provider, tracks = project.load_faces(clip.asset_id)
     d = diarisation(project, clip.asset_id)
     speaker = active_speaker(d, clip)
-    track = active_track(tracks, d, speaker, clip.src_in_ms, clip.src_out_ms, rules)
-    info = {"active": track is not None, "ambiguous": False, "multi": False, "provider": provider, "speaker": speaker}
+    track = None
+    info = {"active": False, "ambiguous": False, "multi": False, "provider": provider, "speaker": speaker}
+    if speaker is not None:
+        loader = getattr(project, "analysis_path", None)
+        if loader is not None:
+            visual = read_json(loader(f"active_speaker_{clip.asset_id}.json"), {})
+            track = visual_active_track(tracks, visual, speaker, clip.src_in_ms, clip.src_out_ms)
+            if track is not None:
+                info["provider"] = visual.get("provider", provider) if visual else provider
+                info["active"] = True
+    if track is None:
+        track = active_track(tracks, d, speaker, clip.src_in_ms, clip.src_out_ms, rules)
+        if track is not None:
+            info["active"] = True
+    if track is None:
+        # No face track tied to the speaker: try saliency for a non-face subject,
+        # but only when no real face model ran (motion fallback or no faces).
+        if provider in ("motion", "none"):
+            st = saliency_track(project, clip, rules, clip.src_in_ms, clip.src_out_ms)
+            if st is not None:
+                track = st
+                info["active"] = True
+                info["provider"] = "saliency"
     if track is None:
         if d is not None and d.turns and len({t.speaker for t in d.turns}) > 1:
             info["ambiguous"] = True
@@ -139,7 +218,7 @@ def subject_track(project, clip, rules: dict, aspect: float):
         if len(visible) >= 2:
             combined = multi_boxes(visible, clip.src_in_ms, clip.src_out_ms, int(rules.get("multi_sync_ms", 600)))
             a = project.asset(clip.asset_id)
-            if combined and multi_fits(combined, rules, (a.width, a.height), aspect, 1.0):
+            if combined and multi_fits(combined, rules, (a.width, a.height), aspect, clip.crop.zoom):
                 track = SimpleNamespace(boxes=combined, track_id="multi", asset_id=clip.asset_id)
                 info["multi"] = True
         if track is None:
@@ -371,14 +450,29 @@ class Framer(Agent):
             info["active"] = 1
         if pick["ambiguous"]:
             info["ambiguous"] = 1
+        info["counted"] = True
+        ctx.progress("framing", 0.5, f"following the subject in clip {c.id}")
+        cuts = _scene_cuts(ctx.project, c.asset_id, c.src_in_ms, c.src_out_ms)
+        # Multi-person split framing: when 2+ faces are visible but don't fit one wide crop,
+        # split the clip at the midpoint and give each person their own crop path.
+        # Check split BEFORE applying multi zoom (zoom=1.0 makes faces fit).
+        provider, ftracks = ctx.project.load_faces(c.asset_id)
+        visible = visible_tracks(ftracks, c.src_in_ms, c.src_out_ms)
+        if len(visible) >= 2:
+            combined = multi_boxes(visible, c.src_in_ms, c.src_out_ms, int(R.get("multi_sync_ms", 600)))
+            if combined and not multi_fits(combined, R, (a.width, a.height), aspect, c.crop.zoom):
+                split_ops, split_info = self._split_multi_person(ctx, c, visible, R, aspect)
+                if split_ops:
+                    ops_out += split_ops
+                    info["counted"] = True
+                    info["path"] = 1
+                    info["multi"] = len(split_segments := [s for s in split_ops if s["tool"] == "set_crop_path"])
+                    return ops_out, info
         if pick["multi"]:
             info["multi"] = 1
             if c.crop.zoom != 1.0:
                 ops_out.append({"tool": "set_crop", "params": {"clip_id": c.id, "zoom": 1.0}})
                 c = c.model_copy(update={"crop": c.crop.model_copy(update={"zoom": 1.0})})
-        info["counted"] = True
-        ctx.progress("framing", 0.5, f"following the subject in clip {c.id}")
-        cuts = _scene_cuts(ctx.project, c.asset_id, c.src_in_ms, c.src_out_ms)
         path = plan_path(track.boxes, c.src_in_ms, c.src_out_ms, R, pick["provider"], steady=steady,
                          dead_zone=R["stable_dead_zone"] if steady else 0.0,
                          frame=(a.width, a.height), aspect=aspect, zoom=c.crop.zoom, scene_cuts=cuts)
@@ -386,6 +480,44 @@ class Framer(Agent):
             ops_out.append({"tool": "set_crop_path", "params": {"clip_id": c.id, "path": [k.model_dump() for k in path]}})
             info["path"] = 1
             info["stabilized"] = int(steady)
+        return ops_out, info
+
+    def _split_multi_person(self, ctx: AgentContext, c, visible: list, R: dict, aspect: float) -> tuple[list[dict], dict]:
+        """Split a clip into per-person segments when faces don't fit one wide crop.
+        Returns (ops_out, info). ops_out contains split_clip + set_crop_path ops."""
+        ops_out: list[dict] = []
+        info = {"counted": True, "path": 0, "active": 0, "ambiguous": 0, "stabilized": 0, "multi": 0}
+        a = ctx.project.asset(c.asset_id)
+        mid = (c.src_in_ms + c.src_out_ms) // 2
+        # Don't split if segments would be too short
+        if mid - c.src_in_ms < R.get("min_clip_ms", 300) or c.src_out_ms - mid < R.get("min_clip_ms", 300):
+            return ops_out, info
+        assets = getattr(ctx.project, "assets", None)
+        transcripts = getattr(ctx.project, "transcripts", None)
+        if assets is None or transcripts is None:
+            return ops_out, info  # stub project can't supply the op context: skip the split
+        octx = OpContext(assets={asset.asset_id: asset for asset in assets()}, transcripts=transcripts(), actor="ai")
+        try:
+            trial, _msg, _w = ops.execute(ctx.plan, "split_clip", {"clip_id": c.id, "at_src_ms": mid}, octx)
+            ops_out.append({"tool": "split_clip", "params": {"clip_id": c.id, "at_src_ms": mid}})
+        except OpError:
+            return ops_out, info
+        # Find the right segment's new clip ID
+        before = {c.id}
+        right_id = next((clip.id for clip in trial.clips if clip.id not in before), None)
+        if right_id is None:
+            return ops_out, info
+        # Left segment: person 1, right segment: person 2
+        for seg_start, seg_end, seg_id, track in [
+            (c.src_in_ms, mid, c.id, visible[0]),
+            (mid, c.src_out_ms, right_id, visible[1]),
+        ]:
+            cuts = _scene_cuts(ctx.project, c.asset_id, seg_start, seg_end)
+            path = plan_path(track.boxes, seg_start, seg_end, R, track.track_id,
+                             steady=False, dead_zone=0.0,
+                             frame=(a.width, a.height), aspect=aspect, zoom=1.0, scene_cuts=cuts)
+            if path:
+                ops_out.append({"tool": "set_crop_path", "params": {"clip_id": seg_id, "path": [k.model_dump() for k in path]}})
         return ops_out, info
 
     def _punch_clip(self, project, sim, clip, octx: OpContext, R: dict):

@@ -125,7 +125,12 @@ def tool_choice(ctx: AgentContext, state: dict, ask: str, notes: list[str] | Non
               + "Never invent ids, timestamps, paths or numbers - use only measurements you were given or a tool returned.\n"
               f"{ask}")
     trace: list[dict] = []
-    plan_copy = ctx.plan.model_copy(deep=True) if ctx.plan is not None else None
+    plan_copy = getattr(ctx, "plan", None)
+    if plan_copy is not None:
+        try:
+            plan_copy = plan_copy.model_copy(deep=True)
+        except Exception:
+            plan_copy = None
     ops_applied: list[dict] = []
 
     def ask(system_text: str) -> dict:

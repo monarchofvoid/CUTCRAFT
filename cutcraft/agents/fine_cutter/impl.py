@@ -4,18 +4,44 @@ import re
 
 from ...core import ops
 from ...core.ops import OpContext, OpError
+from ...core.store import read_json
 from ...core.timebase import clip_length_ms, layout, plan_duration_ms, words_for_clip
 from ...core.txn import _locked_clip_ids
 from ...media.beats import nearest_beat
+from ...media.ffmpeg import ffmpeg
+from ...media.audio_features import load_mono
 from ..base import Agent, AgentContext, AgentOutput
 
 DEFAULT_DIRECTIVES = [{"change_type": "timing.tighten", "params": {}}, {"change_type": "timing.remove_filler", "params": {}}]
-ORDER = ["content.remove", "content.exclude", "timing.remove_filler", "timing.tighten", "timing.loosen", "timing.fit_duration",
+ORDER = ["content.remove", "content.exclude", "timing.remove_filler", "timing.remove_breath", "timing.tighten", "timing.loosen", "timing.fit_duration",
          "timing.merge_tiny", "timing.beat_sync", "transition.set"]
 
 
 def _tok(s: str) -> str:
     return re.sub(r"[^\w\u0900-\u097f]+", "", s.lower())
+
+
+def _snap_to_zero_crossing(wav_path, target_ms: int, window_ms: int = 15) -> int:
+    """Snap a cut edge to the nearest audio zero-crossing within window_ms to avoid clicks.
+    Returns the snapped time in ms (falls back to target_ms if no crossing found)."""
+    import numpy as np
+    try:
+        data, sr = load_mono(wav_path)
+        hop = max(1, int(sr * 5 / 1000))  # 5 ms grid
+        t0 = max(0, target_ms - window_ms)
+        t1 = min(int(len(data) * 1000 / sr), target_ms + window_ms)
+        i0, i1 = t0 * sr // 1000, t1 * sr // 1000
+        seg = data[i0:i1]
+        if len(seg) < 2:
+            return target_ms
+        signs = np.signbit(seg)
+        crossings = np.where(signs[:-1] != signs[1:])[0]
+        if len(crossings) == 0:
+            return target_ms
+        best = i0 + crossings[np.argmin(np.abs((i0 + crossings) * 1000 // sr - target_ms))]
+        return best * 1000 // sr
+    except Exception:  # noqa: BLE001 - fall back to the raw edge
+        return target_ms
 
 
 def _out_edge_safe(clip, asset, transcript, silences, new_out: int, up_to: int, min_ms: int) -> bool:
@@ -38,6 +64,7 @@ class Sim:
 
     def __init__(self, ctx: AgentContext):
         self.plan = ctx.plan
+        self.project = ctx.project
         self.octx = OpContext(assets={a.asset_id: a for a in ctx.project.assets()}, transcripts=ctx.project.transcripts(), actor="ai")  # type: ignore[arg-type]
         self.ops: list[dict] = []
 
@@ -86,6 +113,8 @@ class FineCutter(Agent):
                 notes += self._exclude(sim, scope, p.get("phrase", ""))
             elif ct == "timing.remove_filler":
                 notes += self._filler(sim, scope, R)
+            elif ct == "timing.remove_breath":
+                notes += self._breath_removal(sim, scope, R)
             elif ct == "timing.tighten":
                 pr = R["snappy_override"] if p.get("style") == "snappy" else prof
                 notes += self._tighten(sim, scope, whole, pr, R["turn_keep_ms"])
@@ -168,6 +197,36 @@ class FineCutter(Agent):
         if not done:
             return ["no filler words to remove"] if cands == {} else ["filler words found but none could be removed without cutting real speech"]
         return [f"removed {done} filler word(s) (" + ", ".join(f"{k} x{v}" for k, v in kinds.items()) + ")"]
+
+    def _breath_removal(self, sim: Sim, scope: set, R: dict) -> list[str]:
+        """Remove measured breath/lip-smack events from the transcript (room-tone fill for the audio
+        chain is handled by the Dialogue Engineer). Uses edit_transcript_range so captions stay in sync."""
+        done = 0
+        for c in sim.plan.clips:
+            if c.id in scope and c.id not in sim.locked:
+                ev_path = sim.project.analysis_path(f"audio_events_{c.asset_id}.json")
+                ev_report = read_json(ev_path, None)
+                if not ev_report:
+                    continue
+                events = [e for e in ev_report.get("events", []) if e.get("type") in ("breath", "lip_smack")]
+                tr = sim.octx.transcripts.get(c.asset_id)
+                if not tr or tr.is_placeholder or not tr.words:
+                    continue
+                for ev in sorted(events, key=lambda e: -e["start_ms"]):  # right to left: left piece keeps clip id
+                    s, e = ev["start_ms"], ev["end_ms"]
+                    if s < c.src_in_ms or e > c.src_out_ms:
+                        continue  # event outside this clip's range
+                    # snap to word edges: don't cut inside a word
+                    words = tr.words
+                    ws = next((w.start_ms for w in words if w.start_ms >= s), None)
+                    we = next((w.end_ms for w in reversed(words) if w.end_ms <= e), None)
+                    if ws is None or we is None or we > ws:
+                        continue  # breath inside a word, not in a pause: don't cut speech
+                    if sim.try_("edit_transcript_range", {"clip_id": c.id, "src_start_ms": we, "src_end_ms": ws}):
+                        done += 1
+        if not done:
+            return ["no breath/lip-smack events in range"]
+        return [f"removed {done} breath event(s) from transcript (room-tone fill by Dialogue Engineer)"]
 
     def _tighten(self, sim: Sim, scope: set, whole: bool, pr: dict, turn_keep: int = 0) -> list[str]:
         before = sim.dur
@@ -252,6 +311,10 @@ class FineCutter(Agent):
                 if not a:
                     continue
                 want = cl.src_out_ms - round(err * cl.speed)
+                # zero-crossing-aware cut point: snap to nearest audio zero crossing to avoid clicks
+                wav = sim.octx.project.resolve(a.audio_path) if a.audio_path else None
+                if wav and wav.exists():
+                    want = _snap_to_zero_crossing(wav, want, R.get("zero_crossing_window_ms", 15))
                 same = nxt.clip.asset_id == cl.asset_id and nxt.clip.src_in_ms > cl.src_out_ms
                 up_to = nxt.clip.src_in_ms if same else a.duration_ms
                 safe = _out_edge_safe(cl, a, sim.octx.transcripts.get(cl.asset_id), ctx.project.load_silences(cl.asset_id),

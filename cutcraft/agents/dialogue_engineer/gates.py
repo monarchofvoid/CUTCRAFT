@@ -76,3 +76,22 @@ def no_clipping_introduced(c: GateContext):
         if sa["peak_db"] > c.rules["peak_ceiling_db"] and sa["peak_db"] > sb["peak_db"] + c.rules["tolerance_db"]:
             return bad("no_clipping_introduced", f"{a.id}: peak {sb['peak_db']} -> {sa['peak_db']} dBFS", f"<= {c.rules['peak_ceiling_db']} dBFS")
     return ok("no_clipping_introduced", f"{len(pairs)} clip(s) below the peak ceiling")
+
+
+@gate("no_spectral_artefacts")
+def no_spectral_artefacts(c: GateContext):
+    """Detect musical noise / spectral artefacts introduced by aggressive denoising.
+    Spectral flatness rising by more than the threshold indicates unnatural noise-like
+    artefacts (e.g. from over-aggressive dereverb or denoise)."""
+    pairs = _pairs(c)
+    if not pairs:
+        return skip("no_spectral_artefacts", "no audio to measure")
+    tol = float(c.rules.get("spectral_flatness_delta", 0.15))
+    for _b, a, sb, sa in pairs:
+        if "deverb" not in a.audio_chain and "dehiss" not in a.audio_chain:
+            continue
+        delta = sa["spectral_flatness"] - sb["spectral_flatness"]
+        if delta > tol:
+            return bad("no_spectral_artefacts", f"{a.id}: spectral flatness {sb['spectral_flatness']:.3f} -> {sa['spectral_flatness']:.3f} (delta {delta:.3f})",
+                       f"delta <= {tol}")
+    return ok("no_spectral_artefacts", f"{len(pairs)} clip(s) spectrally clean (flatness delta <= {tol})")
