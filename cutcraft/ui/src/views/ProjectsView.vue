@@ -1,0 +1,88 @@
+<template>
+  <div class="h-full flex flex-col p-4">
+    <div class="home-head flex items-center justify-between mb-4">
+      <div>
+        <h2 class="home-title text-lg font-serif font-bold tracking-wider">Projects</h2>
+        <div id="homeMeta" class="small muted">Create or open a project to begin editing.</div>
+      </div>
+      <div class="home-tools flex items-center gap-2">
+        <input
+          id="homeSearch"
+          type="search"
+          placeholder="Search projects"
+          aria-label="Search projects"
+          class="input w-64"
+        />
+        <select id="homeSort" aria-label="Sort projects" class="input text-sm">
+          <option value="updated">Recently edited</option>
+          <option value="created">Newest created</option>
+          <option value="name">Name</option>
+          <option value="size">Largest</option>
+        </select>
+      </div>
+      <div class="home-actions flex items-center gap-2">
+        <input id="homeFile" type="file" accept=".zip,application/zip" class="hidden" />
+        <button id="homeImport" class="ghost sm" @click="$('homeFile').click()">
+          Import project
+        </button>
+        <button id="homeNew" class="mark sm wide" @click="createProject">
+          New project
+        </button>
+      </div>
+    </div>
+    <div id="homeGrid" class="home-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div v-for="project in projects" :key="project.id" class="asset-card rounded border border-line bg-white p-3 hover:border-blue-500 cursor-pointer" @click="openProject(project)">
+        <div class="flex items-center gap-2 mb-2">
+          <div class="w-8 h-6 bg-dark-1 rounded flex items-center justify-center">
+            <span class="text-xs text-mute">{{ project.assets?.length || 0 }}</span>
+          </div>
+          <span class="text-xs font-medium">{{ project.name }}</span>
+        </div>
+        <div class="flex justify-between text-xs text-mute mt-1">
+          <span>{{ fmtMs(project.assets?.[0]?.duration_ms || 0) }}</span>
+          <span>{{ project.assets?.length }} asset{{ project.assets?.length !== 1 ? 's' : '' }}</span>
+        </div>
+        <div class="mt-2 flex gap-2">
+          <button class="ghost sm flex-1" @click.stop="openProject(project)">Open</button>
+          <button class="ghost sm flex-1" @click.stop="duplicateProject(project.id)">Duplicate</button>
+        </div>
+      </div>
+      <div v-if="projects.length === 0" class="empty p-8 text-center">
+        <p class="text-mute">No projects yet. Create your first project to get started.</p>
+        <button class="mark sm mt-4" @click="createProject">Create project</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { useStore } from '../store';
+import { apiListProjects, apiCreateProject } from '../api';
+
+const store = useStore();
+const S = store;
+
+const projects = computed(() => S.projects);
+
+async function createProject() {
+  const name = prompt('Project name', 'Untitled project');
+  if (!name || !name.trim()) return;
+  try {
+    await store.createProject(name.trim());
+  } catch (e) {
+    alert(e.message || 'Failed to create project');
+  }
+}
+
+function openProject(project) {
+  store.pid = project.id;
+  store.loadProject();
+  window.router.push(`/projects/${project.id}`);
+}
+
+function fmtMs(ms) {
+  if (!ms) return '0:00';
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+</script>
