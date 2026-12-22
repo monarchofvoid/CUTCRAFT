@@ -141,6 +141,8 @@ class SetColor(P):
     temperature: Optional[float] = Field(default=None, ge=-1.0, le=1.0)
     look: Optional[Literal["none", "natural", "warm", "clean", "cinematic", "luxury", "moody", "pastel"]] = None
     intensity: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    lut: Optional[str] = Field(default=None, max_length=500)
+    lut_intensity: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 
 class SetTransition(P):

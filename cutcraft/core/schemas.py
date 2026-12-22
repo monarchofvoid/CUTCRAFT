@@ -376,6 +376,8 @@ class ColorSpec(Strict):
     temperature: float = Field(default=0.0, ge=-1.0, le=1.0)  # > 0 warms (red up, blue down)
     look: Literal["none", "natural", "warm", "clean", "cinematic", "luxury", "moody", "pastel"] = "none"
     intensity: float = Field(default=1.0, ge=0.0, le=1.0)  # look strength (a LUT-intensity analogue)
+    lut: Optional[str] = Field(default=None, max_length=500)  # project-relative path to a .cube 3D LUT
+    lut_intensity: float = Field(default=1.0, ge=0.0, le=1.0)  # .cube LUT strength
 
 
 AudioStep = Literal["declick", "dehum", "dehiss", "deverb", "highpass", "eq", "compress", "deess"]

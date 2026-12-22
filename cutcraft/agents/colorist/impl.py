@@ -96,8 +96,11 @@ class Colorist(Agent):
             measured += 1
             rgb, luma, sat = st
             upd = auto_correct(rgb, luma, sat, R) if matching else {}
-            upd.update({k: _clamp(float(v), *((-0.5, 0.5) if k == "exposure" else (0.5, 1.8) if k == "contrast" else (0.0, 2.0) if k == "saturation" else (-1.0, 1.0)))
-                        for k, v in adjust.items() if k in ("exposure", "contrast", "saturation", "temperature")})
+            for k, v in adjust.items():
+                if k in ("exposure", "contrast", "saturation", "temperature"):
+                    upd[k] = _clamp(float(v), *((-0.5, 0.5) if k == "exposure" else (0.5, 1.8) if k == "contrast" else (0.0, 2.0) if k == "saturation" else (-1.0, 1.0)))
+                elif k in ("lut", "lut_intensity"):
+                    upd[k] = v
             if want_look:
                 upd.update({"look": want_look, "intensity": intensity})
             upd = {k: v for k, v in upd.items() if getattr(c.color, k) != v}

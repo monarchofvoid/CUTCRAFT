@@ -87,18 +87,23 @@ def _even(v: float) -> int:
     return max(2, int(v) // 2 * 2)
 
 
-def colour_filters(color) -> str:
-    """FFmpeg filters for a clip's grade (empty when the clip is ungraded, so old plans render byte-for-byte as before)."""
+def colour_filters(color, lut_file: str | None = None) -> str:
+    """FFmpeg filters for a clip's grade (empty when the clip is ungraded, so old plans render byte-for-byte as before).
+
+    A `.cube` 3D LUT (resolved via `lut_file`) is applied with FFmpeg `lut3d` after the eq/colorbalance chain.
+    """
     b, c, s, t = effective(color)
     out = []
     if abs(t) > 1e-4:
         out.append(f"colorbalance=rm={0.12 * t:.3f}:bm={-0.12 * t:.3f}")
     if abs(b) > 1e-4 or abs(c - 1) > 1e-4 or abs(s - 1) > 1e-4:
         out.append(f"eq=brightness={b:.3f}:contrast={c:.3f}:saturation={s:.3f}")
+    if lut_file:
+        out.append(f"lut3d=file={lut_file}")
     return ",".join(out)
 
 
-def _colour_filters(c: ClipItem) -> list[str]:
+def _colour_filters(c: ClipItem, project=None) -> list[str]:
     """Grade filters for a clip, honouring keyframed `color_keys`.
 
     Returns one filter string per timeline segment, each wrapped in `enable=between(t,...)`, so keyframed
@@ -109,8 +114,11 @@ def _colour_filters(c: ClipItem) -> list[str]:
     """
     color_keys = getattr(c, "color_keys", {})
     has_keys = any(isinstance(v, list) and v for v in color_keys.values())
+    lut_file = None
+    if c.color.lut and project is not None:
+        lut_file = str(project.resolve(c.color.lut))
     if not has_keys:
-        base = colour_filters(c.color)
+        base = colour_filters(c.color, lut_file)
         return [base] if base else []
 
     def expr(prop: str, default: float) -> str:
@@ -122,7 +130,8 @@ def _colour_filters(c: ClipItem) -> list[str]:
     temperature = expr("temperature", c.color.temperature)
     eq = f"eq=brightness={b}:contrast={contrast}:saturation={saturation}:eval=frame"
     bal = f"colorbalance=rm=({temperature})*0.12:bm=({temperature})*-0.12"
-    return [f"{bal},{eq}"]
+    lut = f",lut3d=file={lut_file}" if lut_file else ""
+    return [f"{bal},{eq}{lut}"]
 
 
 def _focus_expr(clip: Clip, axis: str) -> str:
@@ -173,7 +182,7 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
     if not audio_only:
         aspect = out_w / out_h
         sp = f"{c.speed:.4f}"
-        gf = "".join(f",{g}" for g in _colour_filters(c))
+        gf = "".join(f",{g}" for g in _colour_filters(c, project))
         if c.crop.mode == "blur_fit":
             chains.append(
                 f"[{k}:v]{tm}setpts=(PTS-STARTPTS)/{sp}{gf},split[bg{k}][fg{k}];"

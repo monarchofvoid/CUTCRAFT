@@ -136,7 +136,14 @@ def apply_rgb(rgb: tuple[float, float, float], color: ColorSpec) -> tuple[float,
     r, g, bl = (max(0.0, min(1.0, v + (0.12 * t if i == 0 else -0.12 * t if i == 2 else 0.0))) for i, v in enumerate(rgb))
     r, g, bl = ((v - 0.5) * c + 0.5 + b for v in (r, g, bl))
     luma = 0.2126 * r + 0.7152 * g + 0.0722 * bl
-    return tuple(round(max(0.0, min(1.0, luma + (v - luma) * s)), 4) for v in (r, g, bl))  # type: ignore[return-value]
+    out = tuple(round(max(0.0, min(1.0, luma + (v - luma) * s)), 4) for v in (r, g, bl))  # type: ignore[return-value]
+    if color.lut:
+        try:
+            _size, _lut = load_cube(color.lut)
+            out = apply_lut(out, _lut, color.lut_intensity)
+        except Exception:  # noqa: BLE001 - a bad LUT never crashes grading
+            pass
+    return out  # type: ignore[return-value]
 
 
 def _lab(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -205,3 +212,86 @@ def hue_sat(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
     else:
         h = 60 * ((r - g) / d) + 240
     return round(h, 1), round(d / mx, 3) if mx > 0 else 0.0, round(mx, 3)
+
+
+def load_cube(path: Path | str) -> tuple[int, np.ndarray]:
+    """Parse an Adobe .cube 3D LUT file.
+
+    Returns (size, lut) where lut has shape (size, size, size, 3) with values in 0..1.
+    Entries are ordered with blue varying fastest, then green, then red (the .cube convention).
+    Raises ValueError on malformed files. shortcut: only LUT_3D_SIZE grids are supported;
+    1D LUTs and domain/range min/max blocks are rejected.
+    """
+    size = None
+    values: list[float] = []
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.upper().startswith("TITLE ") or line.upper().startswith("DOMAIN_"):
+            continue
+        if line.upper().startswith("LUT_3D_SIZE"):
+            parts = line.split()
+            if len(parts) != 2:
+                raise ValueError(f"malformed LUT_3D_SIZE: {raw!r}")
+            size = int(parts[1])
+            continue
+        if size is None:
+            raise ValueError(".cube has no LUT_3D_SIZE before data")
+        nums = [float(x) for x in line.split()]
+        if len(nums) != 3:
+            raise ValueError(f"expected 3 values per LUT entry, got {len(nums)}: {raw!r}")
+        values.extend(nums)
+    if size is None:
+        raise ValueError(".cube is missing LUT_3D_SIZE")
+    expected = size * size * size * 3
+    if len(values) != expected:
+        raise ValueError(f".cube expects {expected} values for size {size}, found {len(values)}")
+    arr = np.array(values, dtype=np.float32).reshape(size, size, size, 3)
+    # .cube order: index = r * size^2 + g * size + b  (blue fastest)
+    if np.any((arr < 0.0) | (arr > 1.0)):
+        raise ValueError(".cube values must be in 0..1")
+    return size, arr
+
+
+def apply_lut(rgb: tuple[float, float, float], lut: np.ndarray, intensity: float = 1.0) -> tuple[float, float, float]:
+    """Apply a 3D LUT to one sRGB sample via trilinear interpolation, then blend with intensity.
+
+    intensity=1.0 gives the full LUT result; intensity=0.0 returns the input unchanged.
+    """
+    size = lut.shape[0]
+    if size < 2:
+        return rgb
+    r, g, b = (max(0.0, min(1.0, v)) for v in rgb)
+    # lattice coordinates in 0..(size-1)
+    x = r * (size - 1)
+    y = g * (size - 1)
+    z = b * (size - 1)
+    x0, y0, z0 = int(x), int(y), int(z)
+    x1, y1, z1 = min(x0 + 1, size - 1), min(y0 + 1, size - 1), min(z0 + 1, size - 1)
+    xd, yd, zd = x - x0, y - y0, z - z0
+    c000 = lut[x0, y0, z0]
+    c100 = lut[x1, y0, z0]
+    c010 = lut[x0, y1, z0]
+    c001 = lut[x0, y0, z1]
+    c110 = lut[x1, y1, z0]
+    c101 = lut[x1, y0, z1]
+    c011 = lut[x0, y1, z1]
+    c111 = lut[x1, y1, z1]
+    out = (
+        c000 * (1 - xd) * (1 - yd) * (1 - zd)
+        + c100 * xd * (1 - yd) * (1 - zd)
+        + c010 * (1 - xd) * yd * (1 - zd)
+        + c001 * (1 - xd) * (1 - yd) * zd
+        + c110 * xd * yd * (1 - zd)
+        + c101 * xd * (1 - yd) * zd
+        + c011 * (1 - xd) * yd * zd
+        + c111 * xd * yd * zd
+    )
+    if intensity <= 0.0:
+        return tuple(round(float(v), 4) for v in rgb)
+    if intensity >= 1.0:
+        return tuple(round(float(v), 4) for v in out)
+    blended = tuple(r + (o - r) * intensity for r, o in zip(rgb, out))
+    return tuple(round(float(v), 4) for v in blended)

@@ -118,6 +118,38 @@ def test_agent_applies_the_requested_look_and_the_gates_pass(env):
         assert result.status in ("passed", "skipped"), (name, result)
 
 
+def test_agent_applies_a_lut_directive_and_the_gate_passes(env, tmp_path):
+    project, asset = env["project"], env["asset"]
+    # write a small invert LUT into the project's assets
+    lut_path = project.root / "assets/luts/invert.cube"
+    lut_path.parent.mkdir(parents=True, exist_ok=True)
+    size = 2
+    vals = [[1.0 - r / (size - 1), 1.0 - g / (size - 1), 1.0 - b / (size - 1)]
+            for r in range(size) for g in range(size) for b in range(size)]
+    lines = [f"LUT_3D_SIZE {size}"] + [" ".join(f"{x:.6f}" for x in v) for v in vals]
+    lut_path.write_text("\n".join(lines), encoding="utf-8")
+
+    plan = _plan(asset.asset_id, src_out=asset.duration_ms)
+    belt = ToolBelt("colorist", ["measure_colour", "get_colour", "color_scopes"], project)
+    task = {"objective": {"directives": [{"change_type": "color.correct",
+                                          "params": {"lut": str(lut_path.relative_to(project.root)),
+                                                     "lut_intensity": 0.5}}]}}
+    out = Colorist().run(_ctx(plan, project, belt, task=task))
+    assert out.ops and all(op["tool"] == "set_color" for op in out.ops)
+    assert out.ops[0]["params"].get("lut") == str(lut_path.relative_to(project.root))
+    assert out.ops[0]["params"].get("lut_intensity") == 0.5
+
+    ctx = OpContext(assets={asset.asset_id: asset}, transcripts={}, actor="ai")
+    graded = plan
+    for op in out.ops:
+        graded, _msg, _w = execute(graded, op["tool"], op["params"], ctx)
+    assert graded.clips[0].color.lut == str(lut_path.relative_to(project.root))
+    assert graded.clips[0].color.lut_intensity == 0.5
+
+    result = _gate("legal_range_ok", plan, graded, project)
+    assert result.status in ("passed", "skipped"), (result.status, result.detail)
+
+
 def test_gates_flag_a_crushed_exposure_and_unnatural_skin():
     shots = [_shot("a", 0, 2000, (0.05, 0.05, 0.05)), _shot("a", 2000, 4000, (0.30, 0.50, 0.80), skin=(0.30, 0.50, 0.80))]
     plan = _plan()
