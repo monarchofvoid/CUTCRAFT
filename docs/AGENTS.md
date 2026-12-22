@@ -1,6 +1,6 @@
 # Agents (generated - do not edit; run `python docs/gen_agents_doc.py`)
 
-17 agents, 41 tools, 36 edit operations, 95 gates.
+17 agents, 41 tools, 36 edit operations, 96 gates.
 
 Every agent is a folder: `agent.yaml` (charter + belt + gates), `skill.md` (instructions, data not code), `rules.yaml` (thresholds), `gates.py`, `impl.py`.
 Gates marked *advisory* warn but never block. An agent may only call tools and ops listed in its manifest; anything else is refused at run time.
@@ -170,11 +170,12 @@ Rules: `key_interval_ms: 400`, `max_pan_per_s: 0.45`, `max_jerk_per_s2: 5.0`, `m
 | `no_collision` | blocking | |
 | `contrast_ok` | blocking | |
 | `brand_conformance` | blocking | |
+| `safe_zones_all_aspects` | blocking | |
 | `locked_regions_untouched` | blocking | |
 
-Rules: `title_min_px: 64`, `lower_third_min_px: 40`, `min_dwell_ms: 1200`, `ms_per_word: 250`, `dwell_pad_ms: 500`, `contrast_min: 4.5`, `animation: pop`, `animation_ms: 300`, `default_start_ms: 300`, `max_overlays: 6`, `caption_zones: {'top': [0.1, 0.22], 'center': [0.42, 0.58], 'bottom': [0.72, 1.0]}`, `overlay_zones: {'top': [0.06, 0.2], 'center': [0.42, 0.58], 'bottom': [0.58, 0.7]}`, `positions: {'title': ['top', 'center', 'bottom'], 'lower_third': ['bottom', 'top', 'center']}`
+Rules: `title_min_px: 64`, `lower_third_min_px: 40`, `min_dwell_ms: 1200`, `ms_per_word: 250`, `dwell_pad_ms: 500`, `contrast_min: 4.5`, `animation: pop`, `animation_ms: 300`, `default_start_ms: 300`, `max_overlays: 6`, `caption_zones: {'top': [0.08, 0.16], 'center': [0.4, 0.6], 'bottom': [0.8, 0.9]}`, `caption_zones_9_16: {'top': [0.1, 0.22], 'center': [0.42, 0.58], 'bottom': [0.72, 1.0]}`, `caption_zones_1_1: {'top': [0.1, 0.2], 'center': [0.45, 0.55], 'bottom': [0.8, 0.9]}`, `caption_zones_16_9: {'top': [0.08, 0.16], 'center': [0.4, 0.6], 'bottom': [0.8, 0.9]}`, `overlay_zones: {'top': [0.06, 0.2], 'center': [0.42, 0.58], 'bottom': [0.58, 0.7]}`, `positions: {'title': ['top', 'center', 'bottom'], 'lower_third': ['bottom', 'top', 'center'], 'callout': ['top', 'center', 'bottom'], 'progress_bar': ['bottom', 'top', 'center'], 'logo': ['top', 'center', 'bottom'], 'sticker': ['center', 'top', 'bottom'], 'end_card': ['center', 'bottom', 'top']}`
 
-> Adds titled text overlays (title, lower third) using the project brand kit, picks a position that avoids the caption zone and measured faces, and animates through the ASS renderer (fade/pop). No logo placement, stickers, progress bars or end-card templates yet; no animation renderer beyond libass.
+> Adds titled text overlays (title, lower third) and template graphics (callout, progress_bar, logo, sticker, end_card) using the project brand kit, picks a position that avoids the caption zone and measured faces, and animates through the ASS renderer (fade/pop). Safe-zone checks run at 9:16, 1:1 and 16:9 aspect ratios.
 
 ## Intake & Technical Inspector (`intake` v0.1.0, skill v1)
 

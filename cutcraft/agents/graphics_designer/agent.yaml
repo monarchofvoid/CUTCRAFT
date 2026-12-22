@@ -15,7 +15,8 @@ gates:
   - no_collision
   - contrast_ok
   - brand_conformance
+  - safe_zones_all_aspects
   - locked_regions_untouched
 fallback: null
 timeouts: {task_s: 120}
-notes: "Adds titled text overlays (title, lower third) using the project brand kit, picks a position that avoids the caption zone and measured faces, and animates through the ASS renderer (fade/pop). No logo placement, stickers, progress bars or end-card templates yet; no animation renderer beyond libass."
+notes: "Adds titled text overlays (title, lower third) and template graphics (callout, progress_bar, logo, sticker, end_card) using the project brand kit, picks a position that avoids the caption zone and measured faces, and animates through the ASS renderer (fade/pop). Safe-zone checks run at 9:16, 1:1 and 16:9 aspect ratios."

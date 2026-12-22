@@ -337,6 +337,9 @@ class BrandKit(Strict):
     secondary: str = "#FFD400"
     title_size: int = Field(default=96, ge=32, le=200)
     lower_third_size: int = Field(default=60, ge=24, le=200)
+    logo_asset_id: Optional[str] = Field(default=None, max_length=64)  # logo image for logo templates
+    sticker_asset_id: Optional[str] = Field(default=None, max_length=64)  # sticker image for sticker templates
+    end_card_asset_id: Optional[str] = Field(default=None, max_length=64)  # end card image for end_card templates
 
     @field_validator("primary", "secondary")
     @classmethod
@@ -448,7 +451,7 @@ class AudioMix(Strict):
 
 class Overlay(Strict):
     id: str
-    kind: Literal["title", "lower_third"] = "title"
+    kind: Literal["title", "lower_third", "callout", "progress_bar", "logo", "sticker", "end_card"] = "title"
     text: str = Field(max_length=120)
     start_ms: int = Field(ge=0)  # timeline time
     end_ms: int = Field(gt=0)

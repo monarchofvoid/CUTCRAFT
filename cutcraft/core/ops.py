@@ -260,7 +260,7 @@ class SetAudioMix(P):
 
 class AddOverlay(P):
     text: str = Field(min_length=1, max_length=120)
-    kind: Literal["title", "lower_third"] = "title"
+    kind: Literal["title", "lower_third", "callout", "progress_bar", "logo", "sticker", "end_card"] = "title"
     start_ms: int = Field(default=0, ge=0)
     duration_ms: int = Field(default=2500, ge=500, le=15000)
     position: Optional[Literal["top", "center", "bottom"]] = None  # None = title top, lower third bottom

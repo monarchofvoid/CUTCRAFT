@@ -89,3 +89,21 @@ def brand_conformance(c: GateContext):
         if (o.color or brand.primary) not in colours:
             return bad("brand_conformance", f"colour {o.color or brand.primary}", "brand primary/secondary or black/white")
     return ok("brand_conformance", f"font and colours follow '{brand.font}'")
+
+
+@gate("safe_zones_all_aspects")
+def safe_zones_all_aspects(c: GateContext):
+    """Every added overlay must stay clear of the caption zone at all 3 aspect ratios (9:16, 1:1, 16:9)."""
+    added = _added(c)
+    if not added:
+        return skip("safe_zones_all_aspects", "no new overlay")
+    caption_pos = c.plan_after.captions.position if c.plan_after.captions.enabled else None
+    for ratio, table in (("9:16", "caption_zones_9_16"), ("1:1", "caption_zones_1_1"), ("16:9", "caption_zones_16_9")):
+        cz = zone(caption_pos, c.rules, table) if caption_pos else None
+        for o in added:
+            z = zone(o.position, c.rules, "overlay_zones")
+            if cz and overlaps(z, cz):
+                return bad("safe_zones_all_aspects",
+                           f"{o.kind} at {o.position} collides with caption zone at {ratio}",
+                           "clear of captions at all aspect ratios")
+    return ok("safe_zones_all_aspects", f"{len(added)} overlay(s) clear of caption zones at 9:16, 1:1 and 16:9")
