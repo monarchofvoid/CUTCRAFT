@@ -1,0 +1,133 @@
+/* Tests for shared UI utilities. */
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { fmtT, snapMs, layoutPlan, clipLen, xOf, msOf, esc, clamp, dbToLin } from './utils';
+import { useStore } from './store';
+import { Player } from './player';
+
+// Reset store state before each test so utils reads are deterministic.
+const S = useStore();
+
+beforeEach(() => {
+  S.pps = 36;
+  S.snap = true;
+  S.pd = {
+    project: null,
+    plan: { clips: [], sounds: [], overlays: [], locks: [] },
+    history: { entries: [], cursor: 0 },
+    checkpoints: [],
+  };
+  Player.setDuration(0);
+});
+
+describe('fmtT', () => {
+  it('formats 0 as 00:00.0', () => {
+    expect(fmtT(0)).toBe('00:00.0');
+  });
+  it('formats seconds with decimals', () => {
+    expect(fmtT(1500, 1)).toBe('00:01.5');
+    expect(fmtT(65000, 0)).toBe('01:05');
+  });
+});
+
+describe('xOf / msOf', () => {
+  it('converts ms to pixels and back', () => {
+    expect(xOf(1000)).toBe(36);
+    expect(msOf(36)).toBe(1000);
+  });
+  it('scales with pps', () => {
+    S.pps = 100;
+    expect(xOf(1000)).toBe(100);
+    expect(msOf(100)).toBe(1000);
+  });
+});
+
+describe('clipLen', () => {
+  it('returns duration divided by speed, min 1', () => {
+    expect(clipLen({ src_in_ms: 0, src_out_ms: 1000, speed: 1 })).toBe(1000);
+    expect(clipLen({ src_in_ms: 0, src_out_ms: 2000, speed: 2 })).toBe(1000);
+    expect(clipLen({ src_in_ms: 0, src_out_ms: 500, speed: 4 })).toBe(125);
+    expect(clipLen({ src_in_ms: 0, src_out_ms: 10, speed: 100 })).toBe(1);
+  });
+});
+
+describe('layoutPlan', () => {
+  it('places clips back-to-back starting at 0', () => {
+    S.pd = {
+      project: null,
+      plan: {
+        clips: [
+          { id: 'c1', src_in_ms: 0, src_out_ms: 1000, speed: 1, transition_in: { kind: 'cut', duration_ms: 0 } },
+          { id: 'c2', src_in_ms: 1000, src_out_ms: 2000, speed: 1, transition_in: { kind: 'cut', duration_ms: 0 } },
+        ],
+        sounds: [],
+        overlays: [],
+        locks: [],
+      },
+      history: { entries: [], cursor: 0 },
+      checkpoints: [],
+    };
+    const placed = layoutPlan(S.pd.plan);
+    expect(placed).toHaveLength(2);
+    expect(placed[0].start).toBe(0);
+    expect(placed[0].end).toBe(1000);
+    expect(placed[1].start).toBe(1000);
+    expect(placed[1].end).toBe(2000);
+  });
+  it('applies transition overlap', () => {
+    S.pd = {
+      project: null,
+      plan: {
+        clips: [
+          { id: 'c1', src_in_ms: 0, src_out_ms: 1000, speed: 1, transition_in: { kind: 'cut', duration_ms: 0 } },
+          { id: 'c2', src_in_ms: 0, src_out_ms: 1000, speed: 1, transition_in: { kind: 'dissolve', duration_ms: 400 } },
+        ],
+        sounds: [],
+        overlays: [],
+        locks: [],
+      },
+      history: { entries: [], cursor: 0 },
+      checkpoints: [],
+    };
+    const placed = layoutPlan(S.pd.plan);
+    // overlap = min(400, floor(min(1000,1000)/2)) = 400; start = 1000 - 400 = 600
+    expect(placed[1].start).toBe(600);
+    expect(placed[1].ov).toBe(400);
+  });
+});
+
+describe('esc', () => {
+  it('escapes HTML entities', () => {
+    expect(esc('<script>')).toBe('&lt;script&gt;');
+    expect(esc('a&b')).toBe('a&amp;b');
+    expect(esc('"x"')).toBe('&quot;x&quot;');
+  });
+});
+
+describe('clamp / dbToLin', () => {
+  it('clamps values', () => {
+    expect(clamp(-5, 0, 10)).toBe(0);
+    expect(clamp(15, 0, 10)).toBe(10);
+    expect(clamp(5, 0, 10)).toBe(5);
+  });
+  it('converts dB to linear', () => {
+    expect(dbToLin(0)).toBeCloseTo(1);
+    expect(dbToLin(20)).toBeCloseTo(10);
+    expect(dbToLin(-20)).toBeCloseTo(0.1);
+  });
+});
+
+describe('snapMs', () => {
+  it('returns ms unchanged when snap is off', () => {
+    S.snap = false;
+    expect(snapMs(1234)).toBe(1234);
+  });
+  it('snaps to nearest sound edge point', () => {
+    S.pd!.plan.sounds = [
+      { id: 's1', start_ms: 900, duration_ms: 100, src_in_ms: 0 },
+    ];
+    Player.setDuration(2000);
+    Player.setTime(0);
+    // 975 is 25ms from 1000, 75ms from 900 → snaps to 1000
+    expect(snapMs(975)).toBe(1000);
+  });
+});
