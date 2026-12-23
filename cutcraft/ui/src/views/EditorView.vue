@@ -128,6 +128,7 @@ import InspectorSound from '../components/InspectorSound.vue';
 import InspectorOverlay from '../components/InspectorOverlay.vue';
 import InspectorCaptions from '../components/InspectorCaptions.vue';
 import InspectorProject from '../components/InspectorProject.vue';
+import TreatmentPanel from '../components/TreatmentPanel.vue';
 import TimelineCanvas from '../components/TimelineCanvas.vue';
 import DirectView from './DirectView.vue';
 import QueueView from './QueueView.vue';
@@ -155,6 +156,7 @@ const inspectors = {
   overlay: InspectorOverlay,
   captions: InspectorCaptions,
   project: InspectorProject,
+  treatment: TreatmentPanel,
 };
 
 const currentTabComponent = computed(() => panels[S.tab] || MediaPanel);
@@ -170,10 +172,11 @@ const currentInspector = computed(() => {
   }
 });
 
-const rightTabs: [('inspector' | 'direct' | 'queue'), string][] = [
+const rightTabs: [('inspector' | 'direct' | 'queue' | 'treatment'), string][] = [
   ['inspector', 'Inspector'],
   ['direct', 'Direct & QA'],
   ['queue', 'Queue & agents'],
+  ['treatment', 'Treatment'],
 ];
 
 // Expose globals
@@ -301,6 +304,7 @@ function initKeys() {
 onMounted(() => {
   initSplitter();
   initKeys();
+  bus.on('open:treatment', () => { S.ui.inspectorTab = 'treatment'; });
 });
 
 onUnmounted(() => {

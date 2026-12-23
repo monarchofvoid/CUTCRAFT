@@ -29,17 +29,15 @@ async function apiRequest<T = any>(
     body = opts.body;
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), opts.timeout ?? 30000);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       ...opts,
       headers,
       body,
-      signal: controller.signal,
     });
-    clearTimeout(timeoutId);
+    clearTimeout?.(timeoutId);
 
     if (!res.ok) {
       let detail: any = res.statusText;
@@ -58,7 +56,7 @@ async function apiRequest<T = any>(
     if (ct.includes('text/')) return res.text() as Promise<T>;
     return res as unknown as T;
   } catch (e) {
-    clearTimeout(timeoutId);
+    clearTimeout?.(timeoutId);
     if (e instanceof Error && e.name === 'AbortError') {
       const err = new Error('Request timed out') as ApiError;
       err.status = 408;

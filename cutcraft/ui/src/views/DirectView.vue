@@ -1,33 +1,107 @@
 <template>
   <div class="h-full overflow-y-auto p-3">
     <h3 class="text-sm font-serif font-bold mb-3">Direct &amp; QA</h3>
-    <div class="mb-3">
+
+    <!-- Feedback / revision -->
+    <div class="mb-4">
       <label class="text-xs block mb-1">Feedback</label>
-      <textarea v-model="feedback" rows="3" class="input w-full text-xs" placeholder="What should change?"></textarea>
+      <textarea v-model="feedback" rows="3" class="input text-xs w-full" placeholder="What should change?"></textarea>
     </div>
-    <button class="mark sm" @click="revise">Request revision</button>
-    <div v-if="qa" class="mt-4 p-2 border border-line rounded text-xs bg-panel">
+    <div class="flex gap-2 mb-4">
+      <button class="mark sm" @click="revise">Request revision</button>
+      <button class="ghost sm" @click="openTreatment">Treatment &rarr;</button>
+    </div>
+
+    <!-- QA verdict -->
+    <div v-if="qa" class="mb-4 p-2 border border-line rounded bg-panel text-xs">
       <h4 class="text-xs font-medium text-mute mb-1">QA verdict</h4>
-      <pre class="text-xs overflow-auto">{{ JSON.stringify(qa, null, 2) }}</pre>
+      <div class="flex gap-2 mb-1">
+        <span class="badge" :class="qa.status === 'pass' ? 'ok' : qa.status === 'warn' ? 'warn' : 'bad'">
+          {{ qa.status }}
+        </span>
+        <span class="text-xs text-mute">{{ qa.checks_passed }} / {{ qa.checks_total }} checks</span>
+      </div>
+      <pre class="text-xs overflow-auto">{{ JSON.stringify(qa.details || qa, null, 2) }}</pre>
+    </div>
+
+    <!-- Requirements ledger -->
+    <div v-if="ledger?.length" class="mb-4">
+      <h4 class="text-xs font-medium text-mute mb-2">Requirements ledger</h4>
+      <div class="space-y-1">
+        <div v-for="r in ledger" :key="r.id" class="p-2 border border-line rounded text-xs flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span>{{ r.text }}</span>
+          </div>
+          <button class="ghost sm text-xs danger" @click="dropReq(r.id)">Drop</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="loading" class="text-mute text-xs text-center py-2">Working…</div>
+    <div v-if="error" class="p-2 border border-red-200 rounded bg-red-50 text-red-700 text-xs mt-2">
+      {{ error }}
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useStore } from '../store';
+import { bus } from '../bus';
 
 const store = useStore();
 const S = store;
 
 const feedback = ref('');
-const qa = ref(null);
+const qa = ref<any>(null);
+const ledger = ref<any[]>([]);
+const loading = ref(false);
+const error = ref<string | null>(null);
 
 const revise = async () => {
   if (!S.pid || !feedback.value.trim()) return;
-  await store.startRevise(feedback.value);
-  feedback.value = '';
+  loading.value = true;
+  error.value = null;
+  try {
+    await store.startRevise(feedback.value);
+    feedback.value = '';
+    await loadQA();
+    await loadLedger();
+  } catch (e: any) {
+    error.value = e?.message || 'Revision failed';
+  } finally {
+    loading.value = false;
+  }
+};
+
+const loadQA = async () => {
+  if (!S.pid) return;
   const result = await store.getQA();
   qa.value = result || null;
 };
+
+const loadLedger = async () => {
+  if (!S.pid) return;
+  const result = await store.getIntent();
+  ledger.value = result?.ledger || [];
+};
+
+const dropReq = async (id: string) => {
+  if (!S.pid) return;
+  try {
+    await store.dropRequirement(id);
+    await loadLedger();
+  } catch (e: any) {
+    error.value = e?.message || 'Drop failed';
+  }
+};
+
+const openTreatment = () => {
+  bus.emit('open:treatment', undefined);
+};
+
+onMounted(() => {
+  loadQA();
+  loadLedger();
+});
 </script>

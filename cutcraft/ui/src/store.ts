@@ -44,7 +44,7 @@ export const useStore = defineStore('cutcraft', {
     // UI flags
     ui: {
       drawerOpen: false as boolean,
-      inspectorTab: 'inspector' as 'inspector' | 'direct' | 'queue',
+      inspectorTab: 'inspector' as 'inspector' | 'direct' | 'queue' | 'treatment',
       theme: 'dark' as 'dark' | 'light',
     },
   }),
