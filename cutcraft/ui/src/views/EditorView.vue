@@ -1,45 +1,46 @@
 <template>
   <div class="editor-shell h-full flex flex-col">
     <!-- Top bar -->
-    <header class="h-10 flex items-center gap-3 px-3 bg-panel border-b border-line flex-shrink-0 z-10">
-      <button class="brandbtn flex items-center gap-2" @click="goHome" title="All projects">
+    <header class="h-10 flex flex-nowrap items-center gap-3 px-3 bg-panel border-b border-line flex-shrink-0 z-10 overflow-hidden">
+      <button class="brandbtn flex items-center gap-2 flex-shrink-0 text-ink" @click="goHome" title="All projects">
         <span class="mark" aria-hidden="true"></span>
-        <h1 class="text-lg font-serif font-bold tracking-wider">CUTCRAFT</h1>
+        <h1 class="text-lg font-serif font-bold tracking-wider whitespace-nowrap">CUTCRAFT</h1>
       </button>
-      <div class="proj flex items-center gap-2">
-        <button class="ghost sm" title="Projects" @click="goHome">Projects</button>
+      <div class="proj flex items-center gap-2 min-w-0">
+        <button class="ghost sm flex-shrink-0" title="Projects" @click="goHome">Projects</button>
         <span class="crumb text-mute text-sm">/</span>
-        <button id="projName" class="pname-btn text-sm font-medium" :disabled="!S.project" @click="openRename">
+        <button id="projName" class="pname-btn text-sm font-medium truncate text-ink" :disabled="!S.project" @click="openRename">
           {{ S.project?.name || 'No project open' }}
         </button>
-        <span id="saved" class="small muted" aria-live="polite">{{ savedStatus }}</span>
+        <span id="saved" class="small muted whitespace-nowrap hidden xl:block" aria-live="polite">{{ savedStatus }}</span>
       </div>
       <div class="grow"></div>
-      <div id="sys" class="sys text-xs flex items-center gap-1">
+      <div id="sys" class="sys text-xs hidden lg:flex items-center gap-1 flex-shrink-0">
         <template v-if="S.system">
           <span class="chip" :class="S.system.ffmpeg ? 'ok' : 'warn'" :title="S.system.ffmpeg || 'FFmpeg not found'">
             {{ S.system.ffmpeg ? 'FFmpeg' : 'FFmpeg missing' }}
           </span>
           <span class="chip">{{ S.system.runtime }} / {{ S.system.gpu ? S.system.gpu[0] : 'CPU' }}</span>
-          <span class="chip" :class="S.system.asrProvider ? 'ok' : 'warn'">{{ S.system.asrProvider || 'no speech model' }}</span>
-          <span class="chip" :class="S.system.llmProvider ? 'ok' : 'warn'">{{ S.system.llmProvider || 'rule planner' }}</span>
+          <span class="chip" :class="S.system.asr ? 'ok' : 'warn'">{{ S.system.asr || 'no speech model' }}</span>
+          <span class="chip" :class="S.system.llm ? 'ok' : 'warn'">{{ S.system.llm || 'rule planner' }}</span>
         </template>
       </div>
-      <button id="rPrev" class="ghost sm" :disabled="!S.project || S.isBusy" @click="startRender('preview')">Render preview</button>
-      <button id="rFinal" class="mark sm" :disabled="!S.project || S.isBusy" @click="startRender('final')">Export final MP4</button>
-      <a id="dl" class="ghostbtn" :href="renderUrl" download hidden>Download MP4</a>
+      <button id="rPrev" class="ghost sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('preview')">Render preview</button>
+      <button id="rFinal" class="mark sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('final')">Export final MP4</button>
+      <a v-if="renderUrl" id="dl" class="ghostbtn" :href="renderUrl" download>Download MP4</a>
       <div id="topjob" class="topjob" :hidden="!jobActive">
         <span id="topjobTxt">{{ jobStage }}</span>
         <div class="bar"><i id="topjobBar" :style="{ width: jobProgress + '%' }"></i></div>
       </div>
     </header>
 
-    <div id="shell" class="flex-1 flex overflow-hidden">
+    <div id="shell" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+     <div class="flex flex-1 min-h-0 overflow-hidden">
       <!-- Left sidebar -->
-      <aside id="left" aria-label="Library" class="w-76 bg-panel border-r border-line flex flex-col min-w-0">
+      <aside id="left" aria-label="Library" class="w-[300px] flex-shrink-0 bg-panel border-r border-line flex flex-col min-w-0">
         <div id="tabs" role="tablist" class="flex border-b border-line flex-shrink-0">
           <button v-for="[k, n] of tabs" :key="k" role="tab" :aria-selected="S.tab === k"
-            class="flex-1 py-2.5 text-sm font-medium border-b-2 border-transparent transition-colors"
+            class="flex-1 py-2.5 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
             :class="{ 'on': S.tab === k, 'text-ink': S.tab === k, 'text-mute': S.tab !== k }"
             @click="S.tab = k">{{ n }}</button>
         </div>
@@ -49,7 +50,7 @@
       </aside>
 
       <!-- Center: program monitor -->
-      <section id="center" aria-label="Monitor" class="flex flex-col min-w-0 bg-dark-0 text-dktx">
+      <section id="center" aria-label="Monitor" class="flex-1 flex flex-col min-w-0 bg-dark-0 text-dktx">
         <div id="viewbar" class="flex items-center gap-2 px-2 py-1.5 bg-dark-1 border-b border-dark-3 flex-shrink-0">
           <div class="seg flex" role="group" aria-label="Preview type">
             <button id="vLive" class="ghost sm px-3" :class="{ 'on': S.view === 'live' }" @click="S.view = 'live'">Live preview</button>
@@ -64,7 +65,7 @@
             <video id="vR" class="absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
             <div id="capLayer" class="cap absolute inset-0 z-10" aria-hidden="true"></div>
             <div id="ovLayer" class="absolute inset-0 z-10" aria-hidden="true"></div>
-            <div id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute">
+            <div v-if="!S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute">
               <span class="text-lg font-medium">The timeline is empty</span>
               <span class="small mt-2">Add footage on the Media tab, then generate a first draft on the Story tab.</span>
             </div>
@@ -81,10 +82,10 @@
       </section>
 
       <!-- Right sidebar -->
-      <aside id="right" aria-label="Inspector and agents" class="w-96 bg-panel border-l border-line flex flex-col min-w-0">
-        <div id="rtabs" role="tablist" class="flex border-b border-line flex-shrink-0">
+      <aside id="right" aria-label="Inspector and agents" class="w-[340px] flex-shrink-0 bg-panel border-l border-line flex flex-col min-w-0">
+        <div id="rtabs" role="tablist" class="flex border-b border-line flex-shrink-0 overflow-x-auto">
           <button v-for="[k, n] of rightTabs" :key="k" role="tab" :aria-selected="S.ui.inspectorTab === k"
-            class="flex-1 py-2 text-sm font-medium border-b-2 border-transparent transition-colors"
+            class="flex-1 py-2 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
             :class="{ 'on': S.ui.inspectorTab === k, 'text-ink': S.ui.inspectorTab === k, 'text-mute': S.ui.inspectorTab !== k }"
             @click="S.ui.inspectorTab = k">{{ n }}</button>
         </div>
@@ -97,11 +98,18 @@
         <div id="queueBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'queue'" hidden>
           <QueueView />
         </div>
+        <div id="treatmentBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'treatment'" hidden>
+          <TreatmentPanel />
+        </div>
+        <div id="versionsBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'versions'" hidden>
+          <VersionsPanel />
+        </div>
       </aside>
+     </div>
 
       <!-- Timeline -->
-      <div id="splitter" class="h-px bg-dark-3 cursor-row-resize hover:bg-red-500" @mousedown="initSplitter"></div>
-      <section id="timeline" aria-label="Timeline" class="flex flex-col min-w-0 bg-dark-1 text-dktx">
+      <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-red-500 flex-shrink-0" @mousedown="initSplitter"></div>
+      <section id="timeline" aria-label="Timeline" class="flex flex-col flex-shrink-0 min-w-0 bg-dark-1 text-dktx" style="height: var(--tlh, 260px)">
         <TimelineCanvas :playing="Player.playing" />
       </section>
     </div>
@@ -113,7 +121,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { useStore } from '../store';
+import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
 import { fmtT as formatTime } from '../utils';
@@ -177,7 +187,7 @@ const currentInspector = computed(() => {
 const rightTabs: [('inspector' | 'direct' | 'queue' | 'treatment' | 'versions'), string][] = [
   ['inspector', 'Inspector'],
   ['direct', 'Direct & QA'],
-  ['queue', 'Queue & agents'],
+  ['queue', 'Queue'],
   ['treatment', 'Treatment'],
   ['versions', 'Versions'],
 ];
@@ -304,10 +314,28 @@ function initKeys() {
   });
 }
 
-onMounted(() => {
+const route = useRoute();
+
+onMounted(async () => {
   initSplitter();
   initKeys();
   bus.on('open:treatment', () => { S.ui.inspectorTab = 'treatment'; });
+  const pid = route?.params?.pid as string | undefined;
+  if (pid && pid !== S.pid) S.pid = pid;
+  if (pid) {
+    try {
+      await S.loadProject(pid);
+    } catch (e: any) {
+      toast(e?.message || 'Failed to load project', true);
+    }
+  }
+  if (!S.system) {
+    try {
+      S.system = await apiSystem();
+    } catch {
+      // system chips stay hidden if the endpoint is unavailable
+    }
+  }
 });
 
 onUnmounted(() => {

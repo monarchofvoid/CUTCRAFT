@@ -34,13 +34,13 @@
       <div v-for="project in projects" :key="project.id" class="asset-card rounded border border-line bg-white p-3 hover:border-blue-500 cursor-pointer" @click="openProject(project)">
         <div class="flex items-center gap-2 mb-2">
           <div class="w-8 h-6 bg-dark-1 rounded flex items-center justify-center">
-            <span class="text-xs text-mute">{{ project.assets?.length || 0 }}</span>
+            <span class="text-xs text-mute">{{ project.footage || 0 }}</span>
           </div>
           <span class="text-xs font-medium">{{ project.name }}</span>
         </div>
         <div class="flex justify-between text-xs text-mute mt-1">
-          <span>{{ fmtMs(project.assets?.[0]?.duration_ms || 0) }}</span>
-          <span>{{ project.assets?.length }} asset{{ project.assets?.length !== 1 ? 's' : '' }}</span>
+          <span>{{ fmtMs(project.footage_ms || 0) }}</span>
+          <span>{{ project.footage || 0 }} footage, {{ project.clips || 0 }} clip{{ project.clips !== 1 ? 's' : '' }}</span>
         </div>
         <div class="mt-2 flex gap-2">
           <button class="ghost sm flex-1" @click.stop="openProject(project)">Open</button>
@@ -56,14 +56,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useStore } from '../store';
-import { apiListProjects, apiCreateProject } from '../api';
 
 const store = useStore();
 const S = store;
 
 const projects = computed(() => S.projects);
+
+onMounted(() => {
+  store.listProjects().catch((e: any) => alert(e?.message || 'Failed to load projects'));
+});
 
 async function createProject() {
   const name = prompt('Project name', 'Untitled project');

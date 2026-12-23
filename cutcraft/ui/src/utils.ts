@@ -2,10 +2,15 @@
 import { useStore } from './store';
 import { Player } from './player';
 
-export const S = useStore();
+// shortcut: lazy, calling useStore() at module load runs before Pinia is installed (main.ts) and crashes the app
+let _store: ReturnType<typeof useStore> | null = null;
+export function getS() {
+  if (!_store) _store = useStore();
+  return _store;
+}
 
 export function op(tool: string, params: any) {
-  return S.applyOp(tool, params);
+  return getS().applyOp(tool, params);
 }
 
 export function clamp(v: number, a: number, b: number): number {
@@ -93,8 +98,9 @@ export function timeAtPointer(e: PointerEvent): number {
 }
 
 export function snapMs(ms: number, exclude?: string): number {
-  if (!S.snap) return ms;
-  const p = S.pd?.plan;
+  const store = getS();
+  if (!store.snap) return ms;
+  const p = store.pd?.plan;
   const pts = [0, Player.total, Player.t];
   tlPlaced.forEach((it) => pts.push(it.start, it.end));
   (p?.sounds || []).forEach((s: any) => { if (s.id !== exclude) pts.push(s.start_ms, s.start_ms + s.duration_ms); });
@@ -111,11 +117,11 @@ const TL = { LABEL: 98, H: { ruler: 28, conf: 24, titles: 28, video: 60, dialog:
 export { TL };
 
 export function xOf(ms: number): number {
-  return (ms * S.pps) / 1000;
+  return (ms * getS().pps) / 1000;
 }
 
 export function msOf(px: number): number {
-  return (px * 1000) / S.pps;
+  return (px * 1000) / getS().pps;
 }
 
 export function layoutPlan(p: any) {

@@ -5,15 +5,14 @@ import EditorView from './EditorView.vue';
 import { useStore } from '../store';
 import { Player } from '../player';
 
-vi.mock('../utils', () => ({
-  op: vi.fn(),
-  clamp: (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)),
-  fmtT: (ms: number, d = 1) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(d, '0')}`,
-  esc: (s: string) => String(s),
-  toast: vi.fn(),
-  guard: (fn: any) => fn,
-  Player: null,
-}));
+vi.mock('../utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils')>();
+  return {
+    ...actual,
+    op: vi.fn(),
+    toast: vi.fn(),
+  };
+});
 
 const store = useStore();
 
@@ -36,8 +35,8 @@ beforeEach(() => {
     ffmpeg: 'ffmpeg',
     runtime: 'Python',
     gpu: null,
-    asrProvider: 'faster-whisper',
-    llmProvider: 'mock',
+    asr: 'faster-whisper',
+    llm: 'mock',
   };
   store.job = null;
   store.tab = 'media';
