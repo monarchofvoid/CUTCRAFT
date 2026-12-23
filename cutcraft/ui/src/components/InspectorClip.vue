@@ -56,6 +56,15 @@
         </label>
       </div>
     </details>
+    <details open class="mb-3">
+      <summary class="text-xs font-medium text-mute cursor-pointer">Color</summary>
+      <div class="grid grid-cols-2 gap-2 mb-3">
+        <label class="text-xs">LUT intensity</label>
+        <input type="range" v-model="lutIntensity" min="0" max="1" step="0.05" class="w-full accent-red-600" />
+        <label class="text-xs">Exposure</label>
+        <input type="number" v-model.number="exposure" step="0.1" class="input text-xs" />
+      </div>
+    </details>
     <div class="mt-3 flex gap-2">
       <button class="ghost sm flex-1" @click="splitAtPlayhead">Split at playhead</button>
       <button class="ghost sm danger flex-1" @click="deleteClip">Delete</button>
@@ -143,6 +152,16 @@ const cropMode = computed({
 const fy = computed({
   get: () => clip.value ? clip.value.crop.focus_y : 0.5,
   set: (v) => op('set_crop', { clip_id: clip.value.id, focus_y: v }),
+});
+
+const lutIntensity = computed({
+  get: () => clip.value ? clip.value.lut_intensity : 0,
+  set: (v) => op('set_color', { clip_id: clip.value.id, lut_intensity: Math.round(v * 100) / 100 }),
+});
+
+const exposure = computed({
+  get: () => clip.value ? clip.value.exposure : 0,
+  set: (v) => op('set_color', { clip_id: clip.value.id, exposure: v }),
 });
 
 function splitAtPlayhead() {

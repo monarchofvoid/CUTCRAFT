@@ -4,7 +4,7 @@
     <div class="space-y-2">
       <div v-for="(words, aid) in transcripts" :key="aid" class="p-2 border border-line rounded text-xs">
         <div class="font-medium mb-1">{{ assetName(aid) }}</div>
-        <div v-for="w in words" :key="w.start_ms" class="flex gap-1">
+        <div v-for="w in words" :key="w.start_ms" class="flex gap-1 items-center cursor-pointer hover:text-red-600" @click="seekTo(w.start_ms)">
           <span class="text-mute">{{ formatMs(w.start_ms) }}</span>
           <span>{{ w.text }}</span>
         </div>
@@ -17,6 +17,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useStore } from '../store';
+import { Player } from '../player';
 
 const store = useStore();
 const S = store;
@@ -32,5 +33,9 @@ const formatMs = (ms: number) => {
   if (!ms) return '0:00';
   const s = Math.floor(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+const seekTo = (ms: number) => {
+  Player.seek(ms);
 };
 </script>

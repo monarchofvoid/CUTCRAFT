@@ -129,6 +129,7 @@ import InspectorOverlay from '../components/InspectorOverlay.vue';
 import InspectorCaptions from '../components/InspectorCaptions.vue';
 import InspectorProject from '../components/InspectorProject.vue';
 import TreatmentPanel from '../components/TreatmentPanel.vue';
+import VersionsPanel from '../components/VersionsPanel.vue';
 import TimelineCanvas from '../components/TimelineCanvas.vue';
 import DirectView from './DirectView.vue';
 import QueueView from './QueueView.vue';
@@ -157,6 +158,7 @@ const inspectors = {
   captions: InspectorCaptions,
   project: InspectorProject,
   treatment: TreatmentPanel,
+  versions: VersionsPanel,
 };
 
 const currentTabComponent = computed(() => panels[S.tab] || MediaPanel);
@@ -172,11 +174,12 @@ const currentInspector = computed(() => {
   }
 });
 
-const rightTabs: [('inspector' | 'direct' | 'queue' | 'treatment'), string][] = [
+const rightTabs: [('inspector' | 'direct' | 'queue' | 'treatment' | 'versions'), string][] = [
   ['inspector', 'Inspector'],
   ['direct', 'Direct & QA'],
   ['queue', 'Queue & agents'],
   ['treatment', 'Treatment'],
+  ['versions', 'Versions'],
 ];
 
 // Expose globals
