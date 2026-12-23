@@ -63,6 +63,9 @@
             <video id="vA" class="on absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
             <video id="vB" class="absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
             <video id="vR" class="absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
+            <div v-if="currentAssetProxyMissing && S.view === 'live'" class="glass-2 absolute bottom-2 left-1/2 -translate-x-1/2 rounded px-3 py-1 text-xs text-[var(--text)] pointer-events-none whitespace-nowrap z-20">
+              Proxy not built yet — run analysis to enable preview
+            </div>
             <div id="capLayer" class="cap absolute inset-0 z-10" aria-hidden="true"></div>
             <div id="ovLayer" class="absolute inset-0 z-10" aria-hidden="true"></div>
             <div v-if="!S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute">
@@ -71,13 +74,13 @@
             </div>
           </div>
         </div>
-        <div id="transport" class="flex items-center gap-2 px-2 py-1.5 bg-dark-1 flex-shrink-0">
+        <div id="transport" class="flex flex-wrap items-center gap-2 px-2 py-1.5 bg-dark-1 flex-shrink-0">
           <button id="tStart" class="ghost sm px-2" title="Go to start (Home)" @click="Player.seek(0)">|&lt;</button>
           <button id="tBack" class="ghost sm px-2" title="Back one frame" @click="Player.seek(Player.t - 1000 / 30)">&lt;</button>
           <button id="tPlay" class="play px-4" title="Play / pause (Space)" aria-label="Play" @click="Player.toggle()">{{ Player.playing ? 'Pause' : 'Play' }}</button>
           <button id="tFwd" class="ghost sm px-2" title="Forward one frame" @click="Player.seek(Player.t + 1000 / 30)">&gt;</button>
           <button id="tEnd" class="ghost sm px-2" title="Go to end" @click="Player.seek(Player.total)">&gt;|</button>
-          <span class="tc mono text-xs"><b id="tcNow" class="text-ink">{{ formatTime(Player.t) }}</b> / <span id="tcTotal">{{ formatTime(Player.total) }}</span></span>
+          <span class="tc mono text-xs whitespace-nowrap"><b id="tcNow" class="text-ink">{{ formatTime(Player.t) }}</b> / <span id="tcTotal">{{ formatTime(Player.total) }}</span></span>
         </div>
       </section>
 
@@ -120,14 +123,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from '../store';
 import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
-import { fmtT as formatTime } from '../utils';
-import { toast } from '../utils';
+import { fmtT as formatTime, toast, layoutPlan, placedAt } from '../utils';
 import MediaPanel from '../components/MediaPanel.vue';
 import StoryPanel from '../components/StoryPanel.vue';
 import SoundsPanel from '../components/SoundsPanel.vue';
@@ -314,11 +316,152 @@ function initKeys() {
   });
 }
 
+// --- Monitor playback (Phase 3) ---
+// Drives the stacked <video> elements from Player time: the live view follows
+// the laid-out clips (src + speed), the rendered view follows the preview file.
+// Caption/overlay layers are rebuilt per frame from plan data (DOM API only, no innerHTML of user text).
+const placedClips = computed(() => {
+  const p = S.pd?.plan;
+  return p?.clips?.length ? layoutPlan(p) : [];
+});
+const assetById = computed(() => Object.fromEntries((S.project?.assets || []).map((a: any) => [a.asset_id, a])));
+
+const captionGroups = computed(() => {
+  const maxW = S.pd?.plan?.captions?.max_words || 4;
+  const out: any[] = [];
+  for (const it of placedClips.value) {
+    const words = S.analysis?.transcripts?.[it.clip.asset_id]?.words || [];
+    const inClip = words.filter((w: any) => w.end_ms > it.clip.src_in_ms && w.start_ms < it.clip.src_out_ms);
+    let g: any[] = [];
+    let gStart = 0;
+    const flush = () => { if (g.length) out.push({ s: gStart, e: g[g.length - 1].e, words: g }); g = []; };
+    for (const w of inClip) {
+      const tlS = it.start + (Math.max(w.start_ms, it.clip.src_in_ms) - it.clip.src_in_ms) / it.clip.speed;
+      const tlE = it.start + (Math.min(w.end_ms, it.clip.src_out_ms) - it.clip.src_in_ms) / it.clip.speed;
+      if (g.length && (g.length >= maxW || tlS - g[g.length - 1].e > 450)) flush();
+      if (!g.length) gStart = tlS;
+      g.push({ text: w.text, s: tlS, e: tlE, emphasis: !!w.emphasis });
+    }
+    flush();
+  }
+  return out;
+});
+watch(captionGroups, (g) => Player.setGroups(g), { immediate: true });
+
+const currentAssetProxyMissing = computed(() => {
+  if (!placedClips.value.length) return false;
+  const it = placedAt(placedClips.value, Player.t);
+  const a = it ? assetById.value[it.clip.asset_id] : null;
+  return !!a && !a.proxy_path;
+});
+
+const vid = (id: string) => document.getElementById(id) as HTMLVideoElement | null;
+const mediaUrl = (rel?: string | null) => (rel && S.pid ? `/media/${S.pid}/${rel}` : '');
+
+function clipSrc(it: any): string {
+  const a = assetById.value[it.clip.asset_id];
+  // shortcut: browser <video> plays A+V from one file, so av_offset_ms (separate-track
+  // extraction offset used by the renderer) is ignored here; revisit if preview lip-sync drifts.
+  return a ? mediaUrl(a.proxy_path || a.relative_path) : '';
+}
+
+function syncVideo(v: HTMLVideoElement, srcMs: number, rate: number) {
+  const target = srcMs / 1000;
+  if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
+  const drift = Math.abs(v.currentTime - target);
+  if (drift > 0.35 || (v.paused && drift > 0.08)) {
+    try { v.currentTime = target; } catch { /* seek before metadata loads */ }
+  }
+  if (Player.playing && v.paused) v.play().catch(() => { /* autoplay policy / no src yet */ });
+  if (!Player.playing && !v.paused) v.pause();
+}
+
+function pauseAllVideos() {
+  for (const id of ['vA', 'vB', 'vR']) {
+    const v = vid(id);
+    if (v && !v.paused) v.pause();
+  }
+}
+
+function syncMonitor() {
+  const vA = vid('vA');
+  const vB = vid('vB');
+  const vR = vid('vR');
+  if (S.view === 'rendered' && latestRender.value && vR) {
+    const src = mediaUrl(latestRender.value.path);
+    if (src) {
+      if (vR.dataset.src !== src) { vR.dataset.src = src; vR.src = src; }
+      vR.classList.add('on'); vA?.classList.remove('on'); vB?.classList.remove('on');
+      syncVideo(vR, Player.t, 1);
+    }
+  } else if (vA && placedClips.value.length) {
+    const it = placedAt(placedClips.value, Player.t);
+    const src = it ? clipSrc(it) : '';
+    if (it && src) {
+      if (vA.dataset.src !== src) { vA.dataset.src = src; vA.src = src; }
+      vA.classList.add('on'); vB?.classList.remove('on'); vR?.classList.remove('on');
+      syncVideo(vA, it.clip.src_in_ms + (Player.t - it.start) * it.clip.speed, it.clip.speed);
+    }
+  }
+
+  const capLayer = document.getElementById('capLayer');
+  if (capLayer) {
+    const cfg = S.pd?.plan?.captions;
+    const g = cfg?.enabled !== false ? captionGroups.value.find((x: any) => Player.t >= x.s && Player.t < x.e) : null;
+    capLayer.replaceChildren();
+    if (g) {
+      const scale = Math.max(0.2, capLayer.clientWidth / 1080);
+      const box = document.createElement('div');
+      box.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:8%;text-align:center;max-width:86%';
+      for (const w of g.words) {
+        const span = document.createElement('span');
+        span.textContent = w.text + ' ';
+        const active = Player.t >= w.s && Player.t < w.e;
+        span.style.cssText = `font-family:var(--font-sans);font-weight:${w.emphasis ? '800' : '700'};font-size:${Math.max(11, Math.round((cfg?.size || 84) * scale))}px;color:${active ? (cfg?.highlight || '#FFD400') : (cfg?.color || '#fff')};text-shadow:0 2px 8px rgba(0,0,0,.85)`;
+        box.appendChild(span);
+      }
+      capLayer.appendChild(box);
+    }
+  }
+
+  const ovLayer = document.getElementById('ovLayer');
+  if (ovLayer) {
+    ovLayer.replaceChildren();
+    const o = (S.pd?.plan?.overlays || []).find((x: any) => Player.t >= x.start_ms && Player.t < x.end_ms);
+    if (o?.text) {
+      const d = document.createElement('div');
+      d.textContent = o.text;
+      d.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:7%;font-weight:700;font-size:22px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.85);max-width:86%';
+      ovLayer.appendChild(d);
+    }
+  }
+}
+
+let rafId = 0;
+let lastTs = 0;
+function playbackLoop(ts: number) {
+  rafId = requestAnimationFrame(playbackLoop);
+  const dt = lastTs ? ts - lastTs : 0;
+  lastTs = ts;
+  if (Player.playing) {
+    const nt = Player.t + dt;
+    if (Player.total > 0 && nt >= Player.total) {
+      Player.setTime(Player.total);
+      Player.toggle();
+      pauseAllVideos();
+    } else {
+      Player.setTime(nt);
+    }
+  }
+  syncMonitor();
+}
+
 const route = useRoute();
 
 onMounted(async () => {
   initSplitter();
   initKeys();
+  rafId = requestAnimationFrame(playbackLoop);
   bus.on('open:treatment', () => { S.ui.inspectorTab = 'treatment'; });
   const pid = route?.params?.pid as string | undefined;
   if (pid && pid !== S.pid) S.pid = pid;
@@ -340,6 +483,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', initKeys);
+  cancelAnimationFrame(rafId);
+  pauseAllVideos();
 });
 
 // Format helper exposed globally
