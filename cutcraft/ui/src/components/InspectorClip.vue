@@ -25,11 +25,11 @@
       <summary class="text-xs font-medium text-mute cursor-pointer">Framing</summary>
       <div class="grid grid-cols-2 gap-2 mb-3">
         <label class="text-xs">Focus X</label>
-        <input type="range" v-model="fx" min="0" max="1" step="0.01" class="w-full accent-red-600" />
+        <input type="range" v-model="cropFocusX" min="0" max="1" step="0.01" class="w-full accent-red-600" />
         <label class="text-xs">Focus Y</label>
         <input type="range" v-model="fy" min="0" max="1" step="0.01" class="w-full accent-red-600" />
         <label class="text-xs">Zoom</label>
-        <input type="number" v-model.number="zoom" step="0.05" class="input text-xs" />
+        <input type="number" v-model.number="cropZoom" step="0.05" class="input text-xs" />
       </div>
     </details>
     <details open class="mb-3">
@@ -63,16 +63,17 @@
   </div>
 </template>
 
-<script setup>
-import { computed, watch } from 'vue';
+<script setup lang="ts">
+import { computed } from 'vue';
 import { useStore } from '../store';
 import { op } from '../utils';
-import { apiUploadSfx } from '../api';
+import { Player } from '../player';
 
 const store = useStore();
 const S = store;
 
-const clip = computed(() => S.sel?.type === 'clip' ? S.pd?.plan?.clips.find((c) => c.id === S.sel.id) : null);
+const sel = computed(() => S.sel);
+const clip = computed(() => sel.value?.type === 'clip' ? S.pd?.plan?.clips.find((c: any) => c.id === sel.value?.id) : null);
 
 const inMs = computed({
   get: () => clip.value ? clip.value.src_in_ms / 1000 : 0,
@@ -129,11 +130,6 @@ const cropFocusX = computed({
   set: (v) => op('set_crop', { clip_id: clip.value.id, focus_x: v }),
 });
 
-const cropFocusY = computed({
-  get: () => clip.value ? clip.value.crop.focus_y : 0.5,
-  set: (v) => op('set_crop', { clip_id: clip.value.id, focus_y: v }),
-});
-
 const cropZoom = computed({
   get: () => clip.value ? clip.value.crop.zoom : 1,
   set: (v) => op('set_crop', { clip_id: clip.value.id, zoom: v }),
@@ -142,6 +138,11 @@ const cropZoom = computed({
 const cropMode = computed({
   get: () => clip.value ? clip.value.crop.mode : 'fill',
   set: (v) => op('set_crop', { clip_id: clip.value.id, mode: v }),
+});
+
+const fy = computed({
+  get: () => clip.value ? clip.value.crop.focus_y : 0.5,
+  set: (v) => op('set_crop', { clip_id: clip.value.id, focus_y: v }),
 });
 
 function splitAtPlayhead() {
@@ -156,7 +157,4 @@ function deleteClip() {
   if (!c || !confirm('Delete this clip?')) return;
   op('delete_clip', { clip_id: c.id });
 }
-
-import { Player } from '../player';
-window.Player = Player;
 </script>

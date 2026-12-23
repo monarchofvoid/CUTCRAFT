@@ -16,9 +16,9 @@ async function apiRequest<T = any>(
   path: string,
   opts: RequestInit & { json?: any; timeout?: number } = {}
 ): Promise<T> {
-  const headers: HeadersInit = {
+  const headers: Record<string, string> = {
     'Accept': 'application/json',
-    ...(opts.headers || {}),
+    ...((opts.headers as Record<string, string>) || {}),
   };
 
   let body: BodyInit | undefined;
@@ -47,7 +47,7 @@ async function apiRequest<T = any>(
         const d = await res.json();
         detail = typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail);
       } catch { /* keep statusText */ }
-      const err = new Error(m) as ApiError;
+      const err = new Error(detail) as ApiError;
       err.status = res.status;
       err.detail = detail;
       throw err;
@@ -374,10 +374,6 @@ export async function apiEventsStream(rid: string, after: number = 0) {
 export interface Waveform {
   step_ms: number;
   peaks: number[];
-}
-
-export async function apiGetWaveform(pid: string, aid: string) {
-  return apiRequest<Waveform>(`/projects/${pid}/waveform/${aid}`);
 }
 
 export async function apiExportProject(pid: string) {

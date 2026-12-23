@@ -11,7 +11,6 @@ import {
   apiUploadAsset, apiUploadSfx, apiGetWaveform, apiInstruct,
   apiGetIntent, apiDropRequirement, apiLock, apiRemoveLock,
   apiRunControl, apiTaskAction, apiGetRenders, apiGetRender, apiExportProject,
-  apiGetWaveform,
   type RenderManifest,
 } from './api';
 import { bus } from './bus';
@@ -23,6 +22,8 @@ export const useStore = defineStore('cutcraft', {
     project: null as any,
     analysis: null as any,
     plan: null as any,
+    projects: [] as any[],
+    pd: null as { project: any; plan: any; history: { entries: any[]; cursor: number } | any[]; checkpoints: any[] } | null,
     system: null as any,
     sfx: [] as any[],
     briefDraft: '' as string,
@@ -56,16 +57,19 @@ export const useStore = defineStore('cutcraft', {
     currentTranscripts: (state) => state.analysis?.transcripts || {},
     isBusy: (state) => !!state.job || state.busyOps > 0,
     selectedClip: (state) => {
-      if (!state.sel || state.sel.type !== 'clip') return null;
-      return state.pd?.plan?.clips.find((c: any) => c.id === state.sel.id) || null;
+      const sel = state.sel;
+      if (!sel || sel.type !== 'clip') return null;
+      return state.pd?.plan?.clips.find((c: any) => c.id === sel.id) || null;
     },
     selectedSound: (state) => {
-      if (!state.sel || state.sel.type !== 'sound') return null;
-      return state.pd?.plan?.sounds.find((s: any) => s.id === state.sel.id) || null;
+      const sel = state.sel;
+      if (!sel || sel.type !== 'sound') return null;
+      return state.pd?.plan?.sounds.find((s: any) => s.id === sel.id) || null;
     },
     selectedOverlay: (state) => {
-      if (!state.sel || state.sel.type !== 'overlay') return null;
-      return state.pd?.plan?.overlays.find((o: any) => o.id === state.sel.id) || null;
+      const sel = state.sel;
+      if (!sel || sel.type !== 'overlay') return null;
+      return state.pd?.plan?.overlays.find((o: any) => o.id === sel.id) || null;
     },
   },
 
@@ -88,8 +92,8 @@ export const useStore = defineStore('cutcraft', {
         apiGetProject(this.pid!),
         (async () => {
           const res = await fetch(`${import.meta.env.VITE_API_BASE || '/api'}/projects/${this.pid}/analysis`);
-          if (analysisRes.ok) {
-            return analysisRes.json();
+          if (res.ok) {
+            return res.json();
           }
           return {};
         })(),
@@ -98,7 +102,8 @@ export const useStore = defineStore('cutcraft', {
 
       this.project = proj;
       this.analysis = analysis;
-      this.plan = plan;
+      this.plan = plan.plan || plan;
+      this.pd = { project: proj, plan: this.plan, history: plan.history || [], checkpoints: plan.checkpoints || [] };
       return { project: proj, analysis: this.analysis, plan: this.plan };
     },
 
@@ -205,11 +210,10 @@ export const useStore = defineStore('cutcraft', {
     },
 
     // ----- intent / instruct
-    async instruct(text: string, tags: any[] = [], autonomy: string = 'auto') {
+    async instruct(text: string, tags: any[] = [], autonomy: 'auto' | 'review_after' | 'review_before' = 'auto') {
       if (!this.pid) throw new Error('No project open');
       const result = await apiInstruct(this.pid, { text, tags, autonomy });
       if (result.status === 'started') {
-        this.tags = [];
         this.briefDraft = '';
       }
       return result;
@@ -259,11 +263,11 @@ export const useStore = defineStore('cutcraft', {
     },
 
     // ----- helpers
-    setTab(tab: string) { this.tab = tab; },
+    setTab(tab: 'media' | 'transcript' | 'story' | 'sounds' | 'ai') { this.tab = tab; },
     setPps(v: number) { this.pps = Math.max(6, Math.min(260, v)); },
     setSnap(v: boolean) { this.snap = v; },
     setView(v: 'live' | 'rendered') { this.view = v; },
-    setSel(sel: { type: string; id: string } | null) { this.sel = sel; },
+    setSel(sel: { type: 'clip' | 'sound' | 'bed' | 'overlay' | 'captions'; id: string } | null) { this.sel = sel; },
     setBusy(b: boolean) { this.busyOps = b ? this.busyOps + 1 : Math.max(0, this.busyOps - 1); },
     setBusyDelta(delta: number) { this.busyOps = Math.max(0, this.busyOps + delta); },
   },

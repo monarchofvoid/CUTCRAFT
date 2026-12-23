@@ -832,7 +832,7 @@
   }
 
   .input {
-    @apply block w-full px-3 py-2 text-sm border border-line rounded-md bg-[#F7F8F3] focus:outline-none focus:ring-1 focus:ring-blue-600;
+    @apply block w-full px-3 py-2 text-sm border border-line rounded-md bg-[#F7F8F3] focus:outline-none;
   }
 
   .label {
@@ -844,14 +844,14 @@
   }
 
   .badge.ok {
-    @apply bg-green-50 text-green-700 border-green-100;
+    background: #E8F3EC; color: #2F7A52; border: 1px solid #B9D8C4;
   }
 
   .badge.warn {
-    @apply bg-yellow-50 text-yellow-700 border-yellow-100;
+    background: #FBF3DE; color: #B07615; border: 1px solid #E8D8B0;
   }
 
   .badge.bad {
-    @apply bg-red-50 text-red-700 border-red-100;
+    background: #FBEDED; color: #D2402B; border: 1px solid #E8B9B2;
   }
 }

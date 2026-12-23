@@ -37,7 +37,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue';
 import { useStore } from '../store';
 import { op } from '../utils';
@@ -80,5 +80,10 @@ const highlight = computed({
 const maxWords = computed({
   get: () => cp.value ? cp.value.max_words : 6,
   set: (v) => op('set_caption_style', { max_words: Math.round(v) }),
+});
+
+const maxWordsLine = computed({
+  get: () => cp.value ? cp.value.max_words_per_line : 4,
+  set: (v) => op('set_caption_style', { max_words_per_line: Math.round(v) }),
 });
 </script>

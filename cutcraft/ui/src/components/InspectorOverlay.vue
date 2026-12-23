@@ -48,7 +48,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue';
 import { useStore } from '../store';
 import { op } from '../utils';
@@ -56,7 +56,8 @@ import { op } from '../utils';
 const store = useStore();
 const S = store;
 
-const ov = computed(() => S.sel?.type === 'overlay' ? S.pd?.plan?.overlays.find((x) => x.id === S.sel.id) : null);
+const sel = computed(() => S.sel);
+const ov = computed(() => sel.value?.type === 'overlay' ? S.pd?.plan?.overlays.find((x: any) => x.id === sel.value?.id) : null);
 
 const text = computed({
   get: () => ov.value ? ov.value.text : '',

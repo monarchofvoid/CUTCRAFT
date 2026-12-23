@@ -1,7 +1,12 @@
 /* Shared utilities for the editor UI */
 import { useStore } from './store';
+import { Player } from './player';
 
 export const S = useStore();
+
+export function op(tool: string, params: any) {
+  return S.applyOp(tool, params);
+}
 
 export function clamp(v: number, a: number, b: number): number {
   return Math.max(a, Math.min(b, v));
@@ -23,15 +28,16 @@ export function dbToLin(db: number): number {
 }
 
 export function esc(s: string): string {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(s ?? '').replace(/[&<>"']/g, (c) => map[c] || c);
 }
 
 export function guard(fn: Function) {
   return async (...a: any[]) => {
     try {
       await fn(...a);
-    } catch (e) {
-      toast(e.message, true);
+    } catch (e: any) {
+      toast(e?.message || String(e), true);
     }
   };
 }
@@ -63,15 +69,17 @@ export function drag(e: PointerEvent, onMove: (ev: PointerEvent) => void, onUp: 
 
 export function tip(text: string | null, e?: PointerEvent) {
   const t = document.getElementById('dragTip');
+  if (!t) return;
   if (!text) { t.style.display = 'none'; return; }
   t.textContent = text;
   t.style.display = 'block';
-  t.style.left = `${e?.clientX + 14}px`;
-  t.style.top = `${e?.clientY - 28}px`;
+  t.style.left = `${(e?.clientX ?? 0) + 14}px`;
+  t.style.top = `${(e?.clientY ?? 0) - 28}px`;
 }
 
 export function toast(msg: string, err = false) {
   const t = document.getElementById('toast');
+  if (!t) return;
   t.textContent = msg;
   t.className = err ? 'err' : '';
   t.style.display = 'block';
@@ -97,10 +105,10 @@ export function snapMs(ms: number, exclude?: string): number {
 }
 
 // Global state for timeline
-let tlPlaced: any[] = [];
+export let tlPlaced: any[] = [];
 const TL = { LABEL: 98, H: { ruler: 28, conf: 24, titles: 28, video: 60, dialog: 46, caps: 26, lane: 30 }, lanes: 1 };
 
-export { tlPlaced, TL };
+export { TL };
 
 export function xOf(ms: number): number {
   return (ms * S.pps) / 1000;
@@ -136,22 +144,4 @@ export function placedAt(placed: any[], t: number) {
   return placed[0];
 }
 
-const tlToSrc = (it: any, t: number) => it.clip.src_in_ms + (t - it.start) * it.clip.speed;
-
-window.TL = TL;
-window.xOf = xOf;
-window.msOf = msOf;
-window.tlPlaced = tlPlaced;
-window.layoutPlan = layoutPlan;
-window.clipLen = clipLen;
-window.placedAt = placedAt;
-window.tlToSrc = tlToSrc;
-
-// Import Player - will be set by main
-export let Player: any = null;
-window.Player = Player;
-
-// Import Player from player module
-import { Player as P } from './player';
-Player = P;
-window.Player = P;
+export const tlToSrc = (it: any, t: number) => it.clip.src_in_ms + (t - it.start) * it.clip.speed;

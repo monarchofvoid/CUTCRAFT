@@ -26,7 +26,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue';
 import { useStore } from '../store';
 import { op } from '../utils';
@@ -34,7 +34,8 @@ import { op } from '../utils';
 const store = useStore();
 const S = store;
 
-const snd = computed(() => S.sel?.type === 'sound' ? S.pd?.plan?.sounds.find((x) => x.id === S.sel.id) : null);
+const sel = computed(() => S.sel);
+const snd = computed(() => sel.value?.type === 'sound' ? S.pd?.plan?.sounds.find((x: any) => x.id === sel.value?.id) : null);
 
 const startMs = computed({
   get: () => snd.value ? snd.value.start_ms / 1000 : 0,

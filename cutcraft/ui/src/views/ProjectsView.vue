@@ -22,7 +22,7 @@
       </div>
       <div class="home-actions flex items-center gap-2">
         <input id="homeFile" type="file" accept=".zip,application/zip" class="hidden" />
-        <button id="homeImport" class="ghost sm" @click="$('homeFile').click()">
+        <button id="homeImport" class="ghost sm" @click="pickFile">
           Import project
         </button>
         <button id="homeNew" class="mark sm wide" @click="createProject">
@@ -55,7 +55,8 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import { computed } from 'vue';
 import { useStore } from '../store';
 import { apiListProjects, apiCreateProject } from '../api';
 
@@ -69,18 +70,27 @@ async function createProject() {
   if (!name || !name.trim()) return;
   try {
     await store.createProject(name.trim());
-  } catch (e) {
-    alert(e.message || 'Failed to create project');
+  } catch (e: any) {
+    alert(e?.message || 'Failed to create project');
   }
 }
 
-function openProject(project) {
+function openProject(project: any) {
   store.pid = project.id;
   store.loadProject();
   window.router.push(`/projects/${project.id}`);
 }
 
-function fmtMs(ms) {
+function pickFile() {
+  const el = document.getElementById('homeFile') as HTMLInputElement | null;
+  el?.click();
+}
+
+async function duplicateProject(id: string) {
+  // Duplicate coming soon
+}
+
+function fmtMs(ms: number) {
   if (!ms) return '0:00';
   const s = Math.floor(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
