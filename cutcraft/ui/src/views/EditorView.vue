@@ -1,10 +1,10 @@
 <template>
   <div class="editor-shell h-full flex flex-col">
     <!-- Top bar -->
-    <header class="h-10 flex flex-nowrap items-center gap-3 px-3 bg-panel border-b border-line flex-shrink-0 z-10 overflow-hidden">
+    <header class="glass-bar h-11 flex flex-nowrap items-center gap-3 px-3 border-b border-line flex-shrink-0 z-10 overflow-hidden">
       <button class="brandbtn flex items-center gap-2 flex-shrink-0 text-ink" @click="goHome" title="All projects">
         <span class="mark" aria-hidden="true"></span>
-        <h1 class="text-lg font-serif font-bold tracking-wider whitespace-nowrap">CUTCRAFT</h1>
+        <h1 class="text-base font-serif font-bold tracking-wider whitespace-nowrap leading-none">CUTCRAFT</h1>
       </button>
       <div class="proj flex items-center gap-2 min-w-0">
         <button class="ghost sm flex-shrink-0" title="Projects" @click="goHome">Projects</button>
@@ -37,7 +37,7 @@
     <div id="shell" class="flex-1 flex flex-col min-h-0 overflow-hidden">
      <div class="flex flex-1 min-h-0 overflow-hidden">
       <!-- Left sidebar -->
-      <aside id="left" aria-label="Library" class="w-[300px] flex-shrink-0 bg-panel border-r border-line flex flex-col min-w-0">
+      <aside id="left" aria-label="Library" class="glass w-[300px] flex-shrink-0 border-r border-line flex flex-col min-w-0">
         <div id="tabs" role="tablist" class="flex border-b border-line flex-shrink-0">
           <button v-for="[k, n] of tabs" :key="k" role="tab" :aria-selected="S.tab === k"
             class="flex-1 py-2.5 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
@@ -82,7 +82,7 @@
       </section>
 
       <!-- Right sidebar -->
-      <aside id="right" aria-label="Inspector and agents" class="w-[340px] flex-shrink-0 bg-panel border-l border-line flex flex-col min-w-0">
+      <aside id="right" aria-label="Inspector and agents" class="glass w-[340px] flex-shrink-0 border-l border-line flex flex-col min-w-0">
         <div id="rtabs" role="tablist" class="flex border-b border-line flex-shrink-0 overflow-x-auto">
           <button v-for="[k, n] of rightTabs" :key="k" role="tab" :aria-selected="S.ui.inspectorTab === k"
             class="flex-1 py-2 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"

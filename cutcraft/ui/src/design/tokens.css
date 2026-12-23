@@ -1,0 +1,87 @@
+/* CutCraft design tokens — single source of truth.
+ * Tiers: raw palette -> semantic aliases -> component usage (see index.css).
+ * Tailwind config maps its colour names onto these variables, so utilities
+ * and hand-written CSS can never drift apart. */
+:root {
+  /* raw palette */
+  --raw-bench: #0b0c0c;
+  --raw-panel: #171b19;
+  --raw-panel-2: #202522;
+  --raw-ink: #e7ece7;
+  --raw-mute: #9aa79d;
+  --raw-faint: #6e7a70;
+  --raw-accent: #d2402b;
+  --raw-accent-hover: #b53321;
+  --raw-ok: #4caf7d;
+  --raw-warn: #d9a81a;
+  --raw-bad: #e05545;
+  --raw-info: #5b84d6;
+
+  /* semantic aliases */
+  --bench: var(--raw-bench);
+  --glass: rgba(23, 27, 25, 0.72);
+  --glass-2: rgba(32, 37, 34, 0.85);
+  --glass-inset: rgba(10, 12, 11, 0.55);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --line: rgba(217, 223, 216, 0.12);
+  --line-strong: rgba(217, 223, 216, 0.24);
+  --text: var(--raw-ink);
+  --text-mute: var(--raw-mute);
+  --text-faint: var(--raw-faint);
+  --accent: var(--raw-accent);
+  --accent-hover: var(--raw-accent-hover);
+  --ok: var(--raw-ok);
+  --warn: var(--raw-warn);
+  --bad: var(--raw-bad);
+  --info: var(--raw-info);
+
+  /* legacy aliases still referenced by component CSS */
+  --ink: var(--text);
+  --mute: var(--text-mute);
+  --red: var(--accent);
+  --blue: var(--info);
+
+  /* shape */
+  --radius-panel: 10px;
+  --radius-card: 8px;
+  --radius-clip: 4px;
+
+  /* motion */
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* type */
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+
+  /* agent provenance tints (edge/border only, never fills) */
+  --agent-1: #7fa8c9;
+  --agent-2: #c9a86a;
+  --agent-3: #9ab87f;
+  --agent-4: #c98fa8;
+  --agent-5: #8f9ac9;
+  --agent-6: #c9856a;
+
+  /* timeline */
+  --tlh: 260px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: rgba(23, 27, 25, 0.96);
+    --glass-2: rgba(32, 37, 34, 0.97);
+    --glass-inset: rgba(10, 12, 11, 0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-med: 0ms;
+    --dur-slow: 0ms;
+  }
+}

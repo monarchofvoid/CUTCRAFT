@@ -8,13 +8,14 @@ export default {
   theme: {
     extend: {
       colors: {
-        // CutCraft design system - dark editor theme
-        bench: '#D6D9D0',
-        panel: '#ECEEE7',
-        panel2: '#E1E4DB',
-        ink: '#1C2220',
-        mute: '#667069',
-        line: '#B9BEB2',
+        // Mapped to design/tokens.css variables (single source of truth).
+        // NOTE: no opacity modifiers (/50 etc.) on these — use the glass tokens instead.
+        bench: 'var(--bench)',
+        panel: 'var(--glass)',
+        panel2: 'var(--glass-2)',
+        ink: 'var(--text)',
+        mute: 'var(--text-mute)',
+        line: 'var(--line)',
         dark: {
           0: '#101312',
           1: '#171B19',
@@ -24,10 +25,10 @@ export default {
           text: '#D9DFD8',
           mute: '#8F9A92',
         },
-        red: '#D2402B',
-        blue: '#2C58B5',
-        yellow: '#D9A81A',
-        ok: '#2F7A52',
+        red: 'var(--accent)',
+        blue: 'var(--info)',
+        yellow: 'var(--warn)',
+        ok: 'var(--ok)',
       },
       fontFamily: {
         serif: ['"Iowan Old Style"', '"Palatino Linotype"', 'Palatino', 'Georgia', 'serif'],

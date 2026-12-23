@@ -6,7 +6,7 @@
       <button class="ghost sm" @click="pickFile">Add video</button>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-      <div v-for="a in assets" :key="a.asset_id" class="asset-card flex items-center gap-2 p-2 border border-line rounded cursor-pointer bg-white" @click="selectAsset(a)">
+      <div v-for="a in assets" :key="a.asset_id" class="glass-card flex items-center gap-2 p-2 border border-line rounded cursor-pointer" @click="selectAsset(a)">
         <div class="w-10 h-6 bg-black rounded flex items-center justify-center text-xs text-white">
           {{ formatMs(a.duration_ms) }}
         </div>

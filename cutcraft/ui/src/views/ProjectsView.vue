@@ -31,7 +31,7 @@
       </div>
     </div>
     <div id="homeGrid" class="home-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      <div v-for="project in projects" :key="project.id" class="asset-card rounded border border-line bg-white p-3 hover:border-blue-500 cursor-pointer" @click="openProject(project)">
+      <div v-for="project in projects" :key="project.id" class="glass-card rounded-[10px] border border-line p-3 cursor-pointer" @click="openProject(project)">
         <div class="flex items-center gap-2 mb-2">
           <div class="w-8 h-6 bg-dark-1 rounded flex items-center justify-center">
             <span class="text-xs text-mute">{{ project.footage || 0 }}</span>

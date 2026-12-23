@@ -2,6 +2,7 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
 import router from './router';
+import './design/tokens.css';
 import './index.css';
 
 // Register global event bus for cross-component communication

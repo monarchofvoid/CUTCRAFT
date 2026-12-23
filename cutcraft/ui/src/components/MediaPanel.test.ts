@@ -28,7 +28,7 @@ it('lists only footage assets', () => {
   const wrapper = mount(MediaPanel);
   expect(wrapper.text()).toContain('clip.mp4');
   expect(wrapper.text()).not.toContain('music.mp3');
-  expect(wrapper.findAll('.asset-card')).toHaveLength(1);
+  expect(wrapper.findAll('.glass-card')).toHaveLength(1);
   wrapper.unmount();
 });
 
