@@ -39,7 +39,7 @@
       <button id="rFinal" class="mark sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true">Export final MP4</button>
       <a v-if="renderUrl" id="dl" class="ghostbtn" :href="renderUrl" download>Download MP4</a>
       <div id="topjob" class="topjob" :hidden="!jobActive">
-        <span id="topjobTxt">{{ jobStage }}</span>
+        <span id="topjobTxt">{{ jobStage }}{{ jobElapsedLabel }}</span>
         <div class="bar"><i id="topjobBar" :style="{ width: jobProgress + '%' }"></i></div>
       </div>
     </header>
@@ -85,19 +85,34 @@
             </div>
             <div id="capLayer" class="cap absolute inset-0 z-10" aria-hidden="true"></div>
             <div id="ovLayer" class="absolute inset-0 z-10" aria-hidden="true"></div>
-            <div v-if="!S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute">
+            <div v-if="showSafe" class="absolute inset-0 z-20 pointer-events-none" aria-hidden="true">
+              <div class="absolute rounded-sm" style="inset: 5%; border: 1px dashed rgba(245,197,66,0.85)">
+                <span style="position: absolute; top: 2px; left: 4px; font-size: 9px; font-weight: 700; color: #f5c542; text-shadow: 0 1px 3px rgba(0,0,0,0.8)">TITLE SAFE</span>
+              </div>
+              <div class="absolute rounded-sm" style="inset: 10%; border: 1px solid rgba(255,255,255,0.4)">
+                <span style="position: absolute; top: 2px; left: 4px; font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.75); text-shadow: 0 1px 3px rgba(0,0,0,0.8)">ACTION SAFE</span>
+              </div>
+            </div>
+            <div v-if="!S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute px-6 text-center">
               <span class="text-lg font-medium">The timeline is empty</span>
-              <span class="small mt-2">Add footage on the Media tab, then generate a first draft on the Story tab.</span>
+              <span v-if="hasFootage" class="small mt-2">Your footage is ready — generate a first draft on Story, drag a moment here, or drop footage onto the timeline. Output is {{ stageAspectLabel }} unless you change it in Style.</span>
+              <span v-else class="small mt-2">Add footage on the Media tab, then generate a first draft on the Story tab. Output is {{ stageAspectLabel }} unless you change it in Style.</span>
             </div>
           </div>
         </div>
         <div id="transport" class="flex flex-wrap items-center gap-2 px-2 py-1.5 bg-dark-1 flex-shrink-0">
           <button id="tStart" class="ghost sm px-2" title="Go to start (Home)" aria-label="Go to start" @click="Player.seek(0)"><SkipBack :size="16" /></button>
           <button id="tBack" class="ghost sm px-2" title="Back one frame" aria-label="Back one frame" @click="Player.seek(Player.t - 1000 / 30)"><ChevronLeft :size="16" /></button>
-          <button id="tPlay" class="play px-4 flex items-center gap-1.5" title="Play / pause (Space)" :aria-label="Player.playing ? 'Pause' : 'Play'" @click="Player.toggle()"><component :is="Player.playing ? Pause : Play" :size="16" />{{ Player.playing ? 'Pause' : 'Play' }}</button>
+          <button id="tPlay" class="play px-4 flex items-center gap-1.5" title="Play / pause (Space)" :aria-label="Player.playing ? 'Pause' : 'Play'" @click="togglePlay()"><component :is="Player.playing ? Pause : Play" :size="16" />{{ Player.playing ? 'Pause' : 'Play' }}</button>
           <button id="tFwd" class="ghost sm px-2" title="Forward one frame" aria-label="Forward one frame" @click="Player.seek(Player.t + 1000 / 30)"><ChevronRight :size="16" /></button>
           <button id="tEnd" class="ghost sm px-2" title="Go to end" aria-label="Go to end" @click="Player.seek(Player.total)"><SkipForward :size="16" /></button>
           <span class="tc mono text-xs whitespace-nowrap"><b id="tcNow" class="text-ink">{{ formatTime(Player.t) }}</b> / <span id="tcTotal">{{ formatTime(Player.total) }}</span></span>
+          <span class="flex items-center gap-1 ml-auto">
+            <Volume2 :size="15" aria-hidden="true" />
+            <input id="tVol" type="range" min="0" max="1" step="0.05" :value="Player.volume" aria-label="Preview volume" title="Preview volume" class="w-20" @input="onVolumeInput" />
+            <button id="tSafe" class="ghost sm px-2" :class="{ on: showSafe }" title="Safe-area guides" aria-label="Toggle safe-area guides" :aria-pressed="showSafe" @click="showSafe = !showSafe"><Frame :size="15" /></button>
+            <button id="tFull" class="ghost sm px-2" title="Fullscreen stage" aria-label="Fullscreen stage" @click="toggleFullscreen"><Maximize :size="15" /></button>
+          </span>
         </div>
       </section>
 
@@ -154,6 +169,7 @@
           <button class="ghost sm px-2 danger" id="bDel" title="Delete (Delete)" :disabled="!S.sel || S.sel.type === 'captions' || S.isBusy" @click="Cmd.remove()">Delete</button>
           <span class="w-px h-5 mx-1" style="background: var(--line-strong)"></span>
           <label class="chk !m-0 flex items-center gap-1.5"><input type="checkbox" id="snap" :checked="S.snap" @change="S.snap = ($event.target as HTMLInputElement).checked" /> Snap (N)</label>
+          <label class="chk !m-0 flex items-center gap-1.5" title="Keep the playhead in view during playback"><input type="checkbox" id="tlFollow" :checked="Player.follow" @change="Player.toggleFollow()" /> Follow playhead</label>
           <span class="grow"></span>
           <button class="ghost sm px-2" id="zOut" title="Zoom out (-)" aria-label="Zoom out" @click="S.setPps(S.pps / 1.25)">−</button>
           <input type="range" id="zoom" style="width: 112px; flex-shrink: 0" min="6" max="260" step="1" :value="S.pps" aria-label="Timeline zoom" @input="S.setPps(Number(($event.target as HTMLInputElement).value))" />
@@ -259,7 +275,8 @@ import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
 import { fmtT as formatTime, toast, layoutPlan, placedAt, captionGroupsFor } from '../utils';
-import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen, Pencil } from '@lucide/vue';
+import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen, Pencil, Volume2, Maximize, Frame } from '@lucide/vue';
+import { previewAudioUnlock, previewAudioSchedule, previewAudioStopAll, previewAudioSetVolume } from '../previewAudio';
 
 import { Cmd } from '../commands';
 import CutCraftMark from '../components/brand/CutCraftMark.vue';
@@ -336,9 +353,26 @@ const renderUrl = computed(() => {
   return r ? `/media/${S.pid}/${r.path}` : '';
 });
 
-const jobActive = computed(() => !!S.job && ['render', 'analyze', 'generate', 'revise'].includes(S.job.kind));
+const jobActive = computed(() => !!S.job && ['render', 'analyze', 'generate', 'revise', 'instruct'].includes(S.job.kind));
 const jobStage = computed(() => S.job ? `${S.job.kind}: ${S.job.stage || 'queued'}` : '');
 const jobProgress = computed(() => S.job ? Math.round((S.job.progress || 0) * 100) : 0);
+
+// Elapsed time on the current job (#12): long stages (ASR, colour, the LLM
+// story call) legitimately hold one fraction for minutes — say so instead of
+// looking hung. Reset per job id; ticks once a second while a job is active.
+const jobElapsed = ref(0);
+let jobElapsedTimer: ReturnType<typeof setInterval> | undefined;
+watch(() => S.job?.id, (id) => {
+  if (jobElapsedTimer) { clearInterval(jobElapsedTimer); jobElapsedTimer = undefined; }
+  jobElapsed.value = 0;
+  if (id) jobElapsedTimer = setInterval(() => { jobElapsed.value += 1; }, 1000);
+});
+onUnmounted(() => { if (jobElapsedTimer) clearInterval(jobElapsedTimer); });
+const jobElapsedLabel = computed(() => {
+  const s = jobElapsed.value;
+  if (s < 5) return '';
+  return s < 60 ? ` · ${s}s` : ` · ${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+});
 
 const aspect = computed(() => {
   const p = S.pd?.plan?.profile || S.project?.profile;
@@ -353,6 +387,17 @@ const stageStyle = computed(() => {
   return w < h
     ? { aspectRatio: ar, height: '100%', maxWidth: '100%', width: `min(100%, calc((100dvh - 430px) * ${w} / ${h}))` }
     : { aspectRatio: ar, width: '100%', maxWidth: '100%', maxHeight: '100%' };
+});
+
+const hasFootage = computed(() => (S.project?.assets || []).some((a: any) => a.role === 'footage'));
+const stageAspectLabel = computed(() => {
+  const p = S.pd?.plan?.profile || S.project?.profile;
+  if (p?.width && p?.height) {
+    const g = (a: number, b: number): number => (b === 0 ? a : g(b, a % b));
+    const d = g(p.width, p.height);
+    return `${p.width / d}:${p.height / d}`;
+  }
+  return '9:16 (vertical short)';
 });
 
 const viewNote = computed(() => {
@@ -459,7 +504,7 @@ const shortcutRows: [string, string][] = [
 ];
 
 const paletteActions = computed(() => [
-  { label: Player.playing ? 'Pause' : 'Play', hint: 'Space', run: () => Player.toggle() },
+  { label: Player.playing ? 'Pause' : 'Play', hint: 'Space', run: () => togglePlay() },
   { label: 'Split at playhead', hint: 'S', run: () => Cmd.split() },
   { label: 'Duplicate clip', hint: 'Ctrl+D', run: () => Cmd.duplicate() },
   { label: 'Mute selection', hint: 'M', run: () => Cmd.toggleMute() },
@@ -663,7 +708,7 @@ function onKeyDown(e: KeyboardEvent) {
       if (k === 'escape') { e.preventDefault(); showExport.value = false; showShortcuts.value = false; showPalette.value = false; }
       return;
     }
-    if (k === ' ' || k === 'k') { e.preventDefault(); Player.toggle(); }
+    if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
     else if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); store.undo(); }
     else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); store.redo(); }
     else if (ctrl && k === 'd') { e.preventDefault(); Cmd.duplicate(); }
@@ -760,10 +805,16 @@ function pauseAllVideos() {
   }
 }
 
+let lastAppliedVolume = -1;
 function syncMonitor() {
   const vA = vid('vA');
   const vB = vid('vB');
   const vR = vid('vR');
+  if (Player.volume !== lastAppliedVolume) {
+    lastAppliedVolume = Player.volume;
+    for (const v of [vA, vB, vR]) if (v) v.volume = Player.volume;
+    previewAudioSetVolume(Player.volume);
+  }
   if (S.view === 'rendered' && latestRender.value && vR) {
     const src = mediaUrl(latestRender.value.path);
     if (src) {
@@ -846,10 +897,76 @@ function syncMonitor() {
 let lastCapKey = '';
 let lastOvKey = '';
 
+// --- live-preview bed/SFX mixing (#17) ---
+// Reschedule only on play-start, playhead jumps (seek/scrub/swap), or mix changes;
+// during steady playback the WebAudio sources run on their own clocks.
+let audioWasPlaying = false;
+let audioLastT = 0;
+let audioLastWall = 0;
+let audioSig = '';
+
+function previewMixSig(): string {
+  const plan = S.pd?.plan;
+  if (!plan) return '';
+  const au = plan.audio || {};
+  const sounds = (plan.sounds || []).map((s: any) => [s.id, s.asset_id, s.start_ms, s.src_in_ms, s.duration_ms, s.gain_db, s.muted ? 1 : 0, s.loop ? 1 : 0].join(':'));
+  return [au.music_asset_id || '', au.music_gain_db ?? '', au.music_src_in_ms ?? '', ...sounds].join('|');
+}
+
+function buildPreviewMix() {
+  const plan = S.pd?.plan;
+  if (!plan) return null;
+  const au = plan.audio || {};
+  const urlOf = (aid?: string | null) => {
+    const a = aid ? assetById.value[aid] : null;
+    return a?.relative_path ? mediaUrl(a.relative_path) : null;
+  };
+  const sounds = (plan.sounds || [])
+    .filter((s: any) => !s.muted && urlOf(s.asset_id))
+    .map((s: any) => ({ url: urlOf(s.asset_id) as string, startMs: s.start_ms, srcInMs: s.src_in_ms, durationMs: s.duration_ms, gainDb: s.gain_db, muted: s.muted, loop: s.loop }));
+  return { musicUrl: urlOf(au.music_asset_id), musicGainDb: au.music_gain_db, musicSrcInMs: au.music_src_in_ms, sounds };
+}
+
+function syncPreviewAudio(ts: number) {
+  const playing = Player.playing && S.view !== 'rendered';
+  if (!playing) {
+    if (audioWasPlaying) previewAudioStopAll();
+    audioWasPlaying = false;
+    audioSig = '';
+    return;
+  }
+  const sig = previewMixSig();
+  const expected = audioWasPlaying ? audioLastT + (ts - audioLastWall) : Player.t;
+  const jumped = Math.abs(Player.t - expected) > 350;
+  if (!audioWasPlaying || jumped || sig !== audioSig) {
+    const mix = buildPreviewMix();
+    if (mix) previewAudioSchedule(mix, Player.t, Player.total);
+    audioSig = sig;
+  }
+  audioWasPlaying = true;
+  audioLastT = Player.t;
+  audioLastWall = ts;
+}
+
+function togglePlay() {
+  previewAudioUnlock();
+  Player.toggle();
+}
+
+const showSafe = ref(false);
+function onVolumeInput(e: Event) {
+  Player.setVolume(Number((e.target as HTMLInputElement).value));
+}
+function toggleFullscreen() {
+  const el = document.getElementById('stageWrap');
+  if (!el) return;
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => { /* noop */ });
+  else void el.requestFullscreen?.().catch(() => { /* unsupported */ });
+}
+
 let rafId = 0;
 function playbackLoop(ts: number) {
   rafId = requestAnimationFrame(playbackLoop);
-  void ts;
   if (Player.playing) {
     // The active <video> element is the master clock while playing: Player.t
     // follows the element, never the other way round. Advancing Player.t by
@@ -876,6 +993,7 @@ function playbackLoop(ts: number) {
       }
     }
   }
+  syncPreviewAudio(ts);
   syncMonitor();
 }
 

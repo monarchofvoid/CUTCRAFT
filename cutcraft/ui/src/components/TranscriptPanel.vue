@@ -26,7 +26,7 @@
 import { computed, ref } from 'vue';
 import { useStore } from '../store';
 import { Player } from '../player';
-import { layoutPlan, wordTimelineMs, wordTimelineRange } from '../utils';
+import { layoutPlan, toast, wordTimelineMs, wordTimelineRange } from '../utils';
 
 const store = useStore();
 const S = store;
@@ -49,6 +49,7 @@ const formatMs = (ms: number) => {
 const seekTo = (aid: any, srcMs: number) => {
   const tl = wordTimelineMs(placed.value, String(aid), srcMs);
   if (tl != null) Player.seek(tl);
+  else toast("That word isn't in the current cut");
 };
 const isCut = (aid: any, w: any) => wordTimelineMs(placed.value, String(aid), w.start_ms) == null;
 const isActive = (aid: any, w: any) => {

@@ -6,8 +6,8 @@
     <div class="mb-4">
       <div class="mb-2 flex flex-wrap gap-1 items-center">
         <span class="chip" :title="`Instructions apply to: ${scopeLabel}`">{{ scopeLabel }}</span>
-        <span v-for="m in marks" :key="m.id" class="chip ok" :title="markTitle(m)">
-          {{ m.label }}
+        <span v-for="m in marks" :key="m.id" class="chip" :class="isStaleMark(m) ? 'bad' : 'ok'" :title="isStaleMark(m) ? markTitle(m) + ' — no longer on the timeline; it will be ignored' : markTitle(m)">
+          {{ m.label }}{{ isStaleMark(m) ? ' (gone)' : '' }}
           <button class="ml-1" aria-label="Remove mark" @click="removeMark(m.id)">×</button>
         </span>
       </div>
@@ -26,6 +26,11 @@
         <button class="ghost sm" :disabled="!lastInstruction || instructing" @click="reRoll">Re-roll</button>
         <button class="ghost sm" @click="openStyle">Style →</button>
       </div>
+      <div v-if="instructing" class="text-xs mt-2 flex items-center gap-2 flex-wrap" style="color: var(--text-mute)" role="status">
+        <span>{{ instructStatus }}<template v-if="elapsedSec"> · {{ elapsedSec }}s</template></span>
+        <button class="ghost sm danger" @click="cancelInstruct">Cancel</button>
+      </div>
+      <div v-if="notice" class="text-xs mt-2" role="status">{{ notice }}</div>
     </div>
 
     <!-- Proposals -->
@@ -144,6 +149,17 @@ const scopeLabel = computed(() => {
   return `Scope: playhead ${fmtT(Player.t)}`;
 });
 
+// A clip/element mark whose target was rewritten by the agent is stale: flag it
+// and keep it out of the instruct tags instead of rendering it invisibly (#16).
+function isStaleMark(m: any): boolean {
+  const plan = S.pd?.plan;
+  if (!plan) return false;
+  if (m.kind === 'clip') return !(plan.clips || []).some((c: any) => c.id === m.clip_id);
+  if (m.kind === 'element' && m.element_type === 'sound') return !(plan.sounds || []).some((s: any) => s.id === m.element_id);
+  if (m.kind === 'element' && m.element_type === 'overlay') return !(plan.overlays || []).some((o: any) => o.id === m.element_id);
+  return false;
+}
+
 function markTitle(m: any) {
   if (m.kind === 'time_range') return `${fmtT(m.start_ms)}–${fmtT(m.end_ms)}`;
   return m.label || m.kind;
@@ -153,7 +169,7 @@ function removeMark(id: string) {
 }
 
 function currentTags(): any[] {
-  const tags = marksToTags(marks.value);
+  const tags = marksToTags(marks.value.filter((m: any) => !isStaleMark(m)));
   if (tags.length) return tags;
   const sel = S.sel;
   if (!sel) return [];
@@ -170,28 +186,74 @@ const ledger = ref<any[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
 
+const notice = ref<string | null>(null);
+const elapsedSec = ref(0);
+let elapsedTimer: ReturnType<typeof setInterval> | undefined;
+
+const instructStatus = computed(() => {
+  const j: any = S.job;
+  if (j?.message) return j.message;
+  if (j?.stage) return `Interpreting your instruction (${j.stage})…`;
+  return 'Interpreting your instruction…';
+});
+
+function startElapsed() {
+  elapsedSec.value = 0;
+  if (elapsedTimer) clearInterval(elapsedTimer);
+  elapsedTimer = setInterval(() => { elapsedSec.value += 1; }, 1000);
+}
+function stopElapsed() {
+  if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = undefined; }
+}
+
+async function cancelInstruct() {
+  const jid = (S.job as any)?.id;
+  if (!jid) return;
+  try {
+    await store.cancelJob(jid);
+  } catch (e: any) {
+    error.value = e?.message || 'Cancel failed';
+  }
+}
+
+function handleInstructResult(result: any) {
+  intent.value = result.intent || null;
+  notice.value = null;
+  if (result.status === 'needs_answers' && result.questions?.length) {
+    questions.value = result.questions;
+    answers.value = Object.fromEntries(result.questions.map((q: any) => [q.id, q.default || q.options?.[0] || '']));
+    proposals.value = [];
+    return false;
+  }
+  questions.value = [];
+  proposals.value = result.proposals || result.diff || [];
+  if (result.status === 'started') {
+    notice.value = 'Run started — watch it in the Run tab.';
+  } else if (result.status === 'unsupported') {
+    error.value = 'That request is not supported yet' + (result.unsupported?.length ? `: ${result.unsupported.map((u: any) => u.reason || u.text || '').filter(Boolean).join('; ')}` : '') + '.';
+  } else if (result.status === 'nothing_to_do') {
+    notice.value = 'Nothing to do — the instruction needs a change the plan can express. Try rewording it.';
+  }
+  return true;
+}
+
 const instruct = async () => {
   if (!S.pid || !text.value.trim()) return;
   instructing.value = true;
+  startElapsed();
   error.value = null;
   proposals.value = [];
   try {
     lastInstruction.value = text.value;
     const result: any = await store.instruct(text.value, currentTags(), autonomy.value as any);
-    intent.value = result.intent || null;
-    if (result.status === 'needs_answers' && result.questions?.length) {
-      questions.value = result.questions;
-      answers.value = Object.fromEntries(result.questions.map((q: any) => [q.id, q.default || q.options?.[0] || '']));
-      proposals.value = [];
-      return;
+    if (handleInstructResult(result)) {
+      text.value = '';
+      await loadLedger();
     }
-    questions.value = [];
-    proposals.value = result.proposals || result.diff || [];
-    text.value = '';
-    await loadLedger();
   } catch (e: any) {
     error.value = e?.message || 'Instruction failed';
   } finally {
+    stopElapsed();
     instructing.value = false;
   }
 };
@@ -200,14 +262,15 @@ const reRoll = async () => {
   const base = lastInstruction.value || text.value.trim();
   if (!S.pid || !base) return;
   instructing.value = true;
+  startElapsed();
   error.value = null;
   try {
     const result: any = await store.instruct(base, currentTags(), autonomy.value as any);
-    intent.value = result.intent || null;
-    proposals.value = result.proposals || result.diff || [];
+    handleInstructResult(result);
   } catch (e: any) {
     error.value = e?.message || 'Re-roll failed';
   } finally {
+    stopElapsed();
     instructing.value = false;
   }
 };
@@ -215,21 +278,18 @@ const reRoll = async () => {
 const sendAnswers = async () => {
   if (!S.pid || instructing.value) return;
   instructing.value = true;
+  startElapsed();
   error.value = null;
   try {
     const result: any = await store.instruct('', currentTags(), autonomy.value as any, intent.value?.intent_id, { ...answers.value });
-    intent.value = result.intent || null;
-    if (result.status === 'needs_answers' && result.questions?.length) {
-      questions.value = result.questions;
-      answers.value = Object.fromEntries(result.questions.map((q: any) => [q.id, q.default || q.options?.[0] || '']));
-      return;
-    }
+    if (!handleInstructResult(result)) return;
     questions.value = [];
     proposals.value = result.proposals || result.diff || [];
     await loadLedger();
   } catch (e: any) {
     error.value = e?.message || 'Could not send answers';
   } finally {
+    stopElapsed();
     instructing.value = false;
   }
 };
@@ -323,5 +383,14 @@ const openStyle = () => {
   bus.emit('open:treatment', undefined);
 };
 
-watch(() => S.pid, () => { if (S.pid) { loadQA(); loadLedger(); } }, { immediate: true });
+// QA reports don't exist before the first render; fetching on every editor open
+// logged a 404 in the console. Defer until the Direct tab is first shown (#13).
+let qaLoadedFor = '';
+watch(() => S.ui.inspectorTab, (tab) => {
+  if (tab === 'direct' && S.pid && qaLoadedFor !== S.pid) {
+    qaLoadedFor = S.pid;
+    loadQA();
+  }
+}, { immediate: true });
+watch(() => S.pid, () => { if (S.pid) loadLedger(); }, { immediate: true });
 </script>

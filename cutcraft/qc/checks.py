@@ -34,6 +34,17 @@ def run_qc(project: Project, plan: EditPlan | EditPlanV3, manifest: dict) -> QCR
     exp = manifest["expected_ms"]
     tol = max(250, exp * 0.01)
     add("duration", "passed" if abs(dur_ms - exp) <= tol else "failed", f"{dur_ms / 1000:.2f}s rendered vs {exp / 1000:.2f}s planned")
+    # Container duration is the longest stream, so a truncated video stream can
+    # pass "duration" while the picture ends early. Compare per-stream ends (#9).
+    def _stream_end(stream) -> float:
+        try:
+            return (float(stream.get("start_time") or 0) + float(stream.get("duration") or 0)) * 1000
+        except (TypeError, ValueError):
+            return dur_ms
+    v_end, a_end = _stream_end(v), _stream_end(a)
+    sync_tol = max(120, exp * 0.005)
+    add("av_sync", "passed" if abs(v_end - a_end) <= sync_tol else "failed",
+        f"video ends {v_end / 1000:.2f}s, audio ends {a_end / 1000:.2f}s ({abs(v_end - a_end):.0f} ms apart)")
     rw, rh = int(v["width"]), int(v["height"])
     rate = v["avg_frame_rate"].split("/")
     fps = int(rate[0]) / int(rate[1]) if len(rate) == 2 and int(rate[1]) else 0

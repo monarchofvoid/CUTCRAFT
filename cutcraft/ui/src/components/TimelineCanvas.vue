@@ -4,8 +4,8 @@
       <div v-if="marks.length || pencilMode || draft" class="track marks" style="height: 26px">
         <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Marks</div>
         <div class="lane relative" :style="{ width: laneWidth + 'px' }">
-          <div v-for="(m, i) in marks" :key="m.id" class="markbracket" :style="{ left: xOf(markRange(m)?.s || 0) + 'px', width: xOf(Math.max(0, (markRange(m)?.e || 0) - (markRange(m)?.s || 0))) + 'px' }" :title="m.label">
-            <span>{{ i + 1 }}</span>
+          <div v-for="(m, i) in marks" :key="m.id" class="markbracket" :class="{ stale: !markRange(m) }" :style="{ left: xOf(markRange(m)?.s || 0) + 'px', width: Math.max(14, xOf(Math.max(0, (markRange(m)?.e || 0) - (markRange(m)?.s || 0)))) + 'px' }" :title="!markRange(m) ? m.label + ' — no longer on the timeline (the cut changed). It will be ignored; remove it to clean up.' : m.label">
+            <span>{{ markRange(m) ? i + 1 : '!' }}</span>
           </div>
           <div v-if="draft" class="markbracket draft" :style="{ left: xOf(draft.s) + 'px', width: xOf(Math.max(0, draft.e - draft.s)) + 'px' }">
             <span>{{ marks.length + 1 }}</span>
@@ -20,7 +20,8 @@
       </div>
       <div v-if="!placed.length" class="tl-empty">
         <b>The timeline is empty</b>
-        <span>Add footage on the Media tab, then generate a first draft on the Story tab.</span>
+        <span v-if="hasFootage">Your footage is ready. Generate a first draft on the Story tab, drag a moment here, or drop footage onto the timeline.</span>
+        <span v-else>Add footage on the Media tab, then generate a first draft on the Story tab.</span>
       </div>
       <template v-else>
         <div class="track video" :style="{ height: TL.H.video + 'px' }">
@@ -28,7 +29,9 @@
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="it in placed" :key="it.clip.id" class="it clip"
               :data-type="'clip'" :data-id="it.clip.id"
-              :class="{ sel: S.sel?.type === 'clip' && S.sel?.id === it.clip.id, ai: it.clip.provenance?.actor === 'ai' }"
+              tabindex="0" role="button" :aria-label="`Clip ${it.i + 1}, ${it.clip.role}${it.clip.muted ? ', muted' : ''}`"
+              @keydown.enter.stop.prevent="selectItem('clip', it.clip.id)" @keydown.space.stop.prevent="selectItem('clip', it.clip.id)"
+              :class="{ sel: S.sel?.type === 'clip' && S.sel?.id === it.clip.id, multi: isMulti('clip', it.clip.id), ai: it.clip.provenance?.actor === 'ai' }"
               :style="{ left: xOf(it.start) + 'px', width: xOf(it.end - it.start) + 'px' }"
               :title="it.clip.role + (it.clip.provenance?.actor === 'ai' ? ' · AI: ' + (it.clip.provenance.agent || 'agent') + (it.clip.provenance.rationale ? ' — ' + it.clip.provenance.rationale : '') : '')">
               <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
@@ -42,7 +45,9 @@
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="s in sounds" :key="s.id" class="it snd"
               :data-type="'sound'" :data-id="s.id"
-              :class="{ sel: S.sel?.type === 'sound' && S.sel?.id === s.id }"
+              tabindex="0" role="button" :aria-label="`${s.kind} sound${s.muted ? ', muted' : ''}`"
+              @keydown.enter.stop.prevent="selectItem('sound', s.id)" @keydown.space.stop.prevent="selectItem('sound', s.id)"
+              :class="{ sel: S.sel?.type === 'sound' && S.sel?.id === s.id, multi: isMulti('sound', s.id) }"
               :style="{ left: xOf(s.start_ms) + 'px', width: Math.max(18, xOf(s.duration_ms)) + 'px' }">
               <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
               <span class="txt">{{ s.kind }}</span>
@@ -54,7 +59,9 @@
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="o in overlays" :key="o.id" class="it ov"
               :data-type="'overlay'" :data-id="o.id"
-              :class="{ sel: S.sel?.type === 'overlay' && S.sel?.id === o.id }"
+              tabindex="0" role="button" :aria-label="`Title: ${o.text}`"
+              @keydown.enter.stop.prevent="selectItem('overlay', o.id)" @keydown.space.stop.prevent="selectItem('overlay', o.id)"
+              :class="{ sel: S.sel?.type === 'overlay' && S.sel?.id === o.id, multi: isMulti('overlay', o.id) }"
               :style="{ left: xOf(o.start_ms) + 'px', width: Math.max(18, xOf(o.end_ms - o.start_ms)) + 'px' }">
               <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
               <span class="txt">{{ o.text }}</span>
@@ -78,12 +85,21 @@
       <div id="dropline" class="absolute top-0 bottom-0 w-[1px] z-5 pointer-events-none hidden" style="background: var(--you)"></div>
     </div>
   </div>
+
+  <!-- Item context menu (#19): the timeline actions, where the click happens -->
+  <div v-if="ctxMenu" class="glass-2 fixed z-50 rounded-[10px] border border-line p-1 flex flex-col min-w-[170px]" role="menu" :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }" @pointerdown.stop>
+    <button v-if="ctxMenu.type === 'clip'" class="ctxitem" role="menuitem" @click="ctxAction('split')">Split at playhead</button>
+    <button v-if="ctxMenu.type === 'clip'" class="ctxitem" role="menuitem" @click="ctxAction('duplicate')">Duplicate clip (Ctrl+D)</button>
+    <button v-if="ctxMenu.type === 'clip' || ctxMenu.type === 'sound'" class="ctxitem" role="menuitem" @click="ctxAction('mute')">{{ ctxMuted ? 'Unmute' : 'Mute' }} (M)</button>
+    <button class="ctxitem" role="menuitem" @click="ctxAction('mark')">Mark for instruction (G)</button>
+    <button class="ctxitem danger" role="menuitem" @click="ctxAction('delete')">Delete (Del)</button>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch, nextTick } from 'vue';
+import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
 import { useStore } from '../store';
-import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced, captionGroupsFor, timeAtPointer } from '../utils';
+import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced, captionGroupsFor, timeAtPointer, placedAt, tlToSrc } from '../utils';
 import { Player } from '../player';
 import { bus } from '../bus';
 
@@ -105,6 +121,7 @@ const placed = computed(() => {
 watch(placed, (v) => setTlPlaced(v), { immediate: true });
 
 const assetById = computed(() => Object.fromEntries((S.project?.assets || []).map((a: any) => [a.asset_id, a])));
+const hasFootage = computed(() => (S.project?.assets || []).some((a: any) => a.role === 'footage'));
 
 const sounds = computed(() => S.pd?.plan?.sounds || []);
 const overlays = computed(() => S.pd?.plan?.overlays || []);
@@ -192,6 +209,87 @@ function markRange(m: any) {
   return null;
 }
 
+// --- multi-select (#19): Shift+click toggles items; Delete removes all ---
+const multiSel = ref<Set<string>>(new Set());
+const multiKey = (type: string, id: string) => `${type}:${id}`;
+function isMulti(type: string, id: string) { return multiSel.value.has(multiKey(type, id)); }
+function toggleMulti(type: string, id: string) {
+  const next = new Set(multiSel.value);
+  const k = multiKey(type, id);
+  if (next.has(k)) next.delete(k); else next.add(k);
+  multiSel.value = next;
+}
+function selectItem(type: string, id: string) {
+  S.setSel({ type: type as any, id });
+}
+// Prune stale keys when the agent/user rewrites the plan.
+watch(() => S.pd?.plan?.revision, () => {
+  if (!multiSel.value.size) return;
+  const plan = S.pd?.plan;
+  const alive = new Set([
+    ...(plan?.clips || []).map((c: any) => multiKey('clip', c.id)),
+    ...(plan?.sounds || []).map((s: any) => multiKey('sound', s.id)),
+    ...(plan?.overlays || []).map((o: any) => multiKey('overlay', o.id)),
+  ]);
+  multiSel.value = new Set([...multiSel.value].filter((k) => alive.has(k)));
+});
+
+async function deleteMulti() {
+  const keys = [...multiSel.value];
+  multiSel.value = new Set();
+  S.setSel(null);
+  for (const k of keys) {
+    const [type, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
+    try {
+      if (type === 'clip') await op('delete_clip', { clip_id: id });
+      else if (type === 'sound') await op('remove_sound', { sound_id: id });
+      else if (type === 'overlay') await op('remove_overlay', { overlay_id: id });
+    } catch (err: any) {
+      toast(err?.message || 'Delete failed', true);
+    }
+  }
+}
+
+// --- context menu (#19) ---
+const ctxMenu = ref<{ x: number; y: number; type: string; id: string } | null>(null);
+const ctxMuted = computed(() => {
+  const m = ctxMenu.value;
+  if (!m) return false;
+  if (m.type === 'clip') return !!placed.value.find((x: any) => x.clip.id === m.id)?.clip.muted;
+  if (m.type === 'sound') return !!sounds.value.find((s: any) => s.id === m.id)?.muted;
+  return false;
+});
+async function ctxAction(action: string) {
+  const m = ctxMenu.value;
+  const wasMuted = ctxMuted.value;
+  ctxMenu.value = null;
+  if (!m) return;
+  try {
+    if (action === 'split' && m.type === 'clip') {
+      const it = placedAt(placed.value, Player.t);
+      if (!it || it.clip.id !== m.id || Player.t <= it.start || Player.t >= it.end) {
+        toast('Move the playhead inside this clip to split it', true);
+        return;
+      }
+      await op('split_clip', { clip_id: m.id, at_src_ms: Math.round(tlToSrc(it, Player.t)) });
+    } else if (action === 'duplicate' && m.type === 'clip') {
+      await op('duplicate_clip', { clip_id: m.id });
+    } else if (action === 'mute') {
+      if (m.type === 'clip') await op('set_clip_audio', { clip_id: m.id, muted: !wasMuted });
+      else if (m.type === 'sound') await op('update_sound', { sound_id: m.id, muted: !wasMuted });
+    } else if (action === 'mark') {
+      addMarkFromItem(m.type, m.id);
+    } else if (action === 'delete') {
+      S.setSel(null);
+      if (m.type === 'clip') await op('delete_clip', { clip_id: m.id });
+      else if (m.type === 'sound') await op('remove_sound', { sound_id: m.id });
+      else if (m.type === 'overlay') await op('remove_overlay', { overlay_id: m.id });
+    }
+  } catch (err: any) {
+    toast(err?.message || 'Action failed', true);
+  }
+}
+
 function addMarkFromItem(type: string, id: string) {
   const n = S.marks.length + 1;
   if (type === 'clip') {
@@ -249,6 +347,12 @@ onMounted(() => {
       addMarkFromItem(type, id);
       return;
     }
+    if (e.shiftKey && type && id) {
+      toggleMulti(type, id);
+      S.setSel({ type: type as any, id });
+      return;
+    }
+    multiSel.value = new Set();
     if (type && id) S.setSel({ type: type as any, id });
     const edge = target?.closest('.edge') as HTMLElement | null;
     startDrag(it, type || '', id || '', edge?.dataset.side || null, e);
@@ -306,11 +410,57 @@ onMounted(() => {
 
   root.addEventListener('dblclick', (e) => {
     const it = (e.target as HTMLElement).closest('.it[data-type="overlay"]') as HTMLElement | null;
-    if (!it) return;
+    if (!it?.dataset.id) return;
     const o = overlays.value.find((x: any) => x.id === it.dataset.id);
     if (!o) return;
-    const t = prompt('Title text', o.text);
-    if (t && t !== o.text) op('update_overlay', { overlay_id: o.id, text: t }).catch((err: any) => toast(err?.message || 'Update failed', true));
+    // No native prompt(): select the title and open its inspector instead.
+    S.setSel({ type: 'overlay' as any, id: o.id });
+    S.ui.inspectorTab = 'inspector' as any;
+  });
+
+  root.addEventListener('contextmenu', (e) => {
+    const it = (e.target as HTMLElement).closest('.it') as HTMLElement | null;
+    if (!it?.dataset.type || !it.dataset.id) return;
+    e.preventDefault();
+    S.setSel({ type: it.dataset.type as any, id: it.dataset.id });
+    ctxMenu.value = {
+      x: Math.min(e.clientX, window.innerWidth - 190),
+      y: Math.min(e.clientY, window.innerHeight - 190),
+      type: it.dataset.type,
+      id: it.dataset.id,
+    };
+  });
+
+  const closeCtxOnPointerDown = (e: PointerEvent) => {
+    if (ctxMenu.value && !(e.target as HTMLElement).closest('[role="menu"]')) ctxMenu.value = null;
+  };
+  const onWindowKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && ctxMenu.value) ctxMenu.value = null;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && multiSel.value.size) {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      void deleteMulti();
+    }
+  };
+  window.addEventListener('pointerdown', closeCtxOnPointerDown, true);
+  window.addEventListener('keydown', onWindowKey, true);
+  onUnmounted(() => {
+    window.removeEventListener('pointerdown', closeCtxOnPointerDown, true);
+    window.removeEventListener('keydown', onWindowKey, true);
+  });
+
+  // Follow playhead (#19): while playing, keep it in view (toolbar toggle).
+  const scroller = document.getElementById('tlScroll');
+  watch(() => Player.t, () => {
+    if (!Player.follow || !Player.playing || !scroller || !scroller.isConnected) return;
+    const x = TL.LABEL + xOf(Player.t);
+    const viewL = scroller.scrollLeft;
+    const viewR = viewL + scroller.clientWidth;
+    if (x > viewR - TL.LABEL - 60 || x < viewL + TL.LABEL) {
+      scroller.scrollLeft = Math.max(0, x - TL.LABEL - scroller.clientWidth * 0.25);
+    }
   });
 });
 
@@ -473,4 +623,11 @@ bus.on('plan', () => {
 .markbracket { position: absolute; bottom: 2px; height: 12px; border: 2px solid var(--you); border-bottom: none; border-radius: 6px 6px 0 0; pointer-events: none; }
 .markbracket > span { position: absolute; top: -15px; left: -2px; font-size: 9px; font-weight: 700; color: var(--you); line-height: 1; }
 .markbracket.draft { border-style: dashed; opacity: 0.85; }
+.markbracket.stale { border-color: var(--danger); border-style: dashed; opacity: 0.75; }
+.markbracket.stale > span { color: var(--danger); }
+.it.multi { outline: 2px dashed var(--you); outline-offset: -2px; }
+.it:focus-visible { outline: 2px solid var(--you); }
+.ctxitem { text-align: left; padding: 5px 10px; border-radius: 7px; font-size: 12px; background: transparent; border: none; color: var(--text); cursor: pointer; }
+.ctxitem:hover { background: rgba(255, 255, 255, 0.08); }
+.ctxitem.danger { color: var(--danger); }
 </style>

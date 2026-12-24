@@ -21,7 +21,7 @@
     <div v-if="assets.length === 0" class="empty p-8 text-center">
       No footage yet. Drag a video file here, or use Add video.
     </div>
-    <div v-if="uploading" class="text-xs mt-2" style="color: var(--text-mute)">Uploading…</div>
+    <div v-if="uploading" class="text-xs mt-2" style="color: var(--text-mute)" role="status">Uploading… {{ uploadPct }}%</div>
   </div>
 </template>
 
@@ -37,6 +37,7 @@ const S = store;
 const assets = computed(() => (S.project?.assets || []).filter((a: any) => a.role === 'footage'));
 const dragOver = ref(false);
 const uploading = ref(false);
+const uploadPct = ref(0);
 
 const pickFile = () => {
   const el = document.getElementById('file') as HTMLInputElement | null;
@@ -46,10 +47,11 @@ const pickFile = () => {
 async function uploadFiles(files: FileList | File[]) {
   if (!S.pid || uploading.value) return;
   uploading.value = true;
+  uploadPct.value = 0;
   try {
     for (const f of Array.from(files)) {
       try {
-        await store.uploadAsset(f, 'footage');
+        await store.uploadAsset(f, 'footage', (frac) => { uploadPct.value = Math.round(frac * 100); });
       } catch (e: any) {
         toast(`${f.name} didn't upload. ${e?.message || 'Try again.'}`, true);
       }

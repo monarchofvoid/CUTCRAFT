@@ -18,7 +18,9 @@
         <div v-if="snapshot.run.verdict" class="text-xs mb-2" style="color: var(--text-mute)">Verdict: {{ snapshot.run.verdict }}</div>
 
         <div v-if="snapshot.run.status === 'awaiting_user'" class="errbox text-xs mb-3" style="border-color: var(--warn); color: var(--warn); background: rgba(255,155,74,0.1)">
-          Waiting for your review. Approve or reject the highlighted task to continue.
+          <template v-if="awaitingTask">Waiting for your review. Approve or reject <b>{{ awaitingTask.label || awaitingTask.agent }}</b> to continue.</template>
+          <template v-else-if="failedTask"><b>{{ failedTask.label || failedTask.agent }}</b> failed<template v-if="failedTask.message">: {{ failedTask.message }}</template> Retry it, or Skip it to let the rest of the run continue.</template>
+          <template v-else>Waiting for you. Check the tasks below to continue.</template>
         </div>
 
         <div class="space-y-2">
@@ -36,8 +38,8 @@
             <div class="flex gap-1 mt-2 flex-wrap">
               <button v-if="isAwaiting(t.status)" class="mark sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'approve')">Approve</button>
               <button v-if="isAwaiting(t.status)" class="ghost sm text-xs danger" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'reject')">Reject</button>
-              <button v-if="t.status === 'failed'" class="ghost sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'retry')">Retry</button>
-              <button v-if="['queued', 'planning', 'running'].includes(t.status)" class="ghost sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'skip')">Skip</button>
+              <button v-if="t.status === 'failed'" class="mark sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'retry')">Retry</button>
+              <button v-if="['queued', 'planning', 'running', 'failed'].includes(t.status)" class="ghost sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'skip')">Skip</button>
               <button v-if="t.status === 'done'" class="ghost sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'revert')">Revert</button>
             </div>
           </div>
@@ -63,7 +65,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue';
+import { computed, ref, watch, onUnmounted } from 'vue';
 import { useStore } from '../store';
 import { toast } from '../utils';
 
@@ -98,6 +100,11 @@ function taskBadge(status: string) {
   if (isAwaiting(status) || status === 'warning') return 'warn';
   return '';
 }
+// The engine parks the run at awaiting_user for two different reasons
+// (approval gate vs failed task); the snapshot has no `needs` field, so derive it (#10).
+const awaitingTask = computed(() => (snapshot.value?.tasks || []).find((t: any) => isAwaiting(t.status)));
+const failedTask = computed(() => (snapshot.value?.tasks || []).find((t: any) => t.status === 'failed'));
+
 function isAwaiting(status: string) {
   return typeof status === 'string' && status.includes('await');
 }

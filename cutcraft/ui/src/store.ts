@@ -6,7 +6,7 @@ import { computed } from 'vue';
 import {
   apiListProjects, apiCreateProject, apiGetProject, apiGetPlan,
   apiApplyOp, apiUndo, apiRedo, apiGenerate, apiRevise, apiRender,
-  apiGetJob, apiGetProjectJobs, apiGetQA, apiGetVersions, apiRestoreVersion,
+  apiGetJob, apiCancelJob, apiGetProjectJobs, apiGetQA, apiGetVersions, apiRestoreVersion,
   apiGetBrand, apiSetBrand, apiGetTreatments, apiSetTreatment,
   apiUploadAsset, apiUploadSfx, apiGetWaveform, apiInstruct,
   apiGetIntent, apiDropRequirement, apiLock, apiRemoveLock,
@@ -273,9 +273,9 @@ export const useStore = defineStore('cutcraft', {
     },
 
     // ----- assets
-    async uploadAsset(file: File, role: 'footage' | 'music' | 'sfx' = 'footage') {
+    async uploadAsset(file: File, role: 'footage' | 'music' | 'sfx' = 'footage', onProgress?: (frac: number) => void) {
       if (!this.pid) throw new Error('No project open');
-      const asset = await apiUploadAsset(this.pid, file, role);
+      const asset = await apiUploadAsset(this.pid, file, role, onProgress);
       await this.loadProject();
       return asset;
     },
@@ -293,13 +293,30 @@ export const useStore = defineStore('cutcraft', {
     },
 
     // ----- intent / instruct
+    // Instruct is async (#11): the endpoint enqueues a worker job and returns its
+    // id; intent interpretation (LLM) runs there with progress + cancel. The
+    // job's result carries the director's {status, run_id, intent, ...} payload.
     async instruct(text: string, tags: any[] = [], autonomy: 'auto' | 'review_after' | 'review_before' = 'auto', intentId?: string, answers?: Record<string, string>) {
       if (!this.pid) throw new Error('No project open');
-      const result = await apiInstruct(this.pid, { text, tags, autonomy, intent_id: intentId, answers });
+      const submitted: any = await apiInstruct(this.pid, { text, tags, autonomy, intent_id: intentId, answers });
+      const jobId = typeof submitted?.job === 'string' ? submitted.job : submitted?.job?.id;
+      if (!jobId) return submitted; // older backend shape: result inline
+      const job: any = await this.trackJob({ id: jobId });
+      if (!job) throw new Error('Instruction was interrupted (project changed)');
+      if (job.status === 'cancelled') throw new Error('Instruction cancelled');
+      if (job.status !== 'done' && job.status !== 'completed') {
+        throw new Error(job.message || 'Instruction failed');
+      }
+      const result = job.result || {};
       if (result.status === 'started') {
         this.briefDraft = '';
       }
       return result;
+    },
+
+    async cancelJob(jid: string) {
+      if (!jid) return;
+      return apiCancelJob(jid);
     },
 
     async getIntent() {

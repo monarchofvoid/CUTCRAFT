@@ -124,26 +124,28 @@ class FineCutter(Agent):
             elif ct == "timing.fit_duration":
                 notes += self._fit(ctx, sim, scope, float(p.get("target_s") or 0), R)
             elif ct == "timing.merge_tiny":
-                notes += self._tiny(sim, p, R)
+                notes += self._tiny(sim, scope, p, R)
             elif ct == "timing.beat_sync":
                 ns, marks = self._beat_sync(ctx, sim, scope, R)
                 notes += ns
             elif ct == "transition.set":
                 notes += self._transitions(sim, scope, p.get("kind", "cut"))
             scope |= {c.id for c in sim.plan.clips} - before_ids   # pieces split from in-scope clips stay in scope
-        punches = self._punch_in(ctx, sim, R)
+        punches = self._punch_in(ctx, sim, scope, R)
         if punches:
             notes.append(f"hid {len(punches)} jump cut(s) with alternating punch-in ({float(R['punch_in_zoom']):.2f}x)")
         # Snap every hard cut edge to the nearest audio zero crossing so the no_clicks_at_cuts gate passes.
         # tighten_silences / edit_transcript_range cut at word boundaries, which are rarely at zero crossings.
-        notes += self._snap_cut_edges(sim, R)
+        # Scope-limited: trimming an out-of-scope clip by a few ms still counts as
+        # altering it outside the requested part (QA scope_unchanged -> revert).
+        notes += self._snap_cut_edges(sim, scope, R)
         out.ops = sim.ops
         out.decision_notes += notes or ["nothing needed changing: pacing already matches"]
         out.data = {"ops": len(sim.ops), "duration_before_ms": plan_duration_ms(ctx.plan), "duration_after_ms": sim.dur, "beat_sync": marks, "punch_ins": punches}
         out.handoffs["captioner"] = "Timing changed: re-check caption grouping." if sim.ops else "No timing change."
         return out
 
-    def _punch_in(self, ctx: AgentContext, sim: Sim, R: dict) -> list[dict]:
+    def _punch_in(self, ctx: AgentContext, sim: Sim, scope: set, R: dict) -> list[dict]:
         """Hide jump cuts this task created or touched: adjacent same-take pieces with a removed gap and the same
         framing alternate zoom levels, so the cut reads as an intentional punch-in instead of a skip."""
         before = {c.id: c.model_dump() for c in ctx.plan.clips}
@@ -158,6 +160,8 @@ class FineCutter(Agent):
                 continue
             if b.src_in_ms - a.src_out_ms <= gap_min or not ({a.id, b.id} & changed):
                 continue
+            if b.id not in scope:
+                continue  # zooming an out-of-scope clip is a visual change outside the requested part
             if b.crop.mode != "fill" or a.crop.path or b.crop.path:
                 continue
             if abs(a.crop.zoom - b.crop.zoom) > 1e-6:
@@ -265,14 +269,14 @@ class FineCutter(Agent):
         if sim.dur <= target * 1.05:
             return [f"already within {target_s:.0f}s"]
         start = sim.dur
-        notes += self._tighten(sim, scope, True, R["profiles"]["punchy"], R["turn_keep_ms"])
+        notes += self._tighten(sim, scope, scope >= {c.id for c in sim.plan.clips}, R["profiles"]["punchy"], R["turn_keep_ms"])
         if sim.dur > target * 1.05:
             notes += self._filler(sim, scope, R)
         if sim.dur > target * 1.05:
             value = {c.candidate_id: c.total for c in ctx.project.load_candidates()}
             dropped = 0
             while sim.dur > target * 1.05 and len(sim.plan.clips) > 1:
-                pool = [c for c in sim.plan.clips if c.role != "hook" and c.id not in sim.locked and sim.dur - clip_length_ms(c) >= floor]
+                pool = [c for c in sim.plan.clips if c.role != "hook" and c.id in scope and c.id not in sim.locked and sim.dur - clip_length_ms(c) >= floor]
                 if not pool:
                     break
                 victim = min(pool, key=lambda c: (value.get(c.candidate_id, 0.5), clip_length_ms(c)))
@@ -282,7 +286,7 @@ class FineCutter(Agent):
             if dropped:
                 notes.append(f"dropped {dropped} lowest-value clip(s) to fit {target_s:.0f}s")
         if sim.dur > target * 1.05:
-            last = next((c for c in reversed(sim.plan.clips) if c.id not in sim.locked), None)
+            last = next((c for c in reversed(sim.plan.clips) if c.id in scope and c.id not in sim.locked), None)
             if last is not None:
                 need = sim.dur - target
                 new_out = last.src_out_ms - int(need * last.speed)
@@ -346,9 +350,9 @@ class FineCutter(Agent):
             note += f"; {missed} cut(s) left where speech needed them"
         return [note], marks
 
-    def _tiny(self, sim: Sim, p: dict, R: dict) -> list[str]:
+    def _tiny(self, sim: Sim, scope: set, p: dict, R: dict) -> list[str]:
         lim = int(p.get("min_ms") or R["min_clip_ms"])
-        ids = [c.id for c in sim.plan.clips if (not p.get("clip_ids") or c.id in p["clip_ids"]) and clip_length_ms(c) < lim and c.id not in sim.locked]
+        ids = [c.id for c in sim.plan.clips if c.id in scope and (not p.get("clip_ids") or c.id in p["clip_ids"]) and clip_length_ms(c) < lim and c.id not in sim.locked]
         n = 0
         for i in ids:
             if len(sim.plan.clips) > 1 and sim.try_("delete_clip", {"clip_id": i}):
@@ -400,7 +404,7 @@ class FineCutter(Agent):
                 n += 1
         return [f"set {n} transition(s) to {kind}"] if n else ["transitions already as requested"]
 
-    def _snap_cut_edges(self, sim: Sim, R: dict) -> list[str]:
+    def _snap_cut_edges(self, sim: Sim, scope: set, R: dict) -> list[str]:
         """Snap every hard cut edge to the nearest audio zero crossing (within zero_crossing_window_ms)
         so no click is audible at the cut. tighten_silences / edit_transcript_range cut at word
         boundaries, which are rarely at zero crossings."""
@@ -420,6 +424,8 @@ class FineCutter(Agent):
                 continue
             # Check both edges independently: tighten_silences can leave a.src_out_ms != b.src_in_ms.
             for clip_id, edge_ms in ((a.id, a.src_out_ms), (b.id, b.src_in_ms)):
+                if clip_id not in scope:
+                    continue
                 snapped_edge = _snap_to_zero_crossing(wav, edge_ms, tol)
                 if snapped_edge == edge_ms:
                     continue  # already at a zero crossing

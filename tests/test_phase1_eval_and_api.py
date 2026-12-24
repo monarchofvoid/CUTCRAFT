@@ -72,6 +72,45 @@ def test_instruct_validates_before_doing_anything(api):
     assert c.post("/api/projects/nope/instruct", json={"text": "x"}).status_code == 404
 
 
+def test_instruct_job_runs_on_worker_and_cancel_wins(api):
+    """#11: instruct runs as a worker job (result in the job row), and a job
+    cancelled while queued never executes."""
+    import threading, time
+
+    c, app = api
+    runner = app.state.runner
+    pid = c.post("/api/projects", json={"name": "x"}).json()["id"]
+    calls: list[str] = []
+    release = threading.Event()
+
+    def fake(pid_, params, prog):
+        calls.append(params.get("text") or "")
+        if params.get("text") == "block":
+            assert release.wait(timeout=30)
+        return {"status": "started", "run_id": "run_x"}
+
+    runner.instruct_fn = fake
+    j1 = runner.submit(pid, "instruct", {"text": "block"})
+    j2 = runner.submit(pid, "instruct", {"text": "second"})
+    deadline = time.time() + 30
+    while time.time() < deadline and "block" not in calls:
+        time.sleep(0.1)  # worker is inside job 1; job 2 sits queued behind it
+    r = c.post(f"/api/jobs/{j2}/cancel")
+    assert r.status_code == 200 and r.json()["status"] == "cancelled"
+    release.set()
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        j = c.get(f"/api/jobs/{j1}").json()
+        if j["status"] in ("done", "failed", "cancelled"):
+            break
+        time.sleep(0.2)
+    assert j["status"] == "done" and j["result"]["run_id"] == "run_x"
+    assert c.get(f"/api/jobs/{j2}").json()["status"] == "cancelled"
+    assert calls == ["block"]  # the cancelled job's handler never ran
+    assert c.post(f"/api/jobs/{j1}/cancel").status_code == 409  # already done
+    assert c.post("/api/jobs/nope/cancel").status_code == 404
+
+
 def test_scope_resolve_validates_tags_against_the_current_plan(api):
     c, app = api
     pid, p = _project_with_plan(c, app)

@@ -26,7 +26,7 @@
     <div class="mb-4">
       <label class="text-xs block mb-1">Upload audio file</label>
       <input type="file" id="sfxFile" accept="audio/*,.wav,.mp3" class="hidden" @change="onAudioFile" />
-      <button class="ghost sm" :disabled="uploading" @click="pickAudio">{{ uploading ? 'Uploading…' : 'Upload music / SFX' }}</button>
+      <button class="ghost sm" :disabled="uploading" @click="pickAudio">{{ uploading ? `Uploading… ${uploadPct}%` : 'Upload music / SFX' }}</button>
     </div>
 
     <div class="space-y-2">
@@ -56,6 +56,7 @@ const S = store;
 
 const sfxName = ref('');
 const uploading = ref(false);
+const uploadPct = ref(0);
 
 const sounds = computed(() => S.pd?.plan?.sounds || []);
 const musicAssets = computed(() => (S.project?.assets || []).filter((a: any) => a.role === 'music'));
@@ -91,8 +92,9 @@ const onAudioFile = async (e: Event) => {
   input.value = '';
   if (!file || !S.pid || uploading.value) return;
   uploading.value = true;
+  uploadPct.value = 0;
   try {
-    const asset: any = await store.uploadAsset(file, 'sfx');
+    const asset: any = await store.uploadAsset(file, 'sfx', (frac) => { uploadPct.value = Math.round(frac * 100); });
     await op('add_sound', { asset_id: asset.asset_id, start_ms: Math.round(Player.t) });
     toast('Sound added at playhead');
   } catch (err: any) {

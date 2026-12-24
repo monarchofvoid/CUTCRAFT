@@ -108,7 +108,7 @@ def test_keyframed_speed_renders_without_av_drift(tmp_path):
     plan = _plan_with_clip(p, asset, src_in=0, src_out=4000, speed_curve=sc)
     stats = _render_and_probe(p, plan)
     # Variable speed retimes video and audio together: container duration matches both streams.
-    assert abs(stats["v_dur_ms"] - stats["a_dur_ms"]) < 30000, \
+    assert abs(stats["v_dur_ms"] - stats["a_dur_ms"]) < 250, \
         f"A/V drift: video={stats['v_dur_ms']:.0f}ms audio={stats['a_dur_ms']:.0f}ms"
 
 
@@ -164,7 +164,25 @@ def test_speed_curve_in_filtergraph(tmp_path):
     sc = [Keyframe(t_ms=0, value=1.0), Keyframe(t_ms=2000, value=2.0)]
     plan = _plan_with_clip(p, asset, src_in=0, src_out=4000, speed_curve=sc)
     graph = build_graph(p, plan, SPECS["preview"], 320, 180, None)[1]
-    assert "setpts=1.0000" in graph, "speed setpts not in filtergraph"
+    assert "setpts=PTS/1.0000" in graph, "speed setpts not in filtergraph"
+
+
+def test_constant_speed_video_not_truncated(tmp_path):
+    """Regression (#9): constant speed>1 must retime video (setpts=PTS/speed),
+    not collapse it to a constant timestamp. 6s @1.5x -> 4s out, A/V in sync."""
+    p, asset, _ = _make_project(tmp_path)
+    clip = ClipItem(id="c1", asset_id=asset.asset_id, src_in_ms=0, src_out_ms=6000, speed=1.5)
+    plan = EditPlanV3(
+        project_id=p.id,
+        profile=OutputProfile(width=640, height=360, fps=25, audio_rate=48000, name="tiny"),
+        captions=CaptionStyle(enabled=False),
+        tracks=[Track(id="video", kind="video", items=[clip])],
+        audio=AudioMix(music_asset_id=None),
+    )
+    stats = _render_and_probe(p, plan)
+    assert abs(stats["v_dur_ms"] - stats["a_dur_ms"]) < 250, \
+        f"A/V drift: video={stats['v_dur_ms']:.0f}ms audio={stats['a_dur_ms']:.0f}ms"
+    assert abs(stats["container_dur_ms"] - 4000) < 250, f"container {stats['container_dur_ms']:.0f}ms != 4000ms"
 
 
 def test_constant_speed_uses_atempo(tmp_path):

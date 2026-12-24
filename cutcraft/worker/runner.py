@@ -19,7 +19,10 @@ class JobRunner:
     def __init__(self, ws: Workspace, db: JobDB):
         self.ws, self.db = ws, db
         self.q: "queue.Queue[str]" = queue.Queue()
-        self.handlers: dict[str, Callable] = {"analyze": self._analyze, "generate": self._generate, "revise": self._revise, "render": self._render}
+        # Instruct needs the agent Director, which is built after the runner in
+        # create_app; app.py assigns instruct_fn once the Director exists (#11).
+        self.instruct_fn: Callable | None = None
+        self.handlers: dict[str, Callable] = {"analyze": self._analyze, "generate": self._generate, "revise": self._revise, "render": self._render, "instruct": self._instruct}
         self.t = threading.Thread(target=self._loop, daemon=True, name="cutcraft-worker")
         self.t.start()
 
@@ -36,16 +39,28 @@ class JobRunner:
             job = self.db.get(jid)
             if not job or job["status"] != "queued":
                 continue
+            if job["status"] == "cancelled":
+                continue
             self.db.update(jid, status="running", stage="starting", message="")
             try:
                 project = self.ws.open(job["project_id"])
                 prog = lambda stage, frac, msg: self.db.update(jid, stage=stage, progress=round(float(frac), 3), message=msg)  # noqa: E731
-                result = self.handlers[job["kind"]](project, job["params"], prog)
-                self.db.update(jid, status="done", progress=1.0, result=result or {}, message="done")
+                result = self.handlers[job["kind"]](project, {**job["params"], "_jid": jid}, prog)
+                if (self.db.get(jid) or {}).get("status") != "cancelled":
+                    self.db.update(jid, status="done", progress=1.0, result=result or {}, message="done")
             except Exception as e:  # noqa: BLE001 - surfaced to the UI, never swallowed
-                self.db.update(jid, status="failed", message=f"{type(e).__name__}: {e}"[:400], result={"trace": traceback.format_exc()[-1500:]})
+                if (self.db.get(jid) or {}).get("status") != "cancelled":
+                    self.db.update(jid, status="failed", message=f"{type(e).__name__}: {e}"[:400], result={"trace": traceback.format_exc()[-1500:]})
 
     # ---- handlers
+    def _instruct(self, project, params, prog):
+        if self.instruct_fn is None:
+            raise ValueError("agent platform unavailable (pyyaml missing?) — cannot run instructions")
+        prog("interpreting", 0.3, "interpreting your instruction")
+        result = self.instruct_fn(project.id, params, prog)
+        prog("interpreting", 0.9, "instruction interpreted")
+        return result
+
     @staticmethod
     def _analyze(project, params, prog):
         return run_analysis(project, prog, force=bool(params.get("force")))

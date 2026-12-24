@@ -47,7 +47,7 @@
       <div id="homeGrid" v-else>
         <div v-if="filtered.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 content-start">
           <ProjectCard
-            v-for="project in filtered"
+            v-for="project in visibleProjects"
             :key="project.id"
             :project="project"
             @open="openProject"
@@ -55,6 +55,10 @@
             @rename="renameProjectAction"
             @delete="deleteProjectAction"
           />
+        </div>
+        <div v-if="visibleProjects.length < filtered.length" class="flex flex-col items-center gap-2 mt-6">
+          <span class="text-xs" style="color: var(--text-mute)">Showing {{ visibleProjects.length }} of {{ filtered.length }} projects</span>
+          <button class="ghost sm" @click="showMore">Show more</button>
         </div>
         <div v-if="filtered.length === 0 && projects.length === 0" class="empty p-8 text-center mt-4">
           <p style="color: var(--text-mute)">No projects yet. Create one and add your footage.</p>
@@ -83,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from '../store';
 import { toast } from '../utils';
@@ -115,6 +119,16 @@ const filtered = computed(() => {
   }
   return list;
 });
+
+// Render in pages (#22): a 200-project workspace mounting every card (each with
+// a thumbnail <img>) made first paint heavy. "Show more" grows the window.
+const PAGE_SIZE = 24;
+const visibleCount = ref(PAGE_SIZE);
+const visibleProjects = computed(() => filtered.value.slice(0, visibleCount.value));
+watch([query, sortMode], () => { visibleCount.value = PAGE_SIZE; });
+function showMore() {
+  visibleCount.value += PAGE_SIZE;
+}
 
 onMounted(async () => {
   try {

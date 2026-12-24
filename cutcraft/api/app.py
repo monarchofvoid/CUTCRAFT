@@ -204,6 +204,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from ..orchestrator.director import Director
 
         director = Director(ws, engine, registry, s, provider_factory=lambda: get_provider(s, role="director"))
+
+        def _instruct_via_director(pid_: str, params: dict, prog) -> dict:
+            # Runs on the worker thread: intent interpretation can call an LLM for
+            # minutes, so it must not hold the HTTP request open (#11).
+            from ..orchestrator.constraints import PlanValidationError
+            from ..runs.engine import EngineBusy
+
+            try:
+                result = director.instruct(pid_, params.get("text") or "", tags=params.get("tags") or [],
+                                           autonomy=params.get("autonomy") or "auto", intent_id=params.get("intent_id"),
+                                           answers=params.get("answers"), render_kind=params.get("render_kind"),
+                                           auto_repair=params.get("auto_repair"))
+                # Cancelled while the LLM interpreted: don't leave the run running (#11).
+                jid = params.get("_jid")
+                if jid and result.get("run_id") and (db.get(jid) or {}).get("status") == "cancelled":
+                    engine.cancel(result["run_id"], "instruction cancelled by user")
+                return result
+            except PlanValidationError as e:
+                raise ValueError("; ".join(e.problems)) from e
+            except EngineBusy as e:
+                raise ValueError(str(e)) from e
+
+        runner.instruct_fn = _instruct_via_director
     except ImportError as e:
         agents_error = f"agent platform unavailable ({e}). Run: pip install pyyaml"
     app = FastAPI(title="CUTCRAFT", version=__version__)
@@ -684,19 +707,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------------------------------------------------------------- intent, instructions, QA, versions (Phase 1)
     @app.post("/api/projects/{pid}/instruct")
     def instruct(pid: str, b: InstructBody) -> dict:
-        from ..orchestrator.constraints import PlanValidationError
-        from ..runs.engine import EngineBusy
-
+        # Async (#11): validation happens here (fast, same status codes as before);
+        # intent interpretation + run creation run on the worker queue and the
+        # result lands in the job row, polled via GET /api/jobs/{jid}.
         need_engine()
         p = proj(pid)
         if not p.footage():
             raise HTTPException(409, "add at least one video before giving instructions")
-        try:
-            return director.instruct(pid, b.text, tags=b.tags, autonomy=b.autonomy, intent_id=b.intent_id, answers=b.answers, render_kind=b.render_kind, auto_repair=b.auto_repair)
-        except PlanValidationError as e:
-            raise HTTPException(422, "; ".join(e.problems))
-        except EngineBusy as e:
-            raise HTTPException(409, str(e))
+        return {"job": runner.submit(pid, "instruct", b.model_dump())}
+
+    @app.post("/api/jobs/{jid}/cancel")
+    def cancel_job(jid: str) -> dict:
+        j = db.get(jid)
+        if not j:
+            raise HTTPException(404, "job not found")
+        if not db.cancel(jid):
+            raise HTTPException(409, f"job already {j['status']}")
+        return db.get(jid) or j
 
     @app.post("/api/projects/{pid}/scope/resolve")
     def scope_resolve(pid: str, b: ScopeBody) -> dict:

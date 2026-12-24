@@ -743,6 +743,18 @@ class JobDB:
             self._c.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*kw.values(), jid))
             self._c.commit()
 
+    def cancel(self, jid: str) -> bool:
+        """Mark a queued/running job cancelled. The worker checks before starting
+        work and again before writing its result, so a cancel that lands while a
+        handler is running still wins over the handler's completion write."""
+        with self._lock:
+            cur = self._c.execute(
+                "UPDATE jobs SET status='cancelled', updated=? WHERE id=? AND status IN ('queued','running')",
+                (time.time(), jid),
+            )
+            self._c.commit()
+        return cur.rowcount > 0
+
     def get(self, jid: str) -> dict | None:
         with self._lock:
             r = self._c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()

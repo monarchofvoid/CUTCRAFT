@@ -196,6 +196,10 @@ export async function apiGetJob(jid: string) {
   return apiRequest<{ id: string; status: string; [key: string]: any }>(`/jobs/${jid}`);
 }
 
+export async function apiCancelJob(jid: string) {
+  return apiRequest<any>(`/jobs/${jid}/cancel`, { method: 'POST' });
+}
+
 export async function apiGetProjectJobs(pid: string) {
   return apiRequest<Array<{ id: string; status: string; template?: string; autonomy?: string; verdict?: string; created?: string; updated?: string; base_revision?: number; result_revision?: number }>>(
     `/projects/${pid}/jobs`
@@ -259,13 +263,42 @@ export async function apiSetTreatment(pid: string, body: any) {
   });
 }
 
-export async function apiUploadAsset(pid: string, file: File, role: 'footage' | 'music' | 'sfx' = 'footage') {
+export function apiUploadAsset(
+  pid: string,
+  file: File,
+  role: 'footage' | 'music' | 'sfx' = 'footage',
+  onProgress?: (frac: number) => void,
+): Promise<any> {
+  // XHR (not fetch): uploads can be hundreds of MB and fetch cannot report
+  // progress — a blind spinner reads as a hang (#18).
   const fd = new FormData();
   fd.append('file', file);
-  return apiRequest<any>(`/projects/${pid}/assets?role=${encodeURIComponent(role)}`, {
-    method: 'POST',
-    body: fd,
-    headers: { 'Accept': 'application/json' },
+  const url = `${API_BASE}/projects/${pid}/assets?role=${encodeURIComponent(role)}`;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('Accept', 'application/json');
+    if (onProgress) {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+      };
+    }
+    xhr.onload = () => {
+      let data: any = null;
+      try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch { /* non-JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+      } else {
+        const detail = typeof data?.detail === 'string' ? data.detail : data?.detail ? JSON.stringify(data.detail) : xhr.statusText;
+        const err = new Error(detail) as ApiError;
+        err.status = xhr.status;
+        err.detail = detail;
+        reject(err);
+      }
+    };
+    xhr.onerror = () => reject(new Error('Upload failed (network error)'));
+    xhr.onabort = () => reject(new Error('Upload aborted'));
+    xhr.send(fd);
   });
 }
 

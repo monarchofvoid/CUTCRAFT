@@ -188,7 +188,7 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
         gf = "".join(f",{g}" for g in _colour_filters(c, project))
         if c.crop.mode == "blur_fit":
             chains.append(
-                f"[{k}:v]{tm}setpts={sp}{gf},split[bg{k}][fg{k}];"
+                f"[{k}:v]{tm}setpts=PTS/{sp}{gf},split[bg{k}][fg{k}];"
                 f"[bg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},boxblur=30:4,setsar=1[bb{k}];"
                 f"[fg{k}]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,setsar=1[ff{k}];"
                 f"[bb{k}][ff{k}]overlay=(W-w)/2:(H-h)/2,fps={fps},format=yuv420p[{vout}]")
@@ -200,9 +200,9 @@ def _clip_io(project: Project, assets: dict[str, MediaAsset], c: Clip, spec: Spe
                 fy = _focus_expr(c, "y").replace(",", r"\,")
                 x = f"max(0\\,min({iw - cw}\\,({fx})*{iw}-{cw}/2))"
                 y = f"max(0\\,min({ih - ch}\\,({fy})*{ih}-{ch}/2))"
-                chains.append(f"[{k}:v]{tm}setpts={sp}{gf},crop={cw}:{ch}:{x}:{y},{scale}")
+                chains.append(f"[{k}:v]{tm}setpts=PTS/{sp}{gf},crop={cw}:{ch}:{x}:{y},{scale}")
             else:
-                chains.append(f"[{k}:v]{tm}setpts={sp}{gf},crop={cw}:{ch}:{cx}:{cy},{scale}")
+                chains.append(f"[{k}:v]{tm}setpts=PTS/{sp}{gf},crop={cw}:{ch}:{cx}:{cy},{scale}")
     L = clip_length_ms(c) / 1000
     fi, fo = max(12, c.fade_in_ms) / 1000, max(12, c.fade_out_ms) / 1000
     fade = f"afade=t=in:d={min(fi, L):.3f},afade=t=out:st={max(0.0, L - fo):.3f}:d={min(fo, L):.3f}"

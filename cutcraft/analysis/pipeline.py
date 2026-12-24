@@ -351,7 +351,9 @@ def run_analysis(project: Project, progress: Progress | None = None, asr: ASRPro
     if not footage:
         raise ValueError("add at least one video clip before analysing")
     asr = asr or get_asr()
-    total = len(footage) * 9 + (2 if len(footage) > 1 else 1)
+    # 13 ticks per asset: the 9 above plus the langid/vlm/ocr/active-speaker tail,
+    # which previously ran unticked with the bar frozen on the "diar" fraction (#12).
+    total = len(footage) * 13 + (2 if len(footage) > 1 else 1)
     step = 0
 
     def tick(stage: str, msg: str) -> None:
@@ -397,14 +399,26 @@ def run_analysis(project: Project, progress: Progress | None = None, asr: ASRPro
             tick("colour", f"colour balance in {label}")
             stage_colour(project, asset, force)
         finally:
-            worker.join()
+            # ASR is usually the long pole: while the join blocks, creep the bar
+            # toward the next tick instead of freezing on the colour fraction (#12).
+            waited = 0
+            while worker.is_alive():
+                worker.join(timeout=2.0)
+                waited += 2
+                if worker.is_alive():
+                    creep = (step - 1) / total + (0.9 / total) * (1 - 0.5 ** (waited / 30))
+                    prog("asr", creep, f"transcribing {label} ({asr.name})… {waited}s")
         if bg_error:
             raise bg_error[0]
         tick("diar", f"speaker turns in {label}")
         stage_diar(project, asset, force)
+        tick("langid", f"language check in {label}")
         lm, _ = stage_langid(project, asset, force)
+        tick("vlm", f"shot captions in {label}")
         vr, _ = stage_vlm(project, asset, force)
+        tick("ocr", f"text spotting in {label}")
         or_, _ = stage_ocr(project, asset, force)
+        tick("active_speaker", f"who is speaking in {label}")
         sr, _ = stage_active_speaker(project, asset, force)
         lr, _ = stage_loudness(project, asset, force)
         t = project.load_transcript(asset.asset_id)

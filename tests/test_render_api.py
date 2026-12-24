@@ -237,10 +237,12 @@ def test_ui_assets_cannot_be_served_stale(env, tmp_path):
     assert js.status_code == 200 and js.headers["cache-control"] == "no-cache"
     from cutcraft.api.app import ui_version, UI_DIR
     v1 = ui_version()
-    f = UI_DIR / "js" / "util.js"
-    old = f.read_text(encoding="utf-8")
+    # The legacy js/ tree is gone (Vue dist serving); probe with a temp file
+    # under UI_DIR instead — any UI file change must rotate the version.
+    f = UI_DIR / "_version_probe.tmp"
     try:
-        f.write_text(old + "\n// touched\n", encoding="utf-8")
+        f.write_text("probe", encoding="utf-8")
         assert ui_version() != v1  # editing any UI file changes the URLs, so browsers must refetch
     finally:
-        f.write_text(old, encoding="utf-8")
+        f.unlink(missing_ok=True)
+    assert ui_version() == v1

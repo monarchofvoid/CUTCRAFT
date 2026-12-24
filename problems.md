@@ -63,58 +63,74 @@ Note: proxies are capped at 720p by the backend derive stage, so decode load was
 
 ---
 
+## Fixed in the foundation pass (2026-12-24)
+
+### 9. Agent runs fail the `av_sync_ok` gate on a file that passes QC — P1 · Fixed (backend, root cause corrected)
+- **Original hypothesis was wrong.** The gate was right: probing the preserved render showed video ending at 14.93 s vs audio 24.40 s (9464 ms). The renderer built speed-change video with a bare-constant `setpts=1.2500`, collapsing the sped clip to ~1 frame; audio (`atempo`) was correctly retimed. Worker QC passed because it only compared *container* duration (the longest stream) against plan and never looked at per-stream durations.
+- **Fix:** `setpts=PTS/{speed}` in `render/ffmpeg_renderer.py` (all three video chains); QC gained an `av_sync` per-stream-end check (`qc/checks.py`) so worker QC catches truncation too; regression test `test_constant_speed_video_not_truncated` + tightened the useless 30000 ms drift assertion in `test_r52_motion.py` to 250 ms.
+- **Re-verified:** fresh preview render on the QA project: QC `av_sync passed — video ends 72.30s, audio ends 72.29s (8 ms apart)`; full agent runs in `test_phase0_e2e`/`test_phase1_e2e` now complete their renderer tasks (previously stranded forever).
+
+### 10. Run strands at `awaiting_user` with no actionable task — P1 · Fixed (UI)
+- **Cause:** the engine parks runs at `awaiting_user` for two different reasons (`needs: approval` vs `needs: decision` on a failed task), but the snapshot doesn't surface `needs` and the banner hard-coded approval wording. Retry (and Skip, valid on failed tasks) existed but were never mentioned.
+- **Fix:** QueueView derives the needed action from task states: approval wording only when a task is `awaiting_approval`; otherwise the banner names the failed task, its error, and Retry/Skip. Retry is now the primary button; Skip is offered on failed tasks too.
+
+### 11. Instruct blocks the HTTP request for minutes with no progress or cancel — P1 · Fixed (backend+UI)
+- **Fix:** `POST /instruct` now validates synchronously (same 409/422/404 codes) then enqueues a worker job (`instruct` kind) and returns `{job}` immediately, like generate/revise. Intent interpretation runs on the worker with progress ticks; the director result lands in the job row. New `POST /api/jobs/{jid}/cancel` + cancel-safe worker loop (a cancel landing mid-LLM-call also cancels the just-created run). Direct shows stage + elapsed seconds + Cancel while working.
+- **Re-verified live:** Apply → "interpreting your instruction · 3s" + Cancel during a real LLM call; cancel → job `cancelled` server-side, run auto-cancelled, UI back to idle. Regression test `test_instruct_job_runs_on_worker_and_cancel_wins`.
+
+### 12. Analyze/generate progress freezes at one stage for minutes — P2 · Fixed (backend+UI)
+- **Cause:** equal per-stage ticks emitted *before* each stage; ASR/colour/VLM tails had none (bar froze at the stage's start fraction; langid/vlm/ocr/active_speaker were unticked entirely).
+- **Fix:** pipeline ticks the tail stages (13 ticks/asset); while the ASR-thread join blocks, progress creeps asymptotically toward the next tick with elapsed time in the message; the editor's job bar shows elapsed time (`analyse: colour · 1m 12s`) so legitimately long stages read as working, not hung.
+
+### 13. `/qa` 404 in the console on every editor open — P2 · Fixed
+- DirectView now fetches QA lazily on first showing the Direct tab (per project), not on mount. No 404 noise on plain editor opens.
+
+### 14. Misleading empty-timeline copy when footage exists — P2 · Fixed
+- Stage and timeline empty states branch on whether footage exists: with footage → "Your footage is ready — generate a first draft on Story, drag a moment here, or drop footage onto the timeline. Output is 9:16 … unless you change it in Style." (Also covers #23's aspect explanation.)
+
+### 15. No feedback when clicking a cut transcript word — P2 · Fixed
+- Clicking a cut (struck-through) word now toasts "That word isn't in the current cut" instead of silently doing nothing.
+
+### 16. Marks silently orphan when the agent rewrites clips — P2 · Fixed
+- Stale clip/element marks render as dashed red "!" brackets on the timeline (with an explanatory tooltip, min-width so they're visible), are flagged " (gone)" in Direct's chips, and are excluded from instruct tags so a dead `clip_id` can't fail a whole instruction. Time-range/track marks unaffected.
+
+### 17. Sounds/music inaudible in live preview — P2 · Fixed (no whitelist change needed)
+- Investigation: music/SFX assets already live under `assets/music/`, which IS served; no preview mixing existed at all. New `previewAudio.ts`: a WebAudio graph (master gain → destination) schedules the music bed (looped from `music_src_in_ms`, `music_gain_db`) and timeline sounds (start/src/gain/fades approximated, mute respected) synced to `Player.t`, rescheduled on play/seek/plan-change, stopped in Rendered view (audio baked in). Clip dialogue still comes from the `<video>` elements. Verified: playback with an SFX on the timeline runs error-free; actual audibility is by construction (same-origin fetch + decode), not headphone-verified in the test browser.
+
+### 18. Uploads have no progress — P3 · Fixed
+- Uploads now use XHR with progress events; Media and Sounds show "Uploading… N%" during transfer (same error shape as fetch).
+
+### 19. Timeline lacks context menu, multi-select, auto-scroll — P3 · Fixed
+- Right-click a clip/sound/title: context menu with Split at playhead / Duplicate / Mute / Mark for instruction / Delete. Shift+click multi-selects (dashed outline); Delete removes all selected (one op each — undo steps per clip). "Follow playhead" toggle (persisted, on by default) keeps the playhead in view during playback. Items are keyboard-focusable (`tabindex`, role, aria-labels; Enter/Space selects). Also replaced a native `prompt()` on title double-click with select + open-inspector (no native dialogs).
+
+### 20. Monitor lacks volume, fullscreen, safe-area guides — P3 · Fixed
+- Transport gained a volume slider (drives both `<video>` elements and the WebAudio master gain; persisted), a fullscreen-stage button, and a safe-area toggle overlaying title-safe (5%) / action-safe (10%) guides on the stage.
+
+### 21. Instruct completion is unexplained when a run gates — P3 · Fixed
+- Direct now ends every instruct with an explicit outcome: "Run started — watch it in the Run tab.", an unsupported-request explanation, or a "nothing to do" hint; failures surface the job error. (With #10/#11, runs are also visible/progressing immediately.)
+
+### 22. Projects list renders all 203 cards at once — P3 · Fixed
+- Incremental rendering: first 24 cards, then "Show more" (+24) with a "Showing X of Y" count; resets on search/sort change. Verified live (24 → 29 with probe projects, probes deleted after).
+
+### 23. Default stage is 9:16 before any plan exists — P3 · Fixed
+- Empty-state copy now names the output aspect ("Output is 9:16 (vertical short) unless you change it in Style") in both the no-footage and footage-ready variants.
+
+### 25. Mixer agent crashes on music up/down/add and on loudness repair — P1 (found via test_phase1_e2e) · Fixed
+- Two pre-existing crashes, masked while runs stranded at the renderer gate (#9): (a) `AttributeError: 'AudioMix' object has no attribute 'duck_depth_db'` — mixer/op still referenced a schema field that no longer exists (ducking depth is renderer-fixed sidechain compression); removed from `agents/mixer/impl.py` `want` and the `set_audio_mix` op params, regenerated `docs/AGENTS.md`. (b) `NameError: 'ctx'`/`'AgentContext' object has no attribute 'brief'` in loudness `_correct` — platform now comes from the directive param only.
+- **Impact before fix:** any "music too loud/quieter", "add music", or loudness-repair run failed its mixer task and stranded at `awaiting_user`. `test_phase1_e2e` (11/11) passes: repair loop, unfixable-failure, collateral-damage, music-quieter all green.
+
+### 26. Fine cutter leaks edits outside a tagged scope — P1 (found via test_phase1_e2e) · Fixed
+- `_snap_cut_edges` (zero-crossing trims), `_punch_in` (zoom), `_fit` (whole-plan tighten + scope-blind drop/trim), and `_tiny` all ignored the run's `scope_clip_ids`. On a tagged "remove this part", out-of-scope clips got split/trimmed/zoomed → QA `scope_unchanged` failed → Director reverted everything, silently un-removing the requested clip (verdict `failed`, all tasks "done").
+- **Fix:** all four passes now restrict to scope (split descendants stay in scope, as before). Verified: tagged removal verdict `passed`, victim removed, other clips byte-identical.
+
+### 27. Stale tests masking real behaviour — P3 · Fixed
+- `test_phase0_e2e`: expected task display order updated to the template's canonical order (dialogue_engineer before framer — identical on the clean tree; never caused by this pass), and the legacy-parity containment gained a ±100 ms tolerance (legacy bounds from transcript words, fine cutter from audio-silence frames; observed drift 14 ms). `test_render_api::test_ui_assets_cannot_be_served_stale` referenced the deleted legacy `ui/js/util.js`; it now probes `ui_version()` with a temp file (serving contract unchanged: no-store index, `?v=` URLs, no-cache static).
+
+---
+
 ## Open issues
 
-### 9. Agent runs fail the `av_sync_ok` gate on a file that passes QC — P1 · Open (backend)
-- **Steps:** generate draft → change clip 2 speed to 1.25× → grease-pencil mark → Direct: "tighten the marked section" → run executes (fine cut splits clips, 29.3s → 24.3s) → Render preview task fails: `gate failed: av_sync_ok (9464 ms apart)`. Retry fails identically and deterministically.
-- **Expected:** render gate agrees with the worker QC, or the failure explains itself.
-- **Actual:** the *identical* rendered file (same SHA-256) passes the worker QC 10/10 (`POST /render` preview and final both succeed, QC `passed`). The run engine's `av_sync_ok` gate reports audio/video 9.46 s apart. Likely a stream-start-time comparison bug in the gate for plans with speed changes / many splits / Opus audio.
-- **Impact:** every agent run that reaches render on such a plan strands at `awaiting_user` (see #10); QA task never runs.
-
-### 10. Run strands at `awaiting_user` with no actionable task — P1 · Open (backend+UI)
-- **Steps:** same run as #9.
-- **Actual:** run status `awaiting_user`, banner says "Approve or reject the highlighted task to continue", but no task is awaiting — Render preview is `failed`, QA is `queued`, and no Approve/Reject buttons exist. The only way forward (Retry, visible on the failed task) is not mentioned by the banner. Retry re-fails (#9) and the run falls back to `awaiting_user` again. Relay strip shows the red failed station correctly, but the run-level state is a dead end for a user who doesn't read task rows carefully.
-
-### 11. Instruct blocks the HTTP request for minutes with no progress or cancel — P1 · Open (backend+UX)
-- **Steps:** Direct → mark a range → "tighten the marked section" → Apply.
-- **Actual:** the composer shows only "Working…" for ~3.5 minutes. No run exists in Run/Relay during this time (the run row appears only after the intent stage completes), no progress %, no cancel button, no timeout. A user cannot tell whether anything is happening or abandon the attempt.
-- **Expected:** instruct returns/starts a tracked run immediately (like generate/revise jobs) with relay progress and Cancel.
-
-### 12. Analyze/generate progress freezes at one stage for minutes — P2 · Open (backend progress reporting)
-- Analyze sat at `colour 70%` for ~190 s of the ~210 s job; generate sat at `story 35%` for ~160 s. Stage name/message update (good), but the percentage is fiction during the longest stages. Users will assume a hang.
-
-### 13. `/qa` 404 in the console on every editor open — P2 · Open (UX noise)
-- DirectView mounts hidden (`v-show`) and fetches QA immediately; projects without reports log a failed-resource 404 in the console every visit (caught in code, but the network error is noisy and looks like a bug). Defer the fetch until the tab is first shown or a render exists.
-
-### 14. Misleading empty-timeline copy when footage exists — P2 · Open (copy)
-- With footage uploaded and analyzed but no edit yet, both stage and timeline say "Add footage on the Media tab…" — the footage is already there. Expected: "Generate a first draft on Story, drag a moment here, or drop footage onto the timeline."
-
-### 15. No feedback when clicking a cut transcript word — P2 · Open (UX)
-- 379 of 478 words are outside placed clips in this edit (correctly struck through). Clicking one does nothing at all — no seek (correct), but also no hint. A toast like "That word isn't in the current cut" would close the loop.
-
-### 16. Marks silently orphan when the agent rewrites clips — P2 · Open (UX)
-- After the revise run replaced the clips, the clip mark's bracket collapsed to zero width at the timeline edge (its `clip_id` no longer exists). Stale marks should expire, remap, or be flagged in Direct instead of rendering invisible.
-
-### 17. Sounds/music inaudible in live preview — P2 · Open (backend whitelist)
-- The video element plays clip audio, but timeline sounds and the music bed are silent in Live preview. Partly by design (approximate badge), but a user who sets a music bed in Sounds gets no audible feedback. Root cause: `assets/audio/` and SFX files are outside the media `SERVED` whitelist, so WebAudio cannot fetch them. Needs a serving decision (serve `assets/audio/` + sfx dir read-only) plus WebAudio mixing.
-
-### 18. Uploads have no progress — P3 · Open
-- Media/Sounds uploads use fetch FormData: blind spinner text ("Uploading…") for the whole transfer. Fine at 7 MB; a 500 MB file would look hung. Spec asked for XHR progress.
-
-### 19. Timeline lacks context menu, multi-select, auto-scroll — P3 · Open
-- Right-click on a clip offers nothing (split/duplicate/mute/lock/mark/delete all exist as buttons/keys but undiscoverable in place). No multi-select. Playhead can scroll out of view during playback on long timelines (no follow toggle). Items are not keyboard-focusable with accessible names.
-
-### 20. Monitor lacks volume, fullscreen, safe-area guides — P3 · Open
-- Transport has no volume control (system volume only), no fullscreen, no title/action safe-zone overlay — all expected pro-preview affordances, listed in the upgrade spec.
-
-### 21. Instruct completion is unexplained when a run gates — P3 · Open (UX copy)
-- After Apply, Direct returns to idle with empty proposals and no message; the run sitting at `awaiting_user` is only discoverable via the Relay strip/Run tab. "Working…" → silence. A line like "Run started — watch it in Run" (or linking the relay) would close the loop. Related: the QA banner text in #10.
-
-### 22. Projects list renders all 203 cards at once — P3 · Open (perf)
-- The workspace has 203 projects; the grid renders every card (no pagination/virtualization). It worked (~1.8 s), but will not scale and makes first paint heavy.
-
-### 23. Default stage is 9:16 before any plan exists — P3 · Open (expectation)
-- A brand-new project with landscape footage opens with a portrait stage (pillarboxed with huge black bars) because the default profile is vertical. Defensible for a shorts tool, but a first-time user with landscape footage sees no explanation. The empty-state copy could name the output aspect.
+None remaining from the persona test. Notes: multi-delete undo is per-clip (sequential ops); live-preview SFX/bed mixing is approximate by design (no ducking in preview); the `determinism`-marked renders remain occasionally flaky (see `docs/STATUS.md`).
 
 ---
 

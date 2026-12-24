@@ -54,15 +54,13 @@ class Mixer(Agent):
                 out.warnings.append(f"Music is already at its {'loudest' if a == 'up' else 'quietest'} allowed level ({au.music_gain_db:.0f} dB under the voice).")
             else:
                 want["music_gain_db"] = new
-                want["duck_depth_db"] = float(R["duck_depth_db"])
                 out.decision_notes.append(f"music {'raised' if a == 'up' else 'lowered'}: {au.music_gain_db:.0f} dB -> {new:.0f} dB")
         elif a == "add":
             if au.music_asset_id:
                 out.decision_notes.append("music is already on")
             elif music:
                 want["music_asset_id"] = music.asset_id
-                want["duck_depth_db"] = float(R["duck_depth_db"])
-                out.decision_notes.append(f"music bed '{music.original_filename}' added (ducked {R['duck_depth_db']:.0f} dB under speech)")
+                out.decision_notes.append(f"music bed '{music.original_filename}' added (ducked under speech)")
             else:
                 out.warnings.append("There is no music file in the project to add. Upload one first.")
 
@@ -82,7 +80,8 @@ class Mixer(Agent):
         """Measure-then-correct: QA measured the rendered file; move the loudnorm target to cancel the observed error, within a bounded range."""
         measured, target_param, tp = d.get("measured_lufs"), d.get("target_lufs"), d.get("true_peak")
         # Per-platform target: use platform-specific LUFS if platform specified
-        platform = d.get("platform") or ctx.brief.platform if hasattr(ctx.brief, "platform") else None
+        # (the directive carries it; Brief/AgentContext have no platform field).
+        platform = d.get("platform")
         platform_target = None
         if platform:
             platform_target = float(R.get("platform_lufs_map", {}).get(platform, R["platform_lufs"]))

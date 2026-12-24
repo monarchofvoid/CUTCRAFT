@@ -249,7 +249,6 @@ class SetAudioMix(P):
     music_asset_id: Optional[str] = None
     clear_music: bool = False
     music_gain_db: Optional[float] = Field(default=None, ge=-48, le=0)
-    duck_depth_db: Optional[float] = Field(default=None, ge=-60, le=0)   # how much to duck music under dialogue
     music_src_in_ms: Optional[int] = Field(default=None, ge=0)
     music_fade_in_ms: Optional[int] = Field(default=None, ge=0, le=5000)
     ducking: Optional[bool] = None
