@@ -13,7 +13,7 @@
     <div v-if="candidates.length" class="mt-4">
       <h4 class="text-xs font-medium text-mute mb-2">Candidates</h4>
       <div class="space-y-2">
-        <div v-for="c in candidates" :key="c.candidate_id" class="p-2 border border-line rounded text-xs">
+        <div v-for="c in candidates" :key="c.candidate_id" class="p-2 border border-line rounded text-xs cursor-grab" draggable="true" title="Drag onto the timeline to add this moment" @dragstart="onCandidateDrag($event, c)">
           <div class="font-medium">{{ c.summary || 'Untitled' }}</div>
           <div class="text-mute">{{ c.rationale || '' }}</div>
         </div>
@@ -35,6 +35,11 @@ const duration = ref(60);
 const candidates = computed(() => S.analysis?.candidates || []);
 const hasFootage = computed(() => (S.project?.assets || []).some((a: any) => a.role === 'footage'));
 const generating = ref(false);
+
+const onCandidateDrag = (e: DragEvent, c: any) => {
+  e.dataTransfer?.setData('text/cc', JSON.stringify({ kind: 'moment', id: c.candidate_id }));
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+};
 
 const generate = async () => {
   if (!S.pid || generating.value) return;

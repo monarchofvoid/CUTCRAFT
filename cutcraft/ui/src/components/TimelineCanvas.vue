@@ -73,7 +73,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch, nextTick } from 'vue';
 import { useStore } from '../store';
-import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced, captionGroupsFor } from '../utils';
+import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced, captionGroupsFor, timeAtPointer } from '../utils';
 import { Player } from '../player';
 import { bus } from '../bus';
 
@@ -182,6 +182,56 @@ onMounted(() => {
     if (type && id) S.setSel({ type: type as any, id });
     const edge = target?.closest('.edge') as HTMLElement | null;
     startDrag(it, type || '', id || '', edge?.dataset.side || null, e);
+  });
+
+  // Drop from Media / Story / Sounds: one op on release, at the drop time.
+  const dropLine = () => document.getElementById('dropline');
+  root.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('text/cc')) return;
+    e.preventDefault();
+    const line = dropLine();
+    if (line) {
+      line.style.display = 'block';
+      line.style.left = `${TL.LABEL + xOf(Math.max(0, timeAtPointer(e)))}px`;
+    }
+  });
+  root.addEventListener('dragleave', (e) => {
+    if (!root.contains(e.relatedTarget as Node)) {
+      const line = dropLine();
+      if (line) line.style.display = 'none';
+    }
+  });
+  root.addEventListener('drop', async (e) => {
+    const line = dropLine();
+    if (line) line.style.display = 'none';
+    const raw = e.dataTransfer?.getData('text/cc');
+    if (!raw) return;
+    e.preventDefault();
+    let d: any;
+    try { d = JSON.parse(raw); } catch { return; }
+    const t = Math.max(0, Math.round(snapMs(timeAtPointer(e))));
+    try {
+      if (d.kind === 'asset') {
+        const a: any = assetById.value[d.id];
+        if (!a) return;
+        if (a.role === 'footage') {
+          const index = placed.value.filter((x: any) => x.end <= t).length;
+          await op('add_clip', { asset_id: a.asset_id, src_in_ms: 0, src_out_ms: a.duration_ms, index });
+        } else {
+          await op('add_sound', { asset_id: a.asset_id, start_ms: t });
+        }
+      } else if (d.kind === 'moment') {
+        const c = (S.analysis?.candidates || []).find((x: any) => x.candidate_id === d.id);
+        if (!c) return;
+        const index = placed.value.filter((x: any) => x.end <= t).length;
+        await op('add_clip', { asset_id: c.asset_id, src_in_ms: c.source_start_ms, src_out_ms: c.source_end_ms, index, candidate_id: c.candidate_id });
+      } else if (d.kind === 'sfx') {
+        const a: any = await store.uploadSfx(d.name);
+        await op('add_sound', { asset_id: a.asset_id, start_ms: t });
+      }
+    } catch (err: any) {
+      toast(err?.message || 'Drop failed', true);
+    }
   });
 
   root.addEventListener('dblclick', (e) => {
