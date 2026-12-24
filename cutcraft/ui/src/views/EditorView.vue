@@ -77,7 +77,7 @@
         <div id="transport" class="flex flex-wrap items-center gap-2 px-2 py-1.5 bg-dark-1 flex-shrink-0">
           <button id="tStart" class="ghost sm px-2" title="Go to start (Home)" @click="Player.seek(0)">|&lt;</button>
           <button id="tBack" class="ghost sm px-2" title="Back one frame" @click="Player.seek(Player.t - 1000 / 30)">&lt;</button>
-          <button id="tPlay" class="play px-4" title="Play / pause (Space)" aria-label="Play" @click="Player.toggle()">{{ Player.playing ? 'Pause' : 'Play' }}</button>
+          <button id="tPlay" class="play px-4" title="Play / pause (Space)" :aria-label="Player.playing ? 'Pause' : 'Play'" @click="Player.toggle()">{{ Player.playing ? 'Pause' : 'Play' }}</button>
           <button id="tFwd" class="ghost sm px-2" title="Forward one frame" @click="Player.seek(Player.t + 1000 / 30)">&gt;</button>
           <button id="tEnd" class="ghost sm px-2" title="Go to end" @click="Player.seek(Player.total)">&gt;|</button>
           <span class="tc mono text-xs whitespace-nowrap"><b id="tcNow" class="text-ink">{{ formatTime(Player.t) }}</b> / <span id="tcTotal">{{ formatTime(Player.total) }}</span></span>

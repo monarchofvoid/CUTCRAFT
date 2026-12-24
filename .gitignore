@@ -67,5 +67,6 @@ Desktop.ini
 *.log
 *.tmp
 node_modules/
+cutcraft/ui/dist/
 playwright-report/
 test-results/

@@ -34,8 +34,11 @@ export default defineConfig({
       },
     },
   },
+  // Built assets are served by FastAPI from cutcraft/ui/dist under /static/dist/
+  // (see api/app.py index + NoCacheStatic mount) — same-origin, single `cutcraft serve`.
+  base: '/static/dist/',
   build: {
-    outDir: '../static/dist',
+    outDir: 'dist',
     emptyOutDir: true,
     sourcemap: true,
     rollupOptions: {

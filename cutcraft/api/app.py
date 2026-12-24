@@ -955,12 +955,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p.commit_plan(new, msg, "user", {"tool": "remove_marker"})
         return plan_payload(p)
 
+    def _index_html() -> str:
+        # Prefer the built Vue app (ui/dist) when present; fall back to the source entry.
+        dist_index = UI_DIR / "dist" / "index.html"
+        src = dist_index if dist_index.exists() else UI_DIR / "index.html"
+        return src.read_text(encoding="utf-8")
+
     @app.get("/")
     def index() -> Response:
         v = ui_version()
-        html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+        html = _index_html()
         html = re.sub(r'(/static/[^"\']+\.(?:js|css))(["\'])', rf"\1?v={v}\2", html)
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    @app.get("/projects/{pid}")
+    def editor_index(pid: str) -> Response:
+        # SPA fallback so direct navigation/refresh on an editor URL works same-origin.
+        return index()
 
     app.mount("/static", NoCacheStatic(directory=UI_DIR), name="static")
     return app

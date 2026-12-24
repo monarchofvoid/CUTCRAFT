@@ -76,14 +76,22 @@ const revise = async () => {
 
 const loadQA = async () => {
   if (!S.pid) return;
-  const result = await store.getQA();
-  qa.value = result || null;
+  try {
+    const result = await store.getQA();
+    qa.value = result || null;
+  } catch {
+    qa.value = null; // no QA report yet — a normal state, not an error to surface
+  }
 };
 
 const loadLedger = async () => {
   if (!S.pid) return;
-  const result = await store.getIntent();
-  ledger.value = result?.ledger || [];
+  try {
+    const result = await store.getIntent();
+    ledger.value = result?.ledger || [];
+  } catch {
+    ledger.value = [];
+  }
 };
 
 const dropReq = async (id: string) => {
