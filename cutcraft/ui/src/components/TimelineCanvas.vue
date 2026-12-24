@@ -1,9 +1,20 @@
 <template>
   <div id="tlScroll" class="flex-1 overflow-auto relative">
     <div id="tlInner" class="relative" ref="tlInner" :style="{ width: innerWidth + 'px' }">
+      <div v-if="marks.length || pencilMode || draft" class="track marks" style="height: 26px">
+        <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Marks</div>
+        <div class="lane relative" :style="{ width: laneWidth + 'px' }">
+          <div v-for="(m, i) in marks" :key="m.id" class="markbracket" :style="{ left: xOf(markRange(m)?.s || 0) + 'px', width: xOf(Math.max(0, (markRange(m)?.e || 0) - (markRange(m)?.s || 0))) + 'px' }" :title="m.label">
+            <span>{{ i + 1 }}</span>
+          </div>
+          <div v-if="draft" class="markbracket draft" :style="{ left: xOf(draft.s) + 'px', width: xOf(Math.max(0, draft.e - draft.s)) + 'px' }">
+            <span>{{ marks.length + 1 }}</span>
+          </div>
+        </div>
+      </div>
       <div class="track ruler" :style="{ height: TL.H.ruler + 'px' }">
         <div class="tlabel" :style="{ width: TL.LABEL + 'px' }"></div>
-        <div class="lane relative" :style="{ width: laneWidth + 'px' }" @click="onRulerClick">
+        <div class="lane relative" :style="{ width: laneWidth + 'px' }" @click="onRulerClick" @pointerdown="onRulerDown">
           <i v-for="t in ticks" :key="t" class="tick" :style="{ left: xOf(t) + 'px' }"><b>{{ fmtT(t, 0) }}</b></i>
         </div>
       </div>
@@ -82,8 +93,8 @@ const tlInner = ref<HTMLElement | null>(null);
 
 const props = defineProps({
   playing: { type: Boolean, default: false },
+  pencilMode: { type: Boolean, default: false },
 });
-void props;
 
 const placed = computed(() => {
   const p = S.pd?.plan;
@@ -160,7 +171,63 @@ const ticks = computed(() => {
 
 const playheadLeft = computed(() => TL.LABEL + xOf(Player.t));
 
+const marks = computed(() => S.marks || []);
+const draft = ref<any>(null);
+
+function markRange(m: any) {
+  if (m.kind === 'time_range') return { s: m.start_ms, e: m.end_ms };
+  if (m.kind === 'clip') {
+    const it = placed.value.find((x: any) => x.clip.id === m.clip_id);
+    return it ? { s: it.start, e: it.end } : null;
+  }
+  if (m.kind === 'element' && m.element_type === 'sound') {
+    const s = sounds.value.find((x: any) => x.id === m.element_id);
+    return s ? { s: s.start_ms, e: s.start_ms + s.duration_ms } : null;
+  }
+  if (m.kind === 'element' && m.element_type === 'overlay') {
+    const o = overlays.value.find((x: any) => x.id === m.element_id);
+    return o ? { s: o.start_ms, e: o.end_ms } : null;
+  }
+  if (m.kind === 'track') return { s: 0, e: total.value || 0 };
+  return null;
+}
+
+function addMarkFromItem(type: string, id: string) {
+  const n = S.marks.length + 1;
+  if (type === 'clip') {
+    const it = placed.value.find((x: any) => x.clip.id === id);
+    if (it) S.addMark({ kind: 'clip', clip_id: id, label: `${n} · Clip ${it.i + 1} ${it.clip.role}` });
+  } else if (type === 'sound') {
+    S.addMark({ kind: 'element', element_type: 'sound', element_id: id, label: `${n} · Sound` });
+  } else if (type === 'overlay') {
+    S.addMark({ kind: 'element', element_type: 'overlay', element_id: id, label: `${n} · Title` });
+  }
+}
+
+function onRulerDown(e: PointerEvent) {
+  if (!props.pencilMode) return;
+  const t0 = Math.max(0, timeAtPointer(e));
+  draft.value = { s: t0, e: t0 };
+  const onMove = (ev: PointerEvent) => {
+    if (!draft.value) return;
+    const t = Math.max(0, timeAtPointer(ev));
+    draft.value = { s: Math.min(draft.value.s, t), e: Math.max(draft.value.s, t) };
+  };
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    if (draft.value && draft.value.e - draft.value.s >= 100) {
+      const d = draft.value;
+      S.addMark({ kind: 'time_range', start_ms: Math.round(d.s), end_ms: Math.round(d.e), label: `${S.marks.length + 1} · ${fmtT(d.s)}–${fmtT(d.e)}` });
+    }
+    draft.value = null;
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+}
+
 function onRulerClick(e: MouseEvent) {
+  if (props.pencilMode) return;
   const lane = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const ms = msOf(e.clientX - lane.left);
   Player.seek(Math.max(0, Math.min(ms, total.value)));
@@ -178,6 +245,10 @@ onMounted(() => {
     e.preventDefault();
     const type = it.dataset.type;
     const id = it.dataset.id;
+    if (props.pencilMode && type && id && (type === 'clip' || type === 'sound' || type === 'overlay')) {
+      addMarkFromItem(type, id);
+      return;
+    }
     if (type && id) S.setSel({ type: type as any, id });
     const edge = target?.closest('.edge') as HTMLElement | null;
     startDrag(it, type || '', id || '', edge?.dataset.side || null, e);
@@ -399,4 +470,7 @@ bus.on('plan', () => {
 .it.snd { background: var(--clip-sound); }
 .it.ov { background: var(--clip-title); }
 .tl-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 120px; color: var(--text-mute); font-size: 13px; }
+.markbracket { position: absolute; bottom: 2px; height: 12px; border: 2px solid var(--you); border-bottom: none; border-radius: 6px 6px 0 0; pointer-events: none; }
+.markbracket > span { position: absolute; top: -15px; left: -2px; font-size: 9px; font-weight: 700; color: var(--you); line-height: 1; }
+.markbracket.draft { border-style: dashed; opacity: 0.85; }
 </style>

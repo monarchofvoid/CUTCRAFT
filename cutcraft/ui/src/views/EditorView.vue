@@ -134,6 +134,7 @@
       <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-[var(--danger)] flex-shrink-0"></div>
       <section id="timeline" aria-label="Timeline" class="flex flex-col flex-shrink-0 min-w-0 bg-dark-1 text-dktx" style="height: var(--tlh, 280px)">
         <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-b flex-shrink-0" style="border-color: var(--line)" aria-label="Timeline tools">
+          <button class="ghost sm px-2 flex items-center gap-1" id="bPencil" title="Grease pencil (G)" :aria-pressed="pencilMode" :class="{ mark: pencilMode }" @click="pencilMode = !pencilMode"><Pencil :size="14" /> Mark</button>
           <button class="ghost sm px-2" id="bSplit" title="Split at playhead (S)" :disabled="!placedClips.length || S.isBusy" @click="Cmd.split()">Split</button>
           <button class="ghost sm px-2" id="bDup" title="Duplicate clip (Ctrl+D)" :disabled="S.sel?.type !== 'clip' || S.isBusy" @click="Cmd.duplicate()">Duplicate</button>
           <button class="ghost sm px-2" id="bMute" title="Mute (M)" :disabled="!(S.sel?.type === 'clip' || S.sel?.type === 'sound') || S.isBusy" @click="Cmd.toggleMute()">Mute</button>
@@ -146,7 +147,7 @@
           <button class="ghost sm px-2" id="zIn" title="Zoom in (+)" aria-label="Zoom in" @click="S.setPps(S.pps * 1.25)">+</button>
           <button class="ghost sm px-2" id="zFit" title="Fit whole timeline" @click="fitZoom">Fit</button>
         </div>
-        <TimelineCanvas :playing="Player.playing" />
+        <TimelineCanvas :playing="Player.playing" :pencil-mode="pencilMode" />
       </section>
     </div>
 
@@ -191,18 +192,51 @@
         </div>
       </div>
     </div>
+
+    <!-- Command palette -->
+    <div v-if="showPalette" class="fixed inset-0 z-50 flex items-start justify-center pt-24" style="background: rgba(0,0,0,0.55)" @click.self="showPalette = false">
+      <div class="glass-2 w-[520px] max-w-[92vw] rounded-[14px] border border-[var(--line-strong)] p-3" role="dialog" aria-modal="true" aria-label="Command palette">
+        <input ref="paletteInput" v-model="paletteQuery" type="text" placeholder="Type a command…" class="input w-full" aria-label="Filter commands"
+          @keydown.enter="runPalette(paletteFiltered[paletteIndex] || paletteFiltered[0])"
+          @keydown.arrowdown.prevent="paletteIndex = Math.min(paletteFiltered.length - 1, paletteIndex + 1)"
+          @keydown.arrowup.prevent="paletteIndex = Math.max(0, paletteIndex - 1)"
+          @keydown.esc="showPalette = false" />
+        <div class="mt-2 space-y-1 max-h-[320px] overflow-y-auto">
+          <button v-for="(c, i) in paletteFiltered" :key="c.label" class="ghost sm w-full flex justify-between" :class="{ '!border-[var(--you)]': i === paletteIndex }" @click="runPalette(c)">
+            <span>{{ c.label }}</span><span class="muted">{{ c.hint }}</span>
+          </button>
+          <div v-if="!paletteFiltered.length" class="empty text-xs">No matching commands</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shortcut sheet -->
+    <div v-if="showShortcuts" class="fixed inset-0 z-50 flex items-center justify-center" style="background: rgba(0,0,0,0.55)" @click.self="showShortcuts = false">
+      <div class="glass-2 w-[440px] max-w-[92vw] rounded-[14px] border border-[var(--line-strong)] p-5" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base">Keyboard shortcuts</h3>
+          <button class="ghost sm" @click="showShortcuts = false">Close</button>
+        </div>
+        <table class="w-full text-sm">
+          <tbody>
+            <tr v-for="row in shortcutRows" :key="row[0]"><td class="mono py-1 pr-3 whitespace-nowrap" style="color: var(--you)">{{ row[0] }}</td><td class="py-1">{{ row[1] }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch, ref } from 'vue';
+import { computed, onMounted, onUnmounted, watch, ref, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from '../store';
 import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
 import { fmtT as formatTime, toast, layoutPlan, placedAt, captionGroupsFor } from '../utils';
-import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen } from '@lucide/vue';
+import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen, Pencil } from '@lucide/vue';
+
 import { Cmd } from '../commands';
 import CutCraftMark from '../components/brand/CutCraftMark.vue';
 import MediaPanel from '../components/MediaPanel.vue';
@@ -357,6 +391,15 @@ function fitZoom() {
   sc.scrollLeft = 0;
 }
 
+const pencilMode = ref(false);
+const rangeStart = ref<number | null>(null);
+const rangeEnd = ref<number | null>(null);
+const showPalette = ref(false);
+const showShortcuts = ref(false);
+const paletteQuery = ref('');
+const paletteIndex = ref(0);
+const paletteInput = ref<HTMLInputElement | null>(null);
+
 const showExport = ref(false);
 const exportPreset = ref('final');
 const exportPresets = [
@@ -367,6 +410,62 @@ const exportPresets = [
   { id: 'long_form', label: 'Long form (16:9)', hint: 'Horizontal, high quality' },
 ];
 const exportResult = ref<any>(null);
+
+const shortcutRows: [string, string][] = [
+  ['Space / K', 'Play / pause'],
+  ['← → (Shift: ±1s)', 'Step one frame'],
+  ['J / L', 'Back / forward 1 second'],
+  ['Home / End', 'Start / end'],
+  ['I / O / Enter', 'Set range in/out, add grease-pencil mark'],
+  ['G', 'Grease pencil on/off'],
+  ['S / D / M / Delete', 'Split · Duplicate (Ctrl+D) · Mute · Delete'],
+  ['Ctrl/⌘+Z, Ctrl+Y', 'Undo / redo'],
+  ['+ / − / N', 'Zoom in / out · Snap'],
+  ['Ctrl/⌘+K', 'Command palette'],
+  ['?', 'This shortcut sheet'],
+  ['Esc', 'Cancel drag · close dialog · clear selection'],
+];
+
+const paletteActions = computed(() => [
+  { label: Player.playing ? 'Pause' : 'Play', hint: 'Space', run: () => Player.toggle() },
+  { label: 'Split at playhead', hint: 'S', run: () => Cmd.split() },
+  { label: 'Duplicate clip', hint: 'Ctrl+D', run: () => Cmd.duplicate() },
+  { label: 'Mute selection', hint: 'M', run: () => Cmd.toggleMute() },
+  { label: 'Delete selection', hint: 'Del', run: () => Cmd.remove() },
+  { label: 'Undo', hint: 'Ctrl+Z', run: () => store.undo() },
+  { label: 'Redo', hint: 'Ctrl+Y', run: () => store.redo() },
+  { label: 'Toggle grease pencil', hint: 'G', run: () => { pencilMode.value = !pencilMode.value; } },
+  { label: 'Toggle snap', hint: 'N', run: () => { S.snap = !S.snap; } },
+  { label: 'Fit timeline', hint: '', run: () => fitZoom() },
+  { label: 'Export…', hint: '', run: () => { showExport.value = true; } },
+  { label: 'Go to Media tab', hint: '', run: () => { S.tab = 'media'; } },
+  { label: 'Go to Transcript tab', hint: '', run: () => { S.tab = 'transcript'; } },
+  { label: 'Go to Story tab', hint: '', run: () => { S.tab = 'story'; } },
+  { label: 'Go to Sounds tab', hint: '', run: () => { S.tab = 'sounds'; } },
+  { label: 'Open Direct tab', hint: '', run: () => { S.ui.inspectorTab = 'direct'; } },
+  { label: 'Open Run tab', hint: '', run: () => { S.ui.inspectorTab = 'queue'; } },
+  { label: 'Open Style tab', hint: '', run: () => { S.ui.inspectorTab = 'treatment'; } },
+  { label: 'Open History tab', hint: '', run: () => { S.ui.inspectorTab = 'versions'; } },
+  { label: 'Show keyboard shortcuts', hint: '?', run: () => { showShortcuts.value = true; } },
+]);
+const paletteFiltered = computed(() => {
+  const q = paletteQuery.value.trim().toLowerCase();
+  if (!q) return paletteActions.value;
+  return paletteActions.value.filter((a) => a.label.toLowerCase().includes(q));
+});
+function runPalette(a: any) {
+  showPalette.value = false;
+  paletteQuery.value = '';
+  paletteIndex.value = 0;
+  a?.run?.();
+}
+watch(showPalette, (v) => {
+  if (v) {
+    paletteQuery.value = '';
+    paletteIndex.value = 0;
+    nextTick(() => paletteInput.value?.focus());
+  }
+});
 
 async function startRender(kind: 'preview' | 'final', platform?: string | null) {
   if (!S.pid) return;
@@ -490,10 +589,43 @@ function onKeyDown(e: KeyboardEvent) {
     if (typing) return;
     const k = e.key.toLowerCase();
     const ctrl = e.ctrlKey || e.metaKey;
-    if (k === ' ') { e.preventDefault(); Player.toggle(); }
+    if (ctrl && k === 'k') { e.preventDefault(); showPalette.value = !showPalette.value; return; }
+    // Dialogs open: single-key shortcuts are suspended; Esc closes.
+    if (showExport.value || showShortcuts.value || showPalette.value) {
+      if (k === 'escape') { e.preventDefault(); showExport.value = false; showShortcuts.value = false; showPalette.value = false; }
+      return;
+    }
+    if (k === ' ' || k === 'k') { e.preventDefault(); Player.toggle(); }
     else if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); store.undo(); }
     else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); store.redo(); }
-    else if (k === 'escape') { e.preventDefault(); if (showExport.value) showExport.value = false; else S.setSel(null); }
+    else if (ctrl && k === 'd') { e.preventDefault(); Cmd.duplicate(); }
+    else if (k === 'arrowleft') { e.preventDefault(); Player.seek(Player.t - (e.shiftKey ? 1000 : 1000 / (S.pd?.plan?.profile?.fps || 30))); }
+    else if (k === 'arrowright') { e.preventDefault(); Player.seek(Player.t + (e.shiftKey ? 1000 : 1000 / (S.pd?.plan?.profile?.fps || 30))); }
+    else if (k === 'home') { e.preventDefault(); Player.seek(0); }
+    else if (k === 'end') { e.preventDefault(); Player.seek(Player.total); }
+    else if (k === 'j') { e.preventDefault(); Player.seek(Player.t - 1000); }
+    else if (k === 'l') { e.preventDefault(); Player.seek(Player.t + 1000); }
+    else if (k === 's' && !ctrl) { e.preventDefault(); Cmd.split(); }
+    else if (k === 'm' && !ctrl) { e.preventDefault(); Cmd.toggleMute(); }
+    else if (k === 'delete' || k === 'backspace') { e.preventDefault(); Cmd.remove(); }
+    else if (k === 'g') { e.preventDefault(); pencilMode.value = !pencilMode.value; }
+    else if (k === 'i') { e.preventDefault(); rangeStart.value = Player.t; if (rangeEnd.value == null || rangeEnd.value < rangeStart.value) rangeEnd.value = Player.t; }
+    else if (k === 'o') { e.preventDefault(); rangeEnd.value = Player.t; if (rangeStart.value == null || rangeStart.value > rangeEnd.value) rangeStart.value = Player.t; }
+    else if (k === 'enter') {
+      if (rangeStart.value != null && rangeEnd.value != null && rangeEnd.value > rangeStart.value) {
+        e.preventDefault();
+        const s = Math.min(rangeStart.value, rangeEnd.value);
+        const en = Math.max(rangeStart.value, rangeEnd.value);
+        S.addMark({ kind: 'time_range', start_ms: s, end_ms: en, label: `${S.marks.length + 1} · ${formatTime(s)}–${formatTime(en)}` });
+        rangeStart.value = null;
+        rangeEnd.value = null;
+      }
+    }
+    else if (k === 'n') { e.preventDefault(); S.snap = !S.snap; }
+    else if (k === '=' || k === '+') { e.preventDefault(); S.setPps(S.pps * 1.25); }
+    else if (k === '-' || k === '_') { e.preventDefault(); S.setPps(S.pps / 1.25); }
+    else if (k === '?') { e.preventDefault(); showShortcuts.value = true; }
+    else if (k === 'escape') { e.preventDefault(); if (pencilMode.value) pencilMode.value = false; else S.setSel(null); }
 }
 
 function initKeys() {
@@ -665,6 +797,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.brandbtn svg { animation: splice-in var(--dur-3) var(--ease) 1 both; }
+@keyframes splice-in {
+  from { clip-path: inset(0 100% 0 0); opacity: 0.3; }
+  to { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .brandbtn svg { animation: none; } }
+
 .resize-handle { width: 6px; flex-shrink: 0; cursor: col-resize; background: transparent; }
 .resize-handle:hover { background: var(--line-strong); }
 @media (max-width: 1099px) { .resize-handle { display: none; } }
