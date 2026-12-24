@@ -1,29 +1,39 @@
 <template>
   <div class="h-full overflow-y-auto p-3">
-    <h3 class="text-sm font-serif font-bold mb-3">Transcript</h3>
-    <div class="space-y-2">
-      <div v-for="(words, aid) in transcripts" :key="aid" class="p-2 border border-line rounded text-xs">
-        <div class="font-medium mb-1">{{ assetName(aid) }}</div>
-        <div v-for="w in words" :key="w.start_ms" class="flex gap-1 items-center cursor-pointer hover:text-[var(--accent)]" @click="seekTo(aid, w.start_ms)">
-          <span class="text-mute">{{ formatMs(w.start_ms) }}</span>
-          <span>{{ w.text }}</span>
-        </div>
+    <h3 class="text-sm font-bold mb-3">Transcript</h3>
+    <input v-model="query" type="search" placeholder="Search words…" aria-label="Search transcript" class="input text-xs w-full mb-3" />
+    <div class="space-y-4">
+      <div v-for="(words, aid) in transcripts" :key="aid">
+        <div class="font-medium text-xs mb-1">{{ assetName(aid) }}</div>
+        <p class="leading-relaxed text-[13px]">
+          <template v-for="(w, wi) in words" :key="wi">
+            <span v-if="w.speaker && w.speaker !== (words[wi - 1]?.speaker)" class="chip mr-1 align-middle">{{ w.speaker }}</span>
+            <span
+              class="tword"
+              :class="{ active: isActive(aid, w), cut: isCut(aid, w), dim: query && !w.text.toLowerCase().includes(query.toLowerCase()) }"
+              :title="`${formatMs(w.start_ms)}${w.prob != null ? ' · ' + Math.round(w.prob * 100) + '% confident' : ''}`"
+              @click="seekTo(aid, w.start_ms)"
+            >{{ w.text }} </span>
+          </template>
+        </p>
       </div>
-      <div v-if="Object.keys(transcripts).length === 0" class="text-mute text-xs text-center py-4">No transcript available yet.</div>
+      <div v-if="Object.keys(transcripts).length === 0" class="text-xs text-center py-4" style="color: var(--text-mute)">No transcript available yet. Run analysis to transcribe.</div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useStore } from '../store';
 import { Player } from '../player';
-import { layoutPlan, wordTimelineMs } from '../utils';
+import { layoutPlan, wordTimelineMs, wordTimelineRange } from '../utils';
 
 const store = useStore();
 const S = store;
 
+const query = ref('');
 const transcripts = computed(() => S.analysis?.transcripts || {});
+const placed = computed(() => layoutPlan(S.pd?.plan));
 
 const assetName = (aid: any) => {
   const a = (S.project?.assets || []).find((x: any) => x.asset_id === aid);
@@ -37,7 +47,20 @@ const formatMs = (ms: number) => {
 };
 
 const seekTo = (aid: any, srcMs: number) => {
-  const tl = wordTimelineMs(layoutPlan(S.pd?.plan), String(aid), srcMs);
+  const tl = wordTimelineMs(placed.value, String(aid), srcMs);
   if (tl != null) Player.seek(tl);
 };
+const isCut = (aid: any, w: any) => wordTimelineMs(placed.value, String(aid), w.start_ms) == null;
+const isActive = (aid: any, w: any) => {
+  const r = wordTimelineRange(placed.value, String(aid), w.start_ms, w.end_ms);
+  return !!r && Player.t >= r.s && Player.t < r.e;
+};
 </script>
+
+<style scoped>
+.tword { cursor: pointer; border-radius: 3px; padding: 0 1px; }
+.tword:hover { background: rgba(245, 197, 66, 0.18); }
+.tword.active { background: var(--you); color: var(--on-you); font-weight: 600; }
+.tword.cut { text-decoration: line-through; color: var(--text-faint); }
+.tword.dim { opacity: 0.35; }
+</style>

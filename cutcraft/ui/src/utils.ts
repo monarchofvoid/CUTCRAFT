@@ -198,3 +198,12 @@ export function wordTimelineMs(placed: any[], assetId: string, srcMs: number): n
   const it = placed.find((x: any) => x.clip.asset_id === assetId && srcMs >= x.clip.src_in_ms && srcMs < x.clip.src_out_ms);
   return it ? it.start + (srcMs - it.clip.src_in_ms) / it.clip.speed : null;
 }
+
+export function wordTimelineRange(placed: any[], assetId: string, srcStart: number, srcEnd: number): { s: number; e: number } | null {
+  const it = placed.find((x: any) => x.clip.asset_id === assetId && srcStart >= x.clip.src_in_ms && srcStart < x.clip.src_out_ms);
+  if (!it) return null;
+  return {
+    s: it.start + (srcStart - it.clip.src_in_ms) / it.clip.speed,
+    e: it.start + (Math.min(srcEnd, it.clip.src_out_ms) - it.clip.src_in_ms) / it.clip.speed,
+  };
+}

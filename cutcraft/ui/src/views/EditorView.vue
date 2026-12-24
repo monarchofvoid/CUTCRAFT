@@ -30,6 +30,7 @@
           <span class="chip">{{ S.system.runtime }} / {{ S.system.gpu ? S.system.gpu[0] : 'CPU' }}</span>
           <span class="chip" :class="S.system.asr ? 'ok' : 'warn'">{{ S.system.asr || 'no speech model' }}</span>
           <span class="chip" :class="S.system.llm ? 'ok' : 'warn'">{{ S.system.llm || 'rule planner' }}</span>
+          <span v-if="S.system.llm_is_mock" class="chip warn" title="No language model connected. Edits use the rule planner.">rule planner only</span>
         </template>
       </div>
       <button class="ghost sm px-2 drawer-toggle" title="Toggle library panel" aria-label="Toggle library panel" @click="toggleDrawer('left')"><PanelLeft :size="16" /></button>
@@ -198,7 +199,18 @@
             <a class="ghost sm" :href="`/api/projects/${S.pid}/bundle`" >Project bundle (.zip)</a>
           </div>
         </div>
-        <div class="flex gap-2 justify-end">
+        <div v-if="pastExports.length" class="mt-4">
+          <h4 class="text-xs font-medium mb-2" style="color: var(--text-mute)">Past exports</h4>
+          <div class="space-y-1">
+            <div v-for="r in pastExports" :key="r.render_id" class="flex items-center gap-2 text-xs">
+              <span>{{ r.kind }}</span>
+              <span style="color: var(--text-mute)">{{ r.width }}×{{ r.height }} · {{ fmtDate(r.created) }}</span>
+              <span class="grow"></span>
+              <a class="ghostbtn" :href="`/media/${S.pid}/${r.path}`" download>MP4</a>
+            </div>
+          </div>
+        </div>
+        <div class="flex gap-2 justify-end mt-4">
           <button class="ghost sm" @click="showExport = false">Cancel</button>
           <button class="mark sm" :disabled="!S.project || S.isBusy" @click="startExport" v-if="!exportResult">Start export</button>
         </div>
@@ -422,6 +434,14 @@ const exportPresets = [
   { id: 'long_form', label: 'Long form (16:9)', hint: 'Horizontal, high quality' },
 ];
 const exportResult = ref<any>(null);
+
+const pastExports = computed(() =>
+  [...(S.project?.renders || [])].sort((a: any, b: any) => (b.created || 0) - (a.created || 0)).slice(0, 5),
+);
+function fmtDate(ts: number | null | undefined) {
+  if (!ts) return '';
+  return new Date(ts * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
 
 const shortcutRows: [string, string][] = [
   ['Space / K', 'Play / pause'],
@@ -741,13 +761,24 @@ function syncMonitor() {
       vR.classList.add('on'); vA?.classList.remove('on'); vB?.classList.remove('on');
       syncVideo(vR, Player.t, 1);
     }
-  } else if (vA && placedClips.value.length) {
+  } else if ((vA || vB) && placedClips.value.length) {
     const it = placedAt(placedClips.value, Player.t);
     const src = it ? clipSrc(it) : '';
     if (it && src) {
-      if (vA.dataset.src !== src) { vA.dataset.src = src; vA.src = src; }
-      vA.classList.add('on'); vB?.classList.remove('on'); vR?.classList.remove('on');
-      syncVideo(vA, it.clip.src_in_ms + (Player.t - it.start) * it.clip.speed, it.clip.speed);
+      // Two-video buffering: alternate elements per clip index; preload the next
+      // clip into the hidden element so cuts do not flash black.
+      const target = it.i % 2 === 0 ? vA : vB;
+      const other = it.i % 2 === 0 ? vB : vA;
+      if (target) {
+        if (target.dataset.src !== src) { target.dataset.src = src; target.src = src; }
+        target.classList.add('on'); other?.classList.remove('on'); vR?.classList.remove('on');
+        syncVideo(target, it.clip.src_in_ms + (Player.t - it.start) * it.clip.speed, it.clip.speed);
+      }
+      const next = placedClips.value[it.i + 1];
+      if (next && other) {
+        const nsrc = clipSrc(next);
+        if (nsrc && other.dataset.src !== nsrc) { other.dataset.src = nsrc; other.src = nsrc; }
+      }
     }
   }
 
@@ -755,34 +786,46 @@ function syncMonitor() {
   if (capLayer) {
     const cfg = S.pd?.plan?.captions;
     const g = cfg?.enabled !== false ? captionGroups.value.find((x: any) => Player.t >= x.s && Player.t < x.e) : null;
-    capLayer.replaceChildren();
-    if (g) {
-      const scale = Math.max(0.2, capLayer.clientWidth / 1080);
-      const box = document.createElement('div');
-      box.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:8%;text-align:center;max-width:86%';
-      for (const w of g.words) {
-        const span = document.createElement('span');
-        span.textContent = w.text + ' ';
-        const active = Player.t >= w.s && Player.t < w.e;
-        span.style.cssText = `font-family:var(--font-ui);font-weight:${w.emphasis ? '800' : '700'};font-size:${Math.max(11, Math.round((cfg?.size || 84) * scale))}px;color:${active ? (cfg?.highlight || 'var(--you)') : (cfg?.color || 'var(--text)')};text-shadow:0 2px 8px rgba(0,0,0,.85)`;
-        box.appendChild(span);
+    const activeIdx = g ? g.words.findIndex((w: any) => Player.t >= w.s && Player.t < w.e) : -1;
+    const capKey = g ? `${g.s}:${g.e}:${activeIdx}:${Math.round(capLayer.clientWidth / 120)}` : '';
+    if (capKey !== lastCapKey) {
+      lastCapKey = capKey;
+      capLayer.replaceChildren();
+      if (g) {
+        const scale = Math.max(0.2, capLayer.clientWidth / 1080);
+        const box = document.createElement('div');
+        box.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:8%;text-align:center;max-width:86%';
+        for (const w of g.words) {
+          const span = document.createElement('span');
+          span.textContent = w.text + ' ';
+          const active = Player.t >= w.s && Player.t < w.e;
+          span.style.cssText = `font-family:var(--font-ui);font-weight:${w.emphasis ? '800' : '700'};font-size:${Math.max(11, Math.round((cfg?.size || 84) * scale))}px;color:${active ? (cfg?.highlight || 'var(--you)') : (cfg?.color || 'var(--text)')};text-shadow:0 2px 8px rgba(0,0,0,.85)`;
+          box.appendChild(span);
+        }
+        capLayer.appendChild(box);
       }
-      capLayer.appendChild(box);
     }
   }
 
   const ovLayer = document.getElementById('ovLayer');
   if (ovLayer) {
-    ovLayer.replaceChildren();
     const o = (S.pd?.plan?.overlays || []).find((x: any) => Player.t >= x.start_ms && Player.t < x.end_ms);
-    if (o?.text) {
-      const d = document.createElement('div');
-      d.textContent = o.text;
-      d.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:7%;font-weight:700;font-size:22px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.85);max-width:86%';
-      ovLayer.appendChild(d);
+    const ovKey = o?.id || '';
+    if (ovKey !== lastOvKey) {
+      lastOvKey = ovKey;
+      ovLayer.replaceChildren();
+      if (o?.text) {
+        const d = document.createElement('div');
+        d.textContent = o.text;
+        d.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:7%;font-weight:700;font-size:22px;color:var(--text);text-shadow:0 2px 8px rgba(0,0,0,.85);max-width:86%';
+        ovLayer.appendChild(d);
+      }
     }
   }
 }
+
+let lastCapKey = '';
+let lastOvKey = '';
 
 let rafId = 0;
 let lastTs = 0;

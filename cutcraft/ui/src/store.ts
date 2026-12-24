@@ -293,9 +293,9 @@ export const useStore = defineStore('cutcraft', {
     },
 
     // ----- intent / instruct
-    async instruct(text: string, tags: any[] = [], autonomy: 'auto' | 'review_after' | 'review_before' = 'auto') {
+    async instruct(text: string, tags: any[] = [], autonomy: 'auto' | 'review_after' | 'review_before' = 'auto', intentId?: string, answers?: Record<string, string>) {
       if (!this.pid) throw new Error('No project open');
-      const result = await apiInstruct(this.pid, { text, tags, autonomy });
+      const result = await apiInstruct(this.pid, { text, tags, autonomy, intent_id: intentId, answers });
       if (result.status === 'started') {
         this.briefDraft = '';
       }

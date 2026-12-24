@@ -152,6 +152,16 @@ describe('marksToTags', () => {
   });
 });
 
+describe('wordTimelineRange', () => {
+  it('maps a word range through speed and clamps to clip bounds', async () => {
+    const { wordTimelineRange } = await import('./utils');
+    const placed = [{ clip: { asset_id: 'a1', src_in_ms: 1000, src_out_ms: 5000, speed: 2 }, i: 0, start: 2000, end: 4000, ov: 0 }];
+    expect(wordTimelineRange(placed, 'a1', 2000, 3000)).toEqual({ s: 2500, e: 3000 });
+    expect(wordTimelineRange(placed, 'a1', 4500, 9000)).toEqual({ s: 3750, e: 4000 });
+    expect(wordTimelineRange(placed, 'a1', 9000, 9500)).toBeNull();
+  });
+});
+
 describe('captionGroupsFor', () => {
   it('groups words by max_words and gaps, mapped through speed', async () => {
     const { captionGroupsFor } = await import('./utils');

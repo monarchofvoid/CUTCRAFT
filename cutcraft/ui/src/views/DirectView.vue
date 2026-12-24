@@ -49,6 +49,19 @@
       </div>
     </div>
 
+    <!-- Clarifying questions from the director -->
+    <div v-if="questions.length" class="mb-4 p-3 border rounded" style="border-color: var(--agent)">
+      <h4 class="text-xs font-medium mb-2" style="color: var(--agent)">Quick questions before I start</h4>
+      <div v-for="q in questions" :key="q.id" class="mb-3">
+        <label class="text-xs block mb-1" :for="'q-' + q.id">{{ q.text }}</label>
+        <select v-if="q.options?.length" :id="'q-' + q.id" v-model="answers[q.id]" class="input text-xs w-full">
+          <option v-for="o in q.options" :key="o" :value="o">{{ o }}</option>
+        </select>
+        <input v-else :id="'q-' + q.id" v-model="answers[q.id]" type="text" class="input text-xs w-full" :placeholder="q.default || ''" />
+      </div>
+      <button class="mark sm" :disabled="instructing" @click="sendAnswers">Send answers</button>
+    </div>
+
     <details v-if="intent" class="mb-4">
       <summary>Developer details</summary>
       <pre class="text-xs overflow-auto mt-1">{{ JSON.stringify(intent, null, 2) }}</pre>
@@ -118,6 +131,8 @@ const text = ref('');
 const lastInstruction = ref('');
 const autonomy = ref('auto');
 const proposals = ref<any[]>([]);
+const questions = ref<any[]>([]);
+const answers = ref<Record<string, string>>({});
 const intent = ref<any>(null);
 const instructing = ref(false);
 
@@ -164,6 +179,13 @@ const instruct = async () => {
     lastInstruction.value = text.value;
     const result: any = await store.instruct(text.value, currentTags(), autonomy.value as any);
     intent.value = result.intent || null;
+    if (result.status === 'needs_answers' && result.questions?.length) {
+      questions.value = result.questions;
+      answers.value = Object.fromEntries(result.questions.map((q: any) => [q.id, q.default || q.options?.[0] || '']));
+      proposals.value = [];
+      return;
+    }
+    questions.value = [];
     proposals.value = result.proposals || result.diff || [];
     text.value = '';
     await loadLedger();
@@ -185,6 +207,28 @@ const reRoll = async () => {
     proposals.value = result.proposals || result.diff || [];
   } catch (e: any) {
     error.value = e?.message || 'Re-roll failed';
+  } finally {
+    instructing.value = false;
+  }
+};
+
+const sendAnswers = async () => {
+  if (!S.pid || instructing.value) return;
+  instructing.value = true;
+  error.value = null;
+  try {
+    const result: any = await store.instruct('', currentTags(), autonomy.value as any, intent.value?.intent_id, { ...answers.value });
+    intent.value = result.intent || null;
+    if (result.status === 'needs_answers' && result.questions?.length) {
+      questions.value = result.questions;
+      answers.value = Object.fromEntries(result.questions.map((q: any) => [q.id, q.default || q.options?.[0] || '']));
+      return;
+    }
+    questions.value = [];
+    proposals.value = result.proposals || result.diff || [];
+    await loadLedger();
+  } catch (e: any) {
+    error.value = e?.message || 'Could not send answers';
   } finally {
     instructing.value = false;
   }
