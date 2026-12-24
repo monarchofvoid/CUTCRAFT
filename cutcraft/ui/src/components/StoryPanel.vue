@@ -25,6 +25,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { useStore } from '../store';
+import { toast } from '../utils';
 
 const store = useStore();
 const S = store;
@@ -53,10 +54,5 @@ const generate = async () => {
   } finally {
     generating.value = false;
   }
-};
-
-const toast = (msg: string, err = false) => {
-  const t = document.getElementById('toast');
-  if (t) { t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', err ? 7000 : 2400); }
 };
 </script>

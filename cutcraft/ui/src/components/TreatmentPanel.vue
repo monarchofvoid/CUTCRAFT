@@ -4,7 +4,7 @@
     <p class="text-xs text-mute mb-3">Per-project style guidance the AI uses when generating edits.</p>
 
     <div v-if="loading" class="text-mute text-xs text-center py-4">Loading treatment…</div>
-    <div v-else-if="error" class="p-2 border border-red-200 rounded bg-red-50 text-red-700 text-xs">
+    <div v-else-if="error" class="p-2 border errbox text-xs">
       {{ error }}
     </div>
     <div v-else class="space-y-3">
@@ -42,7 +42,7 @@
       </div>
     </div>
 
-    <div v-if="saved" class="mt-2 p-2 border border-green-200 rounded bg-green-50 text-green-700 text-xs">
+    <div v-if="saved" class="okbox mt-2 text-xs">
       Saved.
     </div>
   </div>

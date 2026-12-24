@@ -3,7 +3,7 @@
     <h3 class="text-sm font-serif font-bold mb-3">Captions</h3>
     <div class="grid grid-cols-2 gap-2 mb-3">
       <label class="text-xs">Enabled</label>
-      <input type="checkbox" v-model="enabled" class="accent-red-600" />
+      <input type="checkbox" v-model="enabled" />
       <label class="text-xs">Preset</label>
       <select v-model="preset" class="input text-xs">
         <option value="pop">Pop</option>

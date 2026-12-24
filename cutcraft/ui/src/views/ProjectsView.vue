@@ -1,9 +1,12 @@
 <template>
   <div class="h-full flex flex-col p-4">
     <div class="home-head flex items-center justify-between mb-4">
-      <div>
-        <h2 class="home-title text-lg font-serif font-bold tracking-wider">Projects</h2>
-        <div id="homeMeta" class="small muted">Create or open a project to begin editing.</div>
+      <div class="flex items-center gap-3">
+        <CutCraftMark :size="30" />
+        <div>
+          <h2 class="home-title text-lg font-bold tracking-tight">Projects</h2>
+          <div id="homeMeta" class="small muted">Create or open a project to begin editing.</div>
+        </div>
       </div>
       <div class="home-tools flex items-center gap-2">
         <input
@@ -59,6 +62,7 @@
 import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from '../store';
+import CutCraftMark from '../components/brand/CutCraftMark.vue';
 
 const store = useStore();
 const S = store;

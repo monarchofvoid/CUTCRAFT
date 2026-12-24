@@ -17,7 +17,7 @@
       <label class="text-xs">Fade Out (ms)</label>
       <input type="number" v-model.number="fadeOut" step="50" class="input text-xs" />
       <label class="text-xs">Loop</label>
-      <input type="checkbox" v-model="loop" class="accent-red-600" />
+      <input type="checkbox" v-model="loop" />
     </div>
     <div class="flex items-center gap-2 mt-3">
       <button class="ghost sm flex-1" @click="toggleMute">{{ muted ? 'Unmute' : 'Mute' }}</button>

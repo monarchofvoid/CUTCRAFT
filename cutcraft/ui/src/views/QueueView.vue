@@ -6,7 +6,7 @@
         <div class="font-medium">{{ j.kind || j.template || 'Job' }}</div>
         <div class="text-mute">{{ j.status }} · {{ j.created || '' }}</div>
         <div class="mt-1 w-full bg-dark-2 rounded overflow-hidden">
-          <div class="bg-red-600 h-1" :style="{ width: Math.round((j.progress || 0) * 100) + '%' }"></div>
+          <div class="h-1" style="background: var(--you)" :style="{ width: Math.round((j.progress || 0) * 100) + '%' }"></div>
         </div>
         <div class="mt-1 flex gap-1">
           <button v-if="j.status === 'queued'" class="ghost sm text-xs" @click="pause(j.id)">Pause</button>

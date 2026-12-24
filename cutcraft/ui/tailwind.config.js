@@ -9,31 +9,35 @@ export default {
     extend: {
       colors: {
         // Mapped to design/tokens.css variables (single source of truth).
-        // NOTE: no opacity modifiers (/50 etc.) on these — use the glass tokens instead.
-        bench: 'var(--bench)',
-        panel: 'var(--glass)',
-        panel2: 'var(--glass-2)',
+        // NOTE: no opacity modifiers (/50 etc.) on these — use the surface tokens instead.
+        bench: 'var(--bg-1)',
+        panel: 'var(--bg-2)',
+        panel2: 'var(--bg-3)',
         ink: 'var(--text)',
         mute: 'var(--text-mute)',
         line: 'var(--line)',
+        you: 'var(--you)',
+        agent: 'var(--agent)',
+        danger: 'var(--danger)',
         dark: {
-          0: '#101312',
-          1: '#171B19',
-          2: '#202522',
-          3: '#2B312D',
-          line: '#363D38',
-          text: '#D9DFD8',
-          mute: '#8F9A92',
+          0: 'var(--bg-0)',
+          1: 'var(--bg-1)',
+          2: 'var(--bg-2)',
+          3: 'var(--bg-3)',
+          line: 'var(--line-strong)',
+          text: 'var(--text)',
+          mute: 'var(--text-mute)',
         },
-        red: 'var(--accent)',
-        blue: 'var(--info)',
+        red: 'var(--danger)',
+        blue: 'var(--agent)',
         yellow: 'var(--warn)',
         ok: 'var(--ok)',
       },
       fontFamily: {
-        serif: ['"Iowan Old Style"', '"Palatino Linotype"', 'Palatino', 'Georgia', 'serif'],
-        sans: ['"Segoe UI"', 'system-ui', '-apple-system', '"Helvetica Neue"', 'Arial', 'sans-serif'],
-        mono: ['ui-monospace', '"Cascadia Mono"', 'Consolas', 'Menlo', 'monospace'],
+        // No serif in the remodel: font-serif utility now resolves to Archivo too.
+        serif: 'var(--font-ui)',
+        sans: 'var(--font-ui)',
+        mono: 'var(--font-time)',
       },
       fontSize: {
         xs: ['0.75rem', { lineHeight: '1rem' }],

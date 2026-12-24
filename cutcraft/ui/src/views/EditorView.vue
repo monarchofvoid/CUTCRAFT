@@ -2,9 +2,9 @@
   <div class="editor-shell h-full flex flex-col">
     <!-- Top bar -->
     <header class="glass-bar h-11 flex flex-nowrap items-center gap-3 px-3 border-b border-line flex-shrink-0 z-10 overflow-hidden">
-      <button class="brandbtn flex items-center gap-2 flex-shrink-0 text-ink" @click="goHome" title="All projects">
-        <span class="mark" aria-hidden="true"></span>
-        <h1 class="text-base font-serif font-bold tracking-wider whitespace-nowrap leading-none">CUTCRAFT</h1>
+      <button class="brandbtn flex items-center gap-2 flex-shrink-0" @click="goHome" title="All projects">
+        <CutCraftMark :size="22" />
+        <span class="wordmark">CutCraft</span>
       </button>
       <div class="proj flex items-center gap-2 min-w-0">
         <button class="ghost sm flex-shrink-0" title="Projects" @click="goHome">Projects</button>
@@ -75,11 +75,11 @@
           </div>
         </div>
         <div id="transport" class="flex flex-wrap items-center gap-2 px-2 py-1.5 bg-dark-1 flex-shrink-0">
-          <button id="tStart" class="ghost sm px-2" title="Go to start (Home)" @click="Player.seek(0)">|&lt;</button>
-          <button id="tBack" class="ghost sm px-2" title="Back one frame" @click="Player.seek(Player.t - 1000 / 30)">&lt;</button>
-          <button id="tPlay" class="play px-4" title="Play / pause (Space)" :aria-label="Player.playing ? 'Pause' : 'Play'" @click="Player.toggle()">{{ Player.playing ? 'Pause' : 'Play' }}</button>
-          <button id="tFwd" class="ghost sm px-2" title="Forward one frame" @click="Player.seek(Player.t + 1000 / 30)">&gt;</button>
-          <button id="tEnd" class="ghost sm px-2" title="Go to end" @click="Player.seek(Player.total)">&gt;|</button>
+          <button id="tStart" class="ghost sm px-2" title="Go to start (Home)" aria-label="Go to start" @click="Player.seek(0)"><SkipBack :size="16" /></button>
+          <button id="tBack" class="ghost sm px-2" title="Back one frame" aria-label="Back one frame" @click="Player.seek(Player.t - 1000 / 30)"><ChevronLeft :size="16" /></button>
+          <button id="tPlay" class="play px-4 flex items-center gap-1.5" title="Play / pause (Space)" :aria-label="Player.playing ? 'Pause' : 'Play'" @click="Player.toggle()"><component :is="Player.playing ? Pause : Play" :size="16" />{{ Player.playing ? 'Pause' : 'Play' }}</button>
+          <button id="tFwd" class="ghost sm px-2" title="Forward one frame" aria-label="Forward one frame" @click="Player.seek(Player.t + 1000 / 30)"><ChevronRight :size="16" /></button>
+          <button id="tEnd" class="ghost sm px-2" title="Go to end" aria-label="Go to end" @click="Player.seek(Player.total)"><SkipForward :size="16" /></button>
           <span class="tc mono text-xs whitespace-nowrap"><b id="tcNow" class="text-ink">{{ formatTime(Player.t) }}</b> / <span id="tcTotal">{{ formatTime(Player.total) }}</span></span>
         </div>
       </section>
@@ -111,7 +111,7 @@
      </div>
 
       <!-- Timeline -->
-      <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-red-500 flex-shrink-0"></div>
+      <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-[var(--danger)] flex-shrink-0"></div>
       <section id="timeline" aria-label="Timeline" class="flex flex-col flex-shrink-0 min-w-0 bg-dark-1 text-dktx" style="height: var(--tlh, 260px)">
         <TimelineCanvas :playing="Player.playing" />
       </section>
@@ -169,6 +169,8 @@ import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
 import { fmtT as formatTime, toast, layoutPlan, placedAt } from '../utils';
+import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight } from '@lucide/vue';
+import CutCraftMark from '../components/brand/CutCraftMark.vue';
 import MediaPanel from '../components/MediaPanel.vue';
 import StoryPanel from '../components/StoryPanel.vue';
 import SoundsPanel from '../components/SoundsPanel.vue';
@@ -491,7 +493,7 @@ function syncMonitor() {
         const span = document.createElement('span');
         span.textContent = w.text + ' ';
         const active = Player.t >= w.s && Player.t < w.e;
-        span.style.cssText = `font-family:var(--font-sans);font-weight:${w.emphasis ? '800' : '700'};font-size:${Math.max(11, Math.round((cfg?.size || 84) * scale))}px;color:${active ? (cfg?.highlight || '#FFD400') : (cfg?.color || '#fff')};text-shadow:0 2px 8px rgba(0,0,0,.85)`;
+        span.style.cssText = `font-family:var(--font-ui);font-weight:${w.emphasis ? '800' : '700'};font-size:${Math.max(11, Math.round((cfg?.size || 84) * scale))}px;color:${active ? (cfg?.highlight || 'var(--you)') : (cfg?.color || 'var(--text)')};text-shadow:0 2px 8px rgba(0,0,0,.85)`;
         box.appendChild(span);
       }
       capLayer.appendChild(box);
@@ -570,3 +572,16 @@ onUnmounted(() => {
   pauseAllVideos();
 });
 </script>
+
+<style scoped>
+.wordmark {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-stretch: 112%;
+  letter-spacing: -0.01em;
+  font-size: var(--t-15);
+  color: var(--text);
+  white-space: nowrap;
+  line-height: 1;
+}
+</style>

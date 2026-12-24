@@ -15,8 +15,8 @@
   body {
     background: var(--bench);
     color: var(--text);
-    font-family: var(--font-sans);
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: var(--t-13);
     line-height: 1.45;
     margin: 0;
     height: 100%;
@@ -30,7 +30,7 @@
   ::selection { background: var(--accent); color: #fff; }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: var(--font-serif);
+    font-family: var(--font-ui);
     font-weight: 600;
     letter-spacing: 0.01em;
     margin: 0;
@@ -42,7 +42,7 @@
 
   button {
     background: var(--glass-2);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius-card);
     color: var(--text);
     cursor: pointer;
@@ -68,7 +68,7 @@
   button.mark {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-you);
     box-shadow: var(--glass-highlight);
   }
   button.mark:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
@@ -85,7 +85,7 @@
 
   input[type="text"], input[type="number"], input[type="search"], select, textarea {
     background: var(--glass-inset);
-    border: 1px solid var(--line);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius-card);
     color: var(--text);
     font-size: 13px;
@@ -121,11 +121,9 @@
   summary {
     color: var(--text-mute);
     cursor: pointer;
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
+    font-size: var(--t-12);
+    font-weight: 600;
     padding: 4px 0;
-    text-transform: uppercase;
   }
 
   /* thin dark scrollbars for glass wells */
@@ -141,13 +139,9 @@
     background: var(--glass);
     box-shadow: var(--glass-highlight);
   }
-  .glass, .glass-bar, .glass-2 {
-    -webkit-backdrop-filter: blur(14px) saturate(1.25);
-    backdrop-filter: blur(14px) saturate(1.25);
-  }
   .glass-2 {
     background: var(--glass-2);
-    box-shadow: var(--glass-highlight), 0 8px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--glass-highlight), var(--shadow-pop);
   }
   .glass-card {
     background: var(--glass-2);
@@ -158,7 +152,7 @@
   /* --- controls used across templates --- */
   .input {
     background: var(--glass-inset);
-    border: 1px solid var(--line);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius-card);
     color: var(--text);
     display: block;
@@ -219,6 +213,21 @@
     color: var(--text-mute);
     padding: 14px;
     text-align: center;
+  }
+
+  .errbox {
+    background: rgba(255, 100, 89, 0.12);
+    border: 1px solid var(--danger);
+    border-radius: var(--r-control);
+    color: var(--danger);
+    padding: 8px;
+  }
+  .okbox {
+    background: rgba(114, 211, 145, 0.12);
+    border: 1px solid var(--ok);
+    border-radius: var(--r-control);
+    color: var(--ok);
+    padding: 8px;
   }
 
   .warnbox {
@@ -295,8 +304,6 @@
  * resting appearance here so className overwrites there cannot unstyle them. */
 #toast {
   background: var(--glass-2);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 8px 32px rgba(0, 0, 0, 0.45);

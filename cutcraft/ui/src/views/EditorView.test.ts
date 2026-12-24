@@ -58,7 +58,7 @@ it('renders the editor shell with all regions', () => {
   expect(wrapper.find('#center').exists()).toBe(true);
   expect(wrapper.find('#right').exists()).toBe(true);
   expect(wrapper.find('#timeline').exists()).toBe(true);
-  expect(wrapper.text()).toContain('CUTCRAFT');
+  expect(wrapper.text()).toContain('CutCraft');
   expect(wrapper.text()).toContain('Test Project');
   wrapper.unmount();
 });

@@ -1,87 +1,103 @@
-/* CutCraft design tokens — single source of truth.
- * Tiers: raw palette -> semantic aliases -> component usage (see index.css).
- * Tailwind config maps its colour names onto these variables, so utilities
- * and hand-written CSS can never drift apart. */
+/* CutCraft design tokens — single source of truth (CUTCRAFT_UI_UPGRADE.md §5.2).
+ * Solid neutral surfaces (no blur over video), colour means who:
+ * yellow = you, cyan = agents, coral = time/danger, grey = everything else.
+ * Legacy alias names (--glass, --accent, --dur-fast, panel/ink/...) are kept
+ * pointing at the new values until every template is migrated. */
 :root {
-  /* raw palette */
-  --raw-bench: #0b0c0c;
-  --raw-panel: #171b19;
-  --raw-panel-2: #202522;
-  --raw-ink: #e7ece7;
-  --raw-mute: #9aa79d;
-  --raw-faint: #6e7a70;
-  --raw-accent: #d2402b;
-  --raw-accent-hover: #b53321;
-  --raw-ok: #4caf7d;
-  --raw-warn: #d9a81a;
-  --raw-bad: #e05545;
-  --raw-info: #5b84d6;
+  --bg-0: #0d0d0d; /* monitor surround */
+  --bg-1: #141414; /* app bench */
+  --bg-2: #1c1c1c; /* panels */
+  --bg-3: #242424; /* cards, inputs */
+  --bg-4: #2e2e2e; /* hover, popovers */
 
-  /* semantic aliases */
-  --bench: var(--raw-bench);
-  --glass: rgba(23, 27, 25, 0.72);
-  --glass-2: rgba(32, 37, 34, 0.85);
-  --glass-inset: rgba(10, 12, 11, 0.55);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --line: rgba(217, 223, 216, 0.12);
-  --line-strong: rgba(217, 223, 216, 0.24);
-  --text: var(--raw-ink);
-  --text-mute: var(--raw-mute);
-  --text-faint: var(--raw-faint);
-  --accent: var(--raw-accent);
-  --accent-hover: var(--raw-accent-hover);
-  --ok: var(--raw-ok);
-  --warn: var(--raw-warn);
-  --bad: var(--raw-bad);
-  --info: var(--raw-info);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --control-border: #7a7a7a; /* 3:1 or better on all surfaces */
 
-  /* legacy aliases still referenced by component CSS */
+  --text: #ededed;
+  --text-mute: #b8b8b8;
+  --text-faint: #9a9a9a; /* 4.8:1 or better on all surfaces */
+
+  --you: #f5c542;
+  --on-you: #1a1400;
+  --agent: #62c7d9;
+  --danger: #ff6459;
+  --danger-solid: #c4372d;
+  --ok: #72d391;
+  --warn: #ff9b4a;
+
+  --clip-video: #2f5e4c;
+  --clip-sound: #6a5320;
+  --clip-title: #35496b;
+
+  --font-ui: "Archivo Variable", "Noto Sans Devanagari Variable", system-ui, sans-serif;
+  --font-time: "Spline Sans Mono Variable", ui-monospace, monospace;
+
+  --t-11: 0.6875rem;
+  --t-12: 0.75rem;
+  --t-13: 0.8125rem;
+  --t-15: 0.9375rem;
+  --t-20: 1.25rem;
+  --t-28: 1.75rem;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+
+  --r-clip: 3px;
+  --r-control: 6px;
+  --r-panel: 10px;
+  --r-dialog: 14px;
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5);
+
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --tlh: 280px;
+
+  /* legacy aliases (existing templates/CSS) */
+  --bench: var(--bg-1);
+  --glass: var(--bg-2);
+  --glass-2: var(--bg-3);
+  --glass-inset: var(--bg-0);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --ink: var(--text);
   --mute: var(--text-mute);
-  --red: var(--accent);
-  --blue: var(--info);
+  --accent: var(--you);
+  --accent-hover: #e0b136;
+  --bad: var(--danger);
+  --info: var(--agent);
+  --red: var(--you);
+  --blue: var(--agent);
+  --font-sans: var(--font-ui);
+  --font-serif: var(--font-ui);
+  --font-mono: var(--font-time);
+  --dur-fast: var(--dur-1);
+  --dur-med: var(--dur-2);
+  --dur-slow: var(--dur-3);
+  --ease-out: var(--ease);
+  --ease-inout: var(--ease);
+  --radius-panel: var(--r-panel);
+  --radius-card: var(--r-control);
+  --radius-clip: var(--r-clip);
 
-  /* shape */
-  --radius-panel: 10px;
-  --radius-card: 8px;
-  --radius-clip: 4px;
-
-  /* motion */
-  --dur-fast: 120ms;
-  --dur-med: 200ms;
-  --dur-slow: 320ms;
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
-
-  /* type */
-  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
-
-  /* agent provenance tints (edge/border only, never fills) */
-  --agent-1: #7fa8c9;
-  --agent-2: #c9a86a;
-  --agent-3: #9ab87f;
-  --agent-4: #c98fa8;
-  --agent-5: #8f9ac9;
-  --agent-6: #c9856a;
-
-  /* timeline */
-  --tlh: 260px;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass: rgba(23, 27, 25, 0.96);
-    --glass-2: rgba(32, 37, 34, 0.97);
-    --glass-inset: rgba(10, 12, 11, 0.9);
-  }
+  /* agent provenance (cyan family; edge/icon only) */
+  --agent-1: #62c7d9;
+  --agent-2: #7fb8c9;
+  --agent-3: #62d9b8;
+  --agent-4: #8f9ac9;
+  --agent-5: #62c7a8;
+  --agent-6: #c98fa8;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dur-fast: 0ms;
-    --dur-med: 0ms;
-    --dur-slow: 0ms;
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
   }
 }

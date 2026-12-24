@@ -51,7 +51,7 @@
     </div>
 
     <div v-if="loading" class="text-mute text-xs text-center py-2">Working…</div>
-    <div v-if="error" class="p-2 border border-red-200 rounded bg-red-50 text-red-700 text-xs mt-2">
+    <div v-if="error" class="p-2 border errbox text-xs mt-2">
       {{ error }}
     </div>
   </div>
