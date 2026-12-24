@@ -3,11 +3,11 @@
     <h3 class="text-sm font-bold mb-3">Transcript</h3>
     <input v-model="query" type="search" placeholder="Search words…" aria-label="Search transcript" class="input text-xs w-full mb-3" />
     <div class="space-y-4">
-      <div v-for="(words, aid) in transcripts" :key="aid">
+      <div v-for="(tr, aid) in transcripts" :key="aid">
         <div class="font-medium text-xs mb-1">{{ assetName(aid) }}</div>
         <p class="leading-relaxed text-[13px]">
-          <template v-for="(w, wi) in words" :key="wi">
-            <span v-if="w.speaker && w.speaker !== (words[wi - 1]?.speaker)" class="chip mr-1 align-middle">{{ w.speaker }}</span>
+          <template v-for="(w, wi) in tr.words" :key="wi">
+            <span v-if="w.speaker && w.speaker !== (tr.words[wi - 1]?.speaker)" class="chip mr-1 align-middle">{{ w.speaker }}</span>
             <span
               class="tword"
               :class="{ active: isActive(aid, w), cut: isCut(aid, w), dim: query && !w.text.toLowerCase().includes(query.toLowerCase()) }"

@@ -1,43 +1,63 @@
 <template>
   <div class="h-full overflow-y-auto p-3">
-    <h3 class="text-sm font-serif font-bold mb-3">Treatment</h3>
-    <p class="text-xs text-mute mb-3">Per-project style guidance the AI uses when generating edits.</p>
+    <h3 class="text-sm font-bold mb-3">Treatment</h3>
+    <p class="text-xs mb-3" style="color: var(--text-mute)">The plan behind the current edit. Style, aspect and length are yours to steer; structure is measured from the footage.</p>
 
-    <div v-if="loading" class="text-mute text-xs text-center py-4">Loading treatment…</div>
-    <div v-else-if="error" class="p-2 border errbox text-xs">
+    <div v-if="loading" class="text-xs text-center py-4" style="color: var(--text-mute)">Loading treatment…</div>
+    <div v-else-if="error" class="errbox text-xs">
       {{ error }}
     </div>
     <div v-else class="space-y-3">
-      <div class="grid grid-cols-2 gap-3">
-        <label class="text-xs block mb-1">Style</label>
-        <input v-model="treatment.style" type="text" class="input text-xs w-full" placeholder="e.g. energetic, cinematic" />
-
-        <label class="text-xs block mb-1">Pace</label>
-        <select v-model="treatment.pace" class="input text-xs w-full">
-          <option value="normal">Normal</option>
-          <option value="fast">Fast</option>
-          <option value="slow">Slow</option>
-        </select>
-      </div>
+      <div v-if="!loaded" class="empty text-xs">No treatment yet. Generate a draft on the Story tab to create one.</div>
+      <div v-else-if="treatment.request" class="text-xs" style="color: var(--text-mute)">“{{ treatment.request }}”</div>
 
       <div class="grid grid-cols-2 gap-3">
-        <label class="text-xs block mb-1">Music mood</label>
-        <input v-model="treatment.music_mood" type="text" class="input text-xs w-full" placeholder="e.g. upbeat" />
-
-        <label class="text-xs block mb-1">Caption preset</label>
-        <select v-model="treatment.caption_preset" class="input text-xs w-full">
-          <option value="pop">Pop</option>
-          <option value="clean">Clean</option>
-          <option value="boxed">Boxed</option>
-          <option value="minimal">Minimal</option>
-        </select>
+        <div>
+          <label class="text-xs block mb-1" for="treatmentStyle">Style</label>
+          <select id="treatmentStyle" v-model="treatment.style" class="input text-xs w-full">
+            <option value="balanced">Balanced</option>
+            <option value="punchy">Punchy</option>
+            <option value="calm">Calm</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs block mb-1" for="treatmentAspect">Aspect</label>
+          <select id="treatmentAspect" v-model="treatment.aspect" class="input text-xs w-full">
+            <option value="9:16">9:16 (Vertical)</option>
+            <option value="16:9">16:9 (Horizontal)</option>
+            <option value="1:1">1:1 (Square)</option>
+          </select>
+        </div>
       </div>
 
-      <label class="text-xs block mb-1">Notes</label>
-      <textarea v-model="treatment.notes" rows="3" class="input text-xs w-full" placeholder="Free-form guidance…"></textarea>
+      <div>
+        <label class="text-xs block mb-1" for="treatmentTarget">Target length (seconds)</label>
+        <input id="treatmentTarget" v-model.number="treatment.target_s" type="number" min="5" max="180" step="5" class="input text-xs w-28" />
+      </div>
+
+      <template v-if="loaded">
+        <div v-if="treatment.structure?.length">
+          <h4 class="text-xs font-medium mb-1" style="color: var(--text-mute)">Structure</h4>
+          <div class="space-y-1">
+            <div v-for="(b, i) in treatment.structure" :key="i" class="text-xs">
+              <span class="font-medium capitalize">{{ b.role }}</span>
+              <span v-if="treatment.pacing?.[b.role]" class="chip ml-1">{{ treatment.pacing[b.role] }}</span>
+              <div style="color: var(--text-mute)">{{ b.goal }}</div>
+            </div>
+          </div>
+        </div>
+        <div v-if="treatment.direction && Object.keys(treatment.direction).length">
+          <h4 class="text-xs font-medium mb-1" style="color: var(--text-mute)">Direction</h4>
+          <div v-for="(v, k) in treatment.direction" :key="k" class="text-xs"><span class="font-medium capitalize">{{ k }}:</span> <span style="color: var(--text-mute)">{{ v }}</span></div>
+        </div>
+        <div v-if="treatment.risks?.length">
+          <h4 class="text-xs font-medium mb-1" style="color: var(--text-mute)">Risks</h4>
+          <div v-for="(r, i) in treatment.risks" :key="i" class="text-xs" style="color: var(--warn)">{{ r }}</div>
+        </div>
+      </template>
 
       <div class="flex gap-2 mt-3">
-        <button class="mark sm" @click="save">Save treatment</button>
+        <button class="mark sm" :disabled="saving" @click="save">{{ saving ? 'Saving…' : 'Save treatment' }}</button>
         <button class="ghost sm" @click="reset">Reset</button>
       </div>
     </div>
@@ -119,13 +139,18 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const saved = ref(false);
 
-const treatment = ref({
-  style: '',
-  pace: 'normal',
-  music_mood: '',
-  caption_preset: 'pop',
-  notes: '',
+const treatment = ref<any>({
+  style: 'balanced',
+  aspect: '9:16',
+  target_s: 30,
+  request: '',
+  structure: [],
+  pacing: {},
+  direction: {},
+  risks: [],
 });
+const loaded = ref(false);
+const saving = ref(false);
 
 const original = ref<Record<string, any> | null>(null);
 
@@ -165,10 +190,14 @@ async function load() {
   loading.value = true;
   error.value = null;
   try {
-    const t = await store.getTreatments();
+    const t: any = await store.getTreatments();
     if (t) {
       treatment.value = { ...treatment.value, ...t };
-      original.value = t as any;
+      original.value = t;
+      loaded.value = true;
+    } else {
+      loaded.value = false;
+      original.value = null;
     }
   } catch (e: any) {
     error.value = e?.message || 'Failed to load treatment';
@@ -178,24 +207,35 @@ async function load() {
 }
 
 async function save() {
-  loading.value = true;
+  if (!S.pid || saving.value) return;
+  saving.value = true;
   error.value = null;
   saved.value = false;
   try {
-    await store.setTreatment(treatment.value);
-    original.value = { ...treatment.value };
+    // PUT expects the full Treatment document (strict schema) — preserve every
+    // server-generated field and only overwrite the steered ones.
+    const payload = {
+      ...(original.value || { project_id: S.pid }),
+      style: treatment.value.style,
+      aspect: treatment.value.aspect,
+      target_s: Math.max(5, Math.min(180, Math.round(Number(treatment.value.target_s) || 30))),
+    };
+    const savedTreatment: any = await store.setTreatment(payload);
+    treatment.value = { ...treatment.value, ...savedTreatment };
+    original.value = savedTreatment;
+    loaded.value = true;
     saved.value = true;
     setTimeout(() => (saved.value = false), 2000);
   } catch (e: any) {
     error.value = e?.message || 'Failed to save treatment';
   } finally {
-    loading.value = false;
+    saving.value = false;
   }
 }
 
 function reset() {
   if (original.value) {
-    treatment.value = { ...(original.value as any) };
+    treatment.value = { ...treatment.value, ...(original.value as any) };
   }
   saved.value = false;
   error.value = null;

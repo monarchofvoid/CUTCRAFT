@@ -785,7 +785,8 @@ function syncMonitor() {
   const capLayer = document.getElementById('capLayer');
   if (capLayer) {
     const cfg = S.pd?.plan?.captions;
-    const g = cfg?.enabled !== false ? captionGroups.value.find((x: any) => Player.t >= x.s && Player.t < x.e) : null;
+    // Rendered previews already have captions burned in — don't double-render the live layer on top.
+    const g = S.view !== 'rendered' && cfg?.enabled !== false ? captionGroups.value.find((x: any) => Player.t >= x.s && Player.t < x.e) : null;
     const activeIdx = g ? g.words.findIndex((w: any) => Player.t >= w.s && Player.t < w.e) : -1;
     const capKey = g ? `${g.s}:${g.e}:${activeIdx}:${Math.round(capLayer.clientWidth / 120)}` : '';
     if (capKey !== lastCapKey) {

@@ -14,8 +14,8 @@
       <h4 class="text-xs font-medium text-mute mb-2">Candidates</h4>
       <div class="space-y-2">
         <div v-for="c in candidates" :key="c.candidate_id" class="p-2 border border-line rounded text-xs cursor-grab" draggable="true" title="Drag onto the timeline to add this moment" @dragstart="onCandidateDrag($event, c)">
-          <div class="font-medium">{{ c.summary || 'Untitled' }}</div>
-          <div class="text-mute">{{ c.rationale || '' }}</div>
+          <div class="font-medium truncate">{{ c.transcript_text ? `“${c.transcript_text.slice(0, 80)}”` : 'Untitled moment' }}</div>
+          <div style="color: var(--text-mute)">{{ fmtT(c.source_start_ms) }}–{{ fmtT(c.source_end_ms) }}<span v-if="c.total"> · score {{ Math.round(c.total * 100) }}%</span><span v-if="c.reason_codes?.length"> · {{ c.reason_codes.join(', ') }}</span></div>
         </div>
       </div>
     </div>
@@ -25,7 +25,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { useStore } from '../store';
-import { toast } from '../utils';
+import { toast, fmtT } from '../utils';
 
 const store = useStore();
 const S = store;
