@@ -39,6 +39,8 @@ vi.mock('./api', () => ({
   apiImportProject: vi.fn(),
   apiAnalyze: vi.fn(),
   apiGetAnalysis: vi.fn(),
+  apiGetProjectRuns: vi.fn(),
+  apiGetRun: vi.fn(),
   apiGetRenders: vi.fn(),
   apiGetRender: vi.fn(),
   apiExportProject: vi.fn(),

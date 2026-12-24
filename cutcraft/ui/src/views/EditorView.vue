@@ -1,5 +1,6 @@
 <template>
   <div class="editor-shell h-full flex flex-col">
+    <a href="#timeline" class="skip">Skip to timeline</a>
     <!-- Top bar -->
     <header class="glass-bar h-11 flex flex-nowrap items-center gap-3 px-3 border-b border-line flex-shrink-0 z-10 overflow-hidden">
       <button class="brandbtn flex items-center gap-2 flex-shrink-0" @click="goHome" title="All projects">
@@ -133,6 +134,17 @@
       <!-- Timeline -->
       <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-[var(--danger)] flex-shrink-0"></div>
       <section id="timeline" aria-label="Timeline" class="flex flex-col flex-shrink-0 min-w-0 bg-dark-1 text-dktx" style="height: var(--tlh, 280px)">
+        <div v-if="relayRun" class="flex items-center gap-2 px-2 py-1.5 border-b flex-shrink-0 overflow-x-auto whitespace-nowrap" style="border-color: var(--line); background: var(--glass-inset)" aria-label="Agent run progress">
+          <span class="chip" style="border-color: var(--agent); color: var(--agent)">{{ relayRun.template || relayRun.mode || 'Run' }} · {{ relayRun.status }}</span>
+          <template v-for="(t, i) in relayTasks" :key="t.task_id">
+            <span v-if="i > 0" class="relay-line"></span>
+            <span class="flex items-center gap-1.5 text-xs"><span class="station" :class="stationClass(t.status)"></span>{{ t.label || t.agent || t.task_id }}<span v-if="t.status === 'running'" style="color: var(--text-mute)">· {{ t.message || '' }} {{ Math.round((t.progress || 0) * 100) }}%</span></span>
+          </template>
+          <span class="grow"></span>
+          <button v-if="['running', 'planning', 'qa'].includes(relayRun.status)" class="ghost sm flex-shrink-0" @click="relayControl('pause')">Pause</button>
+          <button v-if="relayRun.status === 'paused'" class="ghost sm flex-shrink-0" @click="relayControl('resume')">Resume</button>
+          <button v-if="!['completed', 'failed', 'cancelled'].includes(relayRun.status)" class="ghost sm danger flex-shrink-0" @click="relayControl('cancel')">Cancel</button>
+        </div>
         <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-b flex-shrink-0" style="border-color: var(--line)" aria-label="Timeline tools">
           <button class="ghost sm px-2 flex items-center gap-1" id="bPencil" title="Grease pencil (G)" :aria-pressed="pencilMode" :class="{ mark: pencilMode }" @click="pencilMode = !pencilMode"><Pencil :size="14" /> Mark</button>
           <button class="ghost sm px-2" id="bSplit" title="Split at playhead (S)" :disabled="!placedClips.length || S.isBusy" @click="Cmd.split()">Split</button>
@@ -478,6 +490,42 @@ async function startRender(kind: 'preview' | 'final', platform?: string | null) 
   }
 }
 
+// --- Relay strip: live agent run above the timeline (spec §6.2) ---
+const relayRun = ref<any>(null);
+const relayTasks = ref<any[]>([]);
+let relayTimer: ReturnType<typeof setInterval> | undefined;
+const RUN_TERMINAL = ['completed', 'failed', 'cancelled'];
+
+function stationClass(status: string) {
+  if (status === 'done' || status === 'completed') return 'done';
+  if (status === 'failed' || status === 'cancelled') return 'failed';
+  if (status === 'running' || status === 'planning' || status === 'qa') return 'running';
+  return 'skipped';
+}
+
+async function refreshRelay() {
+  if (!S.pid) { relayRun.value = null; relayTasks.value = []; return; }
+  try {
+    const runs: any[] = await S.getProjectRuns();
+    const active = (runs || []).find((r: any) => !RUN_TERMINAL.includes(r.status));
+    if (!active) { relayRun.value = null; relayTasks.value = []; return; }
+    const snap: any = await S.getRun(active.id);
+    relayRun.value = snap?.run || active;
+    relayTasks.value = snap?.tasks || [];
+  } catch { /* run system unavailable (no engine) — strip stays hidden */ }
+}
+
+async function relayControl(action: 'pause' | 'resume' | 'cancel') {
+  const rid = relayRun.value?.id;
+  if (!rid) return;
+  try {
+    await store.runControl(rid, action);
+    await refreshRelay();
+  } catch (e: any) {
+    toast(e?.message || 'Run control failed', true);
+  }
+}
+
 function startExport() {
   exportResult.value = null;
   startRender('final', exportPreset.value === 'final' ? null : exportPreset.value);
@@ -780,6 +828,8 @@ onMounted(async () => {
       // system chips stay hidden if the endpoint is unavailable
     }
   }
+  refreshRelay();
+  relayTimer = setInterval(refreshRelay, 2000);
   // Resume tracking an unfinished job from before a refresh/navigation.
   try {
     const jobs: any[] = await S.getProjectJobs();
@@ -790,6 +840,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown);
+  if (relayTimer) clearInterval(relayTimer);
   unsubTreatment?.();
   cancelAnimationFrame(rafId);
   pauseAllVideos();
@@ -797,6 +848,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.station { width: 9px; height: 9px; border-radius: 999px; background: var(--line-strong); flex-shrink: 0; display: inline-block; }
+.station.running { background: var(--agent); box-shadow: 0 0 0 3px rgba(98, 199, 217, 0.25); }
+.station.done { background: var(--ok); }
+.station.failed { background: var(--danger); }
+.station.skipped { background: var(--text-faint); }
+.relay-line { width: 18px; height: 2px; background: var(--line-strong); flex-shrink: 0; }
+
 .brandbtn svg { animation: splice-in var(--dur-3) var(--ease) 1 both; }
 @keyframes splice-in {
   from { clip-path: inset(0 100% 0 0); opacity: 0.3; }

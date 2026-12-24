@@ -1,37 +1,191 @@
 <template>
   <div class="h-full overflow-y-auto p-3">
-    <h3 class="text-sm font-serif font-bold mb-3">Queue &amp; agents</h3>
-    <div class="space-y-2">
-      <div v-for="j in jobs" :key="j.id" class="p-2 border border-line rounded text-xs">
-        <div class="font-medium">{{ j.kind || j.template || 'Job' }}</div>
-        <div class="text-mute">{{ j.status }} · {{ j.created || '' }}</div>
-        <div class="mt-1 w-full bg-dark-2 rounded overflow-hidden">
-          <div class="h-1" style="background: var(--you)" :style="{ width: Math.round((j.progress || 0) * 100) + '%' }"></div>
+    <h3 class="text-sm font-bold mb-3">Run</h3>
+
+    <div v-if="loading && !runs.length" class="text-xs text-center py-4" style="color: var(--text-mute)">Loading runs…</div>
+
+    <template v-else>
+      <div v-if="snapshot?.run" class="mb-4">
+        <div class="flex items-center gap-2 flex-wrap mb-2">
+          <span class="font-medium text-sm">{{ snapshot.run.template || snapshot.run.mode || 'Run' }}</span>
+          <span class="badge" :class="runBadge(snapshot.run.status)">{{ snapshot.run.status }}</span>
+          <span v-if="snapshot.run.autonomy" class="chip">{{ snapshot.run.autonomy }}</span>
+          <span class="grow"></span>
+          <button v-if="['running', 'planning', 'qa'].includes(snapshot.run.status)" class="ghost sm" @click="runControl('pause')">Pause</button>
+          <button v-if="snapshot.run.status === 'paused'" class="ghost sm" @click="runControl('resume')">Resume</button>
+          <button v-if="!RUN_TERMINAL.includes(snapshot.run.status)" class="ghost sm danger" @click="runControl('cancel')">Cancel</button>
         </div>
-        <div class="mt-1 flex gap-1">
-          <button v-if="j.status === 'queued'" class="ghost sm text-xs" @click="pause(j.id)">Pause</button>
-          <button v-if="j.status === 'queued'" class="ghost sm text-xs danger" @click="cancel(j.id)">Cancel</button>
+        <div v-if="snapshot.run.verdict" class="text-xs mb-2" style="color: var(--text-mute)">Verdict: {{ snapshot.run.verdict }}</div>
+
+        <div v-if="snapshot.run.status === 'awaiting_user'" class="errbox text-xs mb-3" style="border-color: var(--warn); color: var(--warn); background: rgba(255,155,74,0.1)">
+          Waiting for your review. Approve or reject the highlighted task to continue.
+        </div>
+
+        <div class="space-y-2">
+          <div v-for="t in snapshot.tasks" :key="t.task_id" class="p-2 border rounded text-xs" style="border-color: var(--line); background: var(--glass-inset)">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="station" :class="stationClass(t.status)"></span>
+              <span class="font-medium">{{ t.label || t.agent || t.task_id }}</span>
+              <span v-if="t.agent && t.label" style="color: var(--text-mute)">{{ t.agent }}</span>
+              <span class="badge" :class="taskBadge(t.status)">{{ t.status }}</span>
+              <span class="grow"></span>
+              <span v-if="t.started" style="color: var(--text-mute)">{{ taskDuration(t) }}</span>
+            </div>
+            <div v-if="t.message" class="mt-1" style="color: var(--text-mute)">{{ t.message }}</div>
+            <div v-if="['running', 'planning', 'qa'].includes(t.status)" class="bar mt-2"><i :style="{ width: Math.round((t.progress || 0) * 100) + '%' }"></i></div>
+            <div class="flex gap-1 mt-2 flex-wrap">
+              <button v-if="isAwaiting(t.status)" class="mark sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'approve')">Approve</button>
+              <button v-if="isAwaiting(t.status)" class="ghost sm text-xs danger" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'reject')">Reject</button>
+              <button v-if="t.status === 'failed'" class="ghost sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'retry')">Retry</button>
+              <button v-if="['queued', 'planning', 'running'].includes(t.status)" class="ghost sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'skip')">Skip</button>
+              <button v-if="t.status === 'done'" class="ghost sm text-xs" :disabled="acting === t.task_id" @click="taskAction(t.task_id, 'revert')">Revert</button>
+            </div>
+          </div>
+          <div v-if="!snapshot.tasks?.length" class="text-xs text-center py-3" style="color: var(--text-mute)">No tasks yet.</div>
         </div>
       </div>
-      <div v-if="jobs.length === 0" class="text-mute text-xs text-center py-4">No jobs in queue.</div>
-    </div>
+
+      <div v-else class="text-xs text-center py-4" style="color: var(--text-mute)">No runs yet. Instruct the AI from Direct to start one.</div>
+
+      <h4 v-if="runs.length > 1" class="text-xs font-medium mt-4 mb-2" style="color: var(--text-mute)">Past runs</h4>
+      <div class="space-y-1">
+        <button v-for="r in runs" :key="r.id" class="ghost sm w-full text-left flex items-center gap-2" :class="{ '!border-[var(--you)]': r.id === selectedId }" @click="selectRun(r.id)">
+          <span class="truncate">{{ r.template || r.mode || 'Run' }}</span>
+          <span class="badge flex-shrink-0" :class="runBadge(r.status)">{{ r.status }}</span>
+          <span class="grow"></span>
+          <span class="text-xs flex-shrink-0" style="color: var(--text-mute)">{{ fmtDate(r.created) }}<span v-if="r.verdict"> · {{ r.verdict }}</span></span>
+        </button>
+      </div>
+    </template>
+
+    <div v-if="error" class="errbox text-xs mt-2">{{ error }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { ref, watch, onUnmounted } from 'vue';
 import { useStore } from '../store';
+import { toast } from '../utils';
 
 const store = useStore();
 const S = store;
 
-const jobs = computed(() => S.job ? [S.job] : []);
+const RUN_TERMINAL = ['completed', 'failed', 'cancelled'];
 
-const pause = async (id: string) => {
-  await store.runControl(id, 'pause');
-};
+const runs = ref<any[]>([]);
+const snapshot = ref<any>(null);
+const selectedId = ref<string | null>(null);
+const loading = ref(false);
+const error = ref<string | null>(null);
+const acting = ref<string | null>(null);
+let timer: ReturnType<typeof setInterval> | undefined;
 
-const cancel = async (id: string) => {
-  await store.runControl(id, 'cancel');
-};
+function stationClass(status: string) {
+  if (status === 'done' || status === 'completed') return 'done';
+  if (status === 'failed' || status === 'cancelled') return 'failed';
+  if (status === 'running' || status === 'planning' || status === 'qa') return 'running';
+  return 'skipped';
+}
+function runBadge(status: string) {
+  if (status === 'completed') return 'ok';
+  if (status === 'failed' || status === 'cancelled') return 'bad';
+  if (status === 'awaiting_user' || status === 'paused') return 'warn';
+  return '';
+}
+function taskBadge(status: string) {
+  if (status === 'done') return 'ok';
+  if (status === 'failed' || status === 'cancelled') return 'bad';
+  if (isAwaiting(status) || status === 'warning') return 'warn';
+  return '';
+}
+function isAwaiting(status: string) {
+  return typeof status === 'string' && status.includes('await');
+}
+function taskDuration(t: any) {
+  if (!t.started) return '';
+  const end = t.ended || Date.now() / 1000;
+  const s = Math.max(0, Math.round(end - t.started));
+  return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+}
+function fmtDate(ts: number | null | undefined) {
+  if (!ts) return '';
+  return new Date(ts * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+async function loadSnapshot(rid: string) {
+  const snap: any = await store.getRun(rid);
+  selectedId.value = rid;
+  snapshot.value = snap || null;
+}
+
+async function loadAll() {
+  if (!S.pid) return;
+  try {
+    const list: any[] = await store.getProjectRuns();
+    runs.value = list || [];
+    const active = runs.value.find((r: any) => !RUN_TERMINAL.includes(r.status));
+    const target = (selectedId.value && runs.value.some((r: any) => r.id === selectedId.value) ? selectedId.value : null) || active?.id || runs.value[0]?.id;
+    if (target) await loadSnapshot(target);
+    else { snapshot.value = null; selectedId.value = null; }
+  } catch (e: any) {
+    error.value = e?.message || 'Failed to load runs';
+  }
+}
+
+async function selectRun(rid: string) {
+  try {
+    await loadSnapshot(rid);
+  } catch (e: any) {
+    toast(e?.message || 'Failed to load run', true);
+  }
+}
+
+async function runControl(action: 'pause' | 'resume' | 'cancel') {
+  const rid = snapshot.value?.run?.id || selectedId.value;
+  if (!rid) return;
+  try {
+    await store.runControl(rid, action);
+    await loadAll();
+  } catch (e: any) {
+    toast(e?.message || 'Run control failed', true);
+  }
+}
+
+async function taskAction(tid: string, action: 'skip' | 'retry' | 'approve' | 'reject' | 'revert') {
+  const rid = snapshot.value?.run?.id || selectedId.value;
+  if (!rid || acting.value) return;
+  acting.value = tid;
+  try {
+    await store.taskAction(rid, tid, action);
+    await loadAll();
+  } catch (e: any) {
+    toast(e?.message || 'Task action failed', true);
+  } finally {
+    acting.value = null;
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  loadAll();
+  timer = setInterval(loadAll, 2500);
+}
+function stopPolling() {
+  if (timer) { clearInterval(timer); timer = undefined; }
+}
+
+watch(() => S.pid, () => { if (S.pid && S.ui.inspectorTab === 'queue') startPolling(); }, { immediate: true });
+watch(() => S.ui.inspectorTab, (tab) => {
+  if (tab === 'queue') startPolling();
+  else stopPolling();
+});
+onUnmounted(stopPolling);
 </script>
+
+<style scoped>
+.station { width: 9px; height: 9px; border-radius: 999px; background: var(--line-strong); flex-shrink: 0; display: inline-block; }
+.station.running { background: var(--agent); box-shadow: 0 0 0 3px rgba(98, 199, 217, 0.25); }
+.station.done { background: var(--ok); }
+.station.failed { background: var(--danger); }
+.station.skipped { background: var(--text-faint); }
+</style>

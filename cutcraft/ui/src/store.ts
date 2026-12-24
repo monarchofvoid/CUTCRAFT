@@ -12,6 +12,7 @@ import {
   apiGetIntent, apiDropRequirement, apiLock, apiRemoveLock,
   apiRunControl, apiTaskAction, apiGetRenders, apiGetRender, apiExportProject,
   apiRenameProject, apiDuplicateProject, apiDeleteProject, apiImportProject, apiAnalyze, apiGetAnalysis,
+  apiGetProjectRuns, apiGetRun,
   type RenderManifest,
 } from './api';
 import { bus } from './bus';
@@ -225,6 +226,15 @@ export const useStore = defineStore('cutcraft', {
     async getProjectJobs() {
       if (!this.pid) return [];
       return apiGetProjectJobs(this.pid);
+    },
+
+    async getProjectRuns() {
+      if (!this.pid) return [];
+      return apiGetProjectRuns(this.pid);
+    },
+
+    async getRun(rid: string) {
+      return apiGetRun(rid);
     },
 
     async getQA() {

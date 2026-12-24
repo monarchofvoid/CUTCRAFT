@@ -321,6 +321,14 @@ export async function apiRemoveLock(pid: string, lid: string) {
   });
 }
 
+export async function apiGetProjectRuns(pid: string) {
+  return apiRequest<any[]>(`/projects/${pid}/runs`);
+}
+
+export async function apiGetRun(rid: string) {
+  return apiRequest<any>(`/runs/${rid}`);
+}
+
 export async function apiRunControl(rid: string, action: 'pause' | 'resume' | 'cancel') {
   return apiRequest<{ ok: boolean; result?: any }>(
     `/runs/${rid}/${action}`,
