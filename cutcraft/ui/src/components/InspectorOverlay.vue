@@ -75,7 +75,7 @@ const startMs = computed({
 });
 
 const durMs = computed({
-  get: () => ov.value ? ov.value.end_ms / 1000 : 0,
+  get: () => ov.value ? (ov.value.end_ms - ov.value.start_ms) / 1000 : 0,
   set: (v) => op('update_overlay', { overlay_id: ov.value.id, end_ms: ov.value.start_ms + Math.round(v * 1000) }),
 });
 

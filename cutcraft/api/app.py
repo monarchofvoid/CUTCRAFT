@@ -728,7 +728,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/projects/{pid}/qa")
     def latest_qa(pid: str) -> dict:
         p = proj(pid)
-        files = sorted((p.root / "reports").glob("qa_*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        # Two QC writers exist: qc/checks.py writes reports/qc_<id>.json and
+        # qa/suite.py writes reports/qa_<id>.json — accept both, newest first.
+        files = sorted(
+            list((p.root / "reports").glob("qc_*.json")) + list((p.root / "reports").glob("qa_*.json")),
+            key=lambda f: f.stat().st_mtime, reverse=True,
+        )
         if not files:
             raise HTTPException(404, "no QA report yet")
         return read_json(files[0])
@@ -738,7 +743,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p = proj(pid)
         if not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", render_id):
             raise HTTPException(404, "no such report")
-        d = read_json(p.root / "reports" / f"qa_{render_id}.json")
+        d = read_json(p.root / "reports" / f"qc_{render_id}.json") or read_json(p.root / "reports" / f"qa_{render_id}.json")
         if not d:
             raise HTTPException(404, "no QA report for that render")
         return d

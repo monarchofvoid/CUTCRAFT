@@ -162,6 +162,36 @@ export const useStore = defineStore('cutcraft', {
       return apiGetJob(jid);
     },
 
+    // Poll a job to a terminal state (retrying transient failures), then reload
+    // the project so renders/analysis updates are visible. Used by render,
+    // analyze, generate and revise alike.
+    async trackJob(job: { id: string } | string) {
+      const jid = typeof job === 'string' ? job : job?.id;
+      const pid = this.pid;
+      if (!pid || !jid) return null;
+      this.job = { id: jid, status: 'queued', progress: 0, stage: '', message: '' };
+      let failures = 0;
+      while (this.pid === pid) {
+        try {
+          const j: any = await apiGetJob(jid);
+          failures = 0;
+          this.job = j;
+          if (['done', 'completed', 'failed', 'interrupted', 'cancelled'].includes(j.status)) {
+            this.job = null;
+            await this.loadProject();
+            return j;
+          }
+        } catch (e) {
+          if (++failures >= 5) {
+            this.job = null;
+            throw e;
+          }
+        }
+        await new Promise((r) => setTimeout(r, 800 * Math.max(1, failures)));
+      }
+      return null;
+    },
+
     async getProjectJobs() {
       if (!this.pid) return [];
       return apiGetProjectJobs(this.pid);

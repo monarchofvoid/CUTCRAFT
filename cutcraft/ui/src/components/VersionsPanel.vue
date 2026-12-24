@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, watch } from 'vue';
 import { useStore } from '../store';
 
 const store = useStore();
@@ -38,9 +38,7 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const versions = ref<any[]>([]);
 
-onMounted(async () => {
-  await load();
-});
+watch(() => S.pid, () => { if (S.pid) load(); }, { immediate: true });
 
 async function load() {
   loading.value = true;

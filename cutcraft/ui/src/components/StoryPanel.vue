@@ -9,7 +9,7 @@
       <label class="text-xs">Target duration (s)</label>
       <input type="number" v-model.number="duration" step="5" class="input text-xs w-20" />
     </div>
-    <button class="mark sm" @click="generate">Generate first draft</button>
+    <button class="mark sm" :disabled="!S.pid || generating || !hasFootage" :title="!hasFootage ? 'Add footage on the Media tab first' : ''" @click="generate">{{ generating ? 'Generating…' : 'Generate first draft' }}</button>
     <div v-if="candidates.length" class="mt-4">
       <h4 class="text-xs font-medium text-mute mb-2">Candidates</h4>
       <div class="space-y-2">
@@ -23,25 +23,40 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { useStore } from '../store';
 
 const store = useStore();
 const S = store;
 
-const brief = ref('');
+const brief = ref(S.briefDraft || '');
 const duration = ref(60);
-const candidates = ref<any[]>([]);
+const candidates = computed(() => S.analysis?.candidates || []);
+const hasFootage = computed(() => (S.project?.assets || []).some((a: any) => a.role === 'footage'));
+const generating = ref(false);
 
 const generate = async () => {
-  if (!S.pid) return;
-  const result = await store.startGenerate(brief.value, duration.value);
-  // Candidates will appear in analysis after generation
-  toast('Generation started');
+  if (!S.pid || generating.value) return;
+  S.briefDraft = brief.value;
+  generating.value = true;
+  try {
+    const result: any = await store.startGenerate(brief.value, duration.value);
+    const jobId = typeof result?.job === 'string' ? result.job : result?.job?.id;
+    if (jobId) {
+      const j: any = await store.trackJob({ id: jobId });
+      toast(j?.status === 'done' || j?.status === 'completed' ? 'Draft ready' : 'Generation stopped', !(j?.status === 'done' || j?.status === 'completed'));
+    } else {
+      toast('Generation started');
+    }
+  } catch (e: any) {
+    toast(e?.message || 'Generation failed', true);
+  } finally {
+    generating.value = false;
+  }
 };
 
-const toast = (msg: string) => {
+const toast = (msg: string, err = false) => {
   const t = document.getElementById('toast');
-  if (t) { t.textContent = msg; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 2400); }
+  if (t) { t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', err ? 7000 : 2400); }
 };
 </script>

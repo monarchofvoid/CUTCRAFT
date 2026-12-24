@@ -1,6 +1,6 @@
 /* Commands for timeline operations - called from the editor UI. */
 import { useStore } from './store';
-import { op, tlToSrc } from './utils';
+import { op, tlToSrc, layoutPlan, placedAt, toast } from './utils';
 import { Player } from './player';
 import { apiUploadSfx } from './api';
 
@@ -9,13 +9,12 @@ export const Cmd = {
     const S = useStore();
     const plan = S.pd?.plan;
     if (!plan?.clips?.length) return;
-    const clip = plan.clips.find((c: any) => {
-      const tt = Player.t;
-      return tt >= (c.src_in_ms || 0) && tt < (c.src_out_ms || 0);
-    });
-    if (!clip) return;
-    const src = Math.round(tlToSrc({ clip } as any, Player.t));
-    await op('split_clip', { clip_id: clip.id, at_src_ms: src });
+    const it = placedAt(layoutPlan(plan), Player.t);
+    if (!it || Player.t <= it.start || Player.t >= it.end) {
+      toast('Move the playhead inside a clip to split it', true);
+      return;
+    }
+    await op('split_clip', { clip_id: it.clip.id, at_src_ms: Math.round(tlToSrc(it, Player.t)) });
   },
 
   async duplicate() {

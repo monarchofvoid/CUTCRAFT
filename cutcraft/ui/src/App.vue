@@ -8,10 +8,10 @@
   </div>
 </template>
 
-<script setup lang="ts">
-import { useStore } from './store';
-import { bus } from './bus';
-
-window.store = useStore();
-window.bus = bus;
-</script>
+<style>
+.fade-enter-active, .fade-leave-active { transition: opacity var(--dur-med) var(--ease-out); }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .fade-enter-active, .fade-leave-active { transition: none; }
+}
+</style>

@@ -53,13 +53,13 @@ const gain = computed({
 });
 
 const fadeIn = computed({
-  get: () => snd.value ? snd.value.fade_in_ms / 1000 : 0,
-  set: (v) => op('update_sound', { sound_id: snd.value.id, fade_in_ms: Math.round(v * 1000) }),
+  get: () => snd.value ? snd.value.fade_in_ms : 0,
+  set: (v) => op('update_sound', { sound_id: snd.value.id, fade_in_ms: Math.round(v) }),
 });
 
 const fadeOut = computed({
-  get: () => snd.value ? snd.value.fade_out_ms / 1000 : 0,
-  set: (v) => op('update_sound', { sound_id: snd.value.id, fade_out_ms: Math.round(v * 1000) }),
+  get: () => snd.value ? snd.value.fade_out_ms : 0,
+  set: (v) => op('update_sound', { sound_id: snd.value.id, fade_out_ms: Math.round(v) }),
 });
 
 const loop = computed({

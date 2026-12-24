@@ -5,9 +5,9 @@
       <summary class="text-xs font-medium text-mute cursor-pointer">Timing</summary>
       <div class="grid grid-cols-2 gap-2 mb-3">
         <label class="text-xs">In (s)</label>
-        <input type="number" v-model.number="inMs" step="0.05" class="input text-xs" />
+        <input type="number" :value="inMs" step="0.05" class="input text-xs" @change="setIn(Number(($event.target as HTMLInputElement).value))" />
         <label class="text-xs">Out (s)</label>
-        <input type="number" v-model.number="outMs" step="0.05" class="input text-xs" />
+        <input type="number" :value="outMs" step="0.05" class="input text-xs" @change="setOut(Number(($event.target as HTMLInputElement).value))" />
       </div>
       <div class="grid grid-cols-2 gap-2 mb-2">
         <label class="text-xs">Speed</label>
@@ -25,9 +25,9 @@
       <summary class="text-xs font-medium text-mute cursor-pointer">Framing</summary>
       <div class="grid grid-cols-2 gap-2 mb-3">
         <label class="text-xs">Focus X</label>
-        <input type="range" v-model="cropFocusX" min="0" max="1" step="0.01" class="w-full accent-red-600" />
+        <input type="range" :value="cropFocusX" min="0" max="1" step="0.01" class="w-full" @change="cropFocusX = Number(($event.target as HTMLInputElement).value)" />
         <label class="text-xs">Focus Y</label>
-        <input type="range" v-model="fy" min="0" max="1" step="0.01" class="w-full accent-red-600" />
+        <input type="range" :value="fy" min="0" max="1" step="0.01" class="w-full" @change="fy = Number(($event.target as HTMLInputElement).value)" />
         <label class="text-xs">Zoom</label>
         <input type="number" v-model.number="cropZoom" step="0.05" class="input text-xs" />
       </div>
@@ -60,7 +60,7 @@
       <summary class="text-xs font-medium text-mute cursor-pointer">Color</summary>
       <div class="grid grid-cols-2 gap-2 mb-3">
         <label class="text-xs">LUT intensity</label>
-        <input type="range" v-model="lutIntensity" min="0" max="1" step="0.05" class="w-full accent-red-600" />
+        <input type="range" :value="lutIntensity" min="0" max="1" step="0.05" class="w-full" @change="lutIntensity = Number(($event.target as HTMLInputElement).value)" />
         <label class="text-xs">Exposure</label>
         <input type="number" v-model.number="exposure" step="0.1" class="input text-xs" />
       </div>
@@ -75,7 +75,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useStore } from '../store';
-import { op } from '../utils';
+import { op, layoutPlan, tlToSrc, toast } from '../utils';
 import { Player } from '../player';
 
 const store = useStore();
@@ -84,19 +84,21 @@ const S = store;
 const sel = computed(() => S.sel);
 const clip = computed(() => sel.value?.type === 'clip' ? S.pd?.plan?.clips.find((c: any) => c.id === sel.value?.id) : null);
 
-const inMs = computed({
-  get: () => clip.value ? clip.value.src_in_ms / 1000 : 0,
-  set: (v) => op('set_speed', { clip_id: clip.value.id, speed: clip.value.speed }).then(() => {}),
-});
+const inMs = computed(() => (clip.value ? clip.value.src_in_ms / 1000 : 0));
+const outMs = computed(() => (clip.value ? clip.value.src_out_ms / 1000 : 0));
 
-const outMs = computed({
-  get: () => clip.value ? clip.value.src_out_ms / 1000 : 0,
-  set: (v) => op('set_speed', { clip_id: clip.value.id, speed: clip.value.speed }),
-});
+function setIn(sec: number) {
+  if (!clip.value || !Number.isFinite(sec)) return;
+  op('trim_clip', { clip_id: clip.value.id, src_in_ms: Math.max(0, Math.round(sec * 1000)) }).catch((e: any) => toast(e?.message || 'Trim failed', true));
+}
+function setOut(sec: number) {
+  if (!clip.value || !Number.isFinite(sec)) return;
+  op('trim_clip', { clip_id: clip.value.id, src_out_ms: Math.max(1, Math.round(sec * 1000)) }).catch((e: any) => toast(e?.message || 'Trim failed', true));
+}
 
 const speed = computed({
   get: () => clip.value ? clip.value.speed : 1,
-  set: (v) => op('set_speed', { clip_id: clip.value.id, speed: v }),
+  set: (v) => op('set_speed', { clip_id: clip.value.id, speed: Number(v) }),
 });
 
 const fx = computed({
@@ -165,15 +167,22 @@ const exposure = computed({
 });
 
 function splitAtPlayhead() {
-  const c = clip.value;
-  if (!c) return;
-  const src = Math.round(Player.t);
-  op('split_clip', { clip_id: c.id, at_src_ms: src });
+  const it = layoutPlan(S.pd?.plan).find((x: any) => x.clip.id === clip.value?.id);
+  if (!it || Player.t <= it.start || Player.t >= it.end) {
+    return toast('Move the playhead inside this clip to split it', true);
+  }
+  op('split_clip', { clip_id: it.clip.id, at_src_ms: Math.round(tlToSrc(it, Player.t)) }).catch((e: any) => toast(e?.message || 'Split failed', true));
 }
 
-function deleteClip() {
+async function deleteClip() {
   const c = clip.value;
-  if (!c || !confirm('Delete this clip?')) return;
-  op('delete_clip', { clip_id: c.id });
+  if (!c) return;
+  S.setSel(null);
+  try {
+    await op('delete_clip', { clip_id: c.id });
+    toast('Clip deleted. Undo with Ctrl+Z');
+  } catch (e: any) {
+    toast(e?.message || 'Delete failed', true);
+  }
 }
 </script>

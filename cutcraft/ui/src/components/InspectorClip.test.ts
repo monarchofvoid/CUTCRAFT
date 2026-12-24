@@ -80,6 +80,6 @@ it('calls op on speed change', async () => {
   const speedSelect = wrapper.findAll('select')[0];
   await speedSelect.setValue('1.5');
   await wrapper.vm.$nextTick();
-  expect(op).toHaveBeenCalledWith('set_speed', { clip_id: 'c1', speed: '1.5' });
+  expect(op).toHaveBeenCalledWith('set_speed', { clip_id: 'c1', speed: 1.5 });
   wrapper.unmount();
 });

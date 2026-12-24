@@ -21,7 +21,18 @@
         </span>
         <span class="text-xs text-mute">{{ qa.checks_passed }} / {{ qa.checks_total }} checks</span>
       </div>
-      <pre class="text-xs overflow-auto">{{ JSON.stringify(qa.details || qa, null, 2) }}</pre>
+      <p v-if="qa.status === 'warn'" class="mt-1">Ready, with checks to look at below.</p>
+      <div v-if="Array.isArray(qa.details)" class="space-y-1 mt-2">
+        <div v-for="(c, i) in qa.details" :key="i" class="flex items-center gap-2 flex-wrap">
+          <span class="badge" :class="c.status === 'passed' || c.status === 'pass' ? 'ok' : c.status === 'warning' || c.status === 'warn' ? 'warn' : 'bad'">{{ c.status }}</span>
+          <span class="font-medium">{{ c.name }}</span>
+          <span class="text-mute">{{ c.details }}</span>
+        </div>
+      </div>
+      <details class="mt-2">
+        <summary>Developer details</summary>
+        <pre class="text-xs overflow-auto mt-1">{{ JSON.stringify(qa, null, 2) }}</pre>
+      </details>
     </div>
 
     <!-- Requirements ledger -->
@@ -45,7 +56,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, watch } from 'vue';
 import { useStore } from '../store';
 import { bus } from '../bus';
 
@@ -63,8 +74,10 @@ const revise = async () => {
   loading.value = true;
   error.value = null;
   try {
-    await store.startRevise(feedback.value);
+    const result: any = await store.startRevise(feedback.value);
+    const jobId = typeof result?.job === 'string' ? result.job : result?.job?.id;
     feedback.value = '';
+    if (jobId) await store.trackJob({ id: jobId });
     await loadQA();
     await loadLedger();
   } catch (e: any) {
@@ -77,8 +90,18 @@ const revise = async () => {
 const loadQA = async () => {
   if (!S.pid) return;
   try {
-    const result = await store.getQA();
-    qa.value = result || null;
+    const result: any = await store.getQA();
+    if (!result) { qa.value = null; return; }
+    // qc/checks reports use {status: 'passed'|'passed_with_warnings'|..., checks: [...]};
+    // qa/suite reports use {status: 'pass'|'warn'|..., checks_passed, checks_total}. Normalize both.
+    const checks = Array.isArray(result.checks) ? result.checks : [];
+    qa.value = {
+      ...result,
+      status: result.status === 'passed_with_warnings' || result.status === 'warn' ? 'warn' : result.status === 'passed' ? 'pass' : result.status,
+      checks_passed: result.checks_passed ?? checks.filter((c: any) => c.status === 'passed' || c.status === 'pass').length,
+      checks_total: result.checks_total ?? checks.length,
+      details: result.details || checks,
+    };
   } catch {
     qa.value = null; // no QA report yet — a normal state, not an error to surface
   }
@@ -108,8 +131,5 @@ const openTreatment = () => {
   bus.emit('open:treatment', undefined);
 };
 
-onMounted(() => {
-  loadQA();
-  loadLedger();
-});
+watch(() => S.pid, () => { if (S.pid) { loadQA(); loadLedger(); } }, { immediate: true });
 </script>

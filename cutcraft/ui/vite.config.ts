@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import path from 'path';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [vue()],
   resolve: {
     alias: {
@@ -36,7 +36,8 @@ export default defineConfig({
   },
   // Built assets are served by FastAPI from cutcraft/ui/dist under /static/dist/
   // (see api/app.py index + NoCacheStatic mount) — same-origin, single `cutcraft serve`.
-  base: '/static/dist/',
+  // Dev server stays at `/` so routes/proxy work unchanged.
+  base: command === 'build' ? '/static/dist/' : '/',
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -55,4 +56,4 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     setupFiles: ['./src/setupTests.ts'],
   },
-});
+}));

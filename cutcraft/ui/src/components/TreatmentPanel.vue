@@ -49,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, watch } from 'vue';
 import { useStore } from '../store';
 
 const store = useStore();
@@ -69,9 +69,7 @@ const treatment = ref({
 
 const original = ref<Record<string, any> | null>(null);
 
-onMounted(async () => {
-  await load();
-});
+watch(() => S.pid, () => { if (S.pid) load(); }, { immediate: true });
 
 async function load() {
   loading.value = true;

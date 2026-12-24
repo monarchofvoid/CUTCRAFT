@@ -74,7 +74,19 @@ const scopeLabel = computed(() => {
 });
 
 const text = ref('');
+const lastInstruction = ref('');
 const autonomy = ref('auto');
+
+// Real ScopeRef tags from the current selection (validated server-side in intent/scope.py).
+function currentTags(): any[] {
+  const sel = S.sel;
+  if (!sel) return [];
+  if (sel.type === 'clip') return [{ kind: 'clip', clip_ids: [sel.id] }];
+  if (sel.type === 'sound') return [{ kind: 'element', element_type: 'sound', element_id: sel.id }];
+  if (sel.type === 'overlay') return [{ kind: 'element', element_type: 'overlay', element_id: sel.id }];
+  if (sel.type === 'captions') return [{ kind: 'track', track: 'captions' }];
+  return [];
+}
 const proposals = ref<any[]>([]);
 const intent = ref<any>(null);
 const loading = ref(false);
@@ -86,7 +98,8 @@ const instruct = async () => {
   error.value = null;
   proposals.value = [];
   try {
-    const result = await store.instruct(text.value, [], autonomy.value as any);
+    lastInstruction.value = text.value;
+    const result = await store.instruct(text.value, currentTags(), autonomy.value as any);
     intent.value = result.intent || null;
     proposals.value = result.proposals || result.diff || [];
     text.value = '';
@@ -98,11 +111,12 @@ const instruct = async () => {
 };
 
 const reRoll = async () => {
-  if (!S.pid || !text.value.trim()) return;
+  const base = lastInstruction.value || text.value.trim();
+  if (!S.pid || !base) return;
   loading.value = true;
   error.value = null;
   try {
-    const result = await store.instruct(text.value + ' (alternative)', [], autonomy.value as any);
+    const result = await store.instruct(base, currentTags(), autonomy.value as any);
     proposals.value = result.proposals || result.diff || [];
   } catch (e: any) {
     error.value = e?.message || 'Re-roll failed';
@@ -128,14 +142,16 @@ const reject = (i: number) => {
 
 const applyAll = async () => {
   if (!S.pid) return;
+  const failed: any[] = [];
   for (const p of proposals.value) {
     try {
       await store.applyOp(p.tool || 'apply_proposal', { ...p.params, accept: true });
     } catch {
-      // continue on individual failures
+      failed.push(p);
     }
   }
-  proposals.value = [];
+  proposals.value = failed;
+  if (failed.length) error.value = `${failed.length} proposal${failed.length === 1 ? '' : 's'} could not be applied and ${failed.length === 1 ? 'was' : 'were'} kept below.`;
 };
 
 const openTreatment = () => {

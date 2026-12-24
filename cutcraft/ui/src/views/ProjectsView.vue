@@ -57,10 +57,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { useStore } from '../store';
 
 const store = useStore();
 const S = store;
+const router = useRouter();
 
 const projects = computed(() => S.projects);
 
@@ -72,7 +74,8 @@ async function createProject() {
   const name = prompt('Project name', 'Untitled project');
   if (!name || !name.trim()) return;
   try {
-    await store.createProject(name.trim());
+    const created: any = await store.createProject(name.trim());
+    if (created?.id) router.push(`/projects/${created.id}`);
   } catch (e: any) {
     alert(e?.message || 'Failed to create project');
   }
@@ -80,8 +83,8 @@ async function createProject() {
 
 function openProject(project: any) {
   store.pid = project.id;
-  store.loadProject();
-  window.router.push(`/projects/${project.id}`);
+  store.loadProject().catch(() => { /* EditorView reloads by route param */ });
+  router.push(`/projects/${project.id}`);
 }
 
 function pickFile() {

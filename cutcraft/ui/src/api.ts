@@ -293,14 +293,14 @@ export async function apiRemoveLock(pid: string, lid: string) {
 
 export async function apiRunControl(rid: string, action: 'pause' | 'resume' | 'cancel') {
   return apiRequest<{ ok: boolean; result?: any }>(
-    `/api/runs/${rid}/${action}`,
+    `/runs/${rid}/${action}`,
     { method: 'POST' }
   );
 }
 
 export async function apiTaskAction(rid: string, tid: string, action: 'skip' | 'retry' | 'approve' | 'reject' | 'revert') {
   return apiRequest<{ ok: boolean; result?: any }>(
-    `/api/runs/${rid}/tasks/${tid}/${action}`,
+    `/runs/${rid}/tasks/${tid}/${action}`,
     { method: 'POST' }
   );
 }
@@ -362,7 +362,7 @@ export async function apiGetRenders(pid: string) {
 }
 
 export async function apiEventsStream(rid: string, after: number = 0) {
-  const res = await fetch(`${API_BASE}/api/runs/${rid}/events?after=${after}`, {
+  const res = await fetch(`${API_BASE}/runs/${rid}/events?after=${after}`, {
     headers: { Accept: 'text/event-stream' },
   });
   if (!res.ok) throw new Error(`SSE failed: ${res.status}`);

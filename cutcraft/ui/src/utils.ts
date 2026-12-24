@@ -154,3 +154,9 @@ export function placedAt(placed: any[], t: number) {
 }
 
 export const tlToSrc = (it: any, t: number) => it.clip.src_in_ms + (t - it.start) * it.clip.speed;
+
+// Map a source-file time (e.g. a transcript word start) to timeline time via the placed clip that contains it.
+export function wordTimelineMs(placed: any[], assetId: string, srcMs: number): number | null {
+  const it = placed.find((x: any) => x.clip.asset_id === assetId && srcMs >= x.clip.src_in_ms && srcMs < x.clip.src_out_ms);
+  return it ? it.start + (srcMs - it.clip.src_in_ms) / it.clip.speed : null;
+}

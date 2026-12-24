@@ -131,3 +131,20 @@ describe('snapMs', () => {
     expect(snapMs(975)).toBe(1000);
   });
 });
+
+describe('wordTimelineMs', () => {
+  const placed = [
+    { clip: { asset_id: 'a1', src_in_ms: 1000, src_out_ms: 5000, speed: 2 }, i: 0, start: 2000, end: 4000, ov: 0 },
+    { clip: { asset_id: 'a1', src_in_ms: 6000, src_out_ms: 8000, speed: 1 }, i: 1, start: 4000, end: 6000, ov: 0 },
+  ];
+  it('maps source time through speed', async () => {
+    const { wordTimelineMs } = await import('./utils');
+    expect(wordTimelineMs(placed, 'a1', 3000)).toBe(3000); // 2000 + (3000-1000)/2
+    expect(wordTimelineMs(placed, 'a1', 7000)).toBe(5000); // second clip 1x
+  });
+  it('returns null outside any placed clip', async () => {
+    const { wordTimelineMs } = await import('./utils');
+    expect(wordTimelineMs(placed, 'a1', 500)).toBeNull();
+    expect(wordTimelineMs(placed, 'other', 3000)).toBeNull();
+  });
+});

@@ -120,6 +120,29 @@ describe('startRender', () => {
   });
 });
 
+describe('trackJob', () => {
+  it('polls to done, reloads the project and clears the active job', async () => {
+    S.pid = 'p1';
+    vi.mocked(api.apiGetJob)
+      .mockResolvedValueOnce({ id: 'j1', status: 'running', stage: 'render', progress: 0.5 })
+      .mockResolvedValueOnce({ id: 'j1', status: 'done', stage: 'done', progress: 1, kind: 'render', result: { render: { kind: 'final' } } });
+    vi.mocked(api.apiGetProject).mockResolvedValue({ id: 'p1', name: 'T', assets: [], renders: [], jobs: [] });
+    vi.mocked(api.apiGetPlan).mockResolvedValue({
+      plan: { clips: [{ id: 'c9' }], sounds: [], overlays: [], locks: [] },
+      history: [],
+      checkpoints: [],
+      tools: [],
+      markers: [],
+    });
+
+    const j: any = await S.trackJob({ id: 'j1' });
+
+    expect(j.status).toBe('done');
+    expect(S.job).toBeNull();
+    expect(S.pd?.plan?.clips?.[0]?.id).toBe('c9');
+  });
+});
+
 describe('uploadSfx', () => {
   it('uploads an sfx asset by name', async () => {
     S.pid = 'p1';

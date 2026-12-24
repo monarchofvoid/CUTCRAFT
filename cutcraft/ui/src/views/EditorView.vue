@@ -59,7 +59,7 @@
           <span id="viewNote" class="small muted ml-2">{{ viewNote }}</span>
         </div>
         <div id="stageWrap" class="flex-1 flex items-center justify-center bg-black p-2">
-          <div id="stage" class="relative w-full h-full aspect-video bg-black overflow-hidden" :class="{ wide: aspect > 1.2 }">
+          <div id="stage" class="relative bg-black overflow-hidden mx-auto" :style="stageStyle">
             <video id="vA" class="on absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
             <video id="vB" class="absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
             <video id="vR" class="absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
@@ -111,7 +111,7 @@
      </div>
 
       <!-- Timeline -->
-      <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-red-500 flex-shrink-0" @mousedown="initSplitter"></div>
+      <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-red-500 flex-shrink-0"></div>
       <section id="timeline" aria-label="Timeline" class="flex flex-col flex-shrink-0 min-w-0 bg-dark-1 text-dktx" style="height: var(--tlh, 260px)">
         <TimelineCanvas :playing="Player.playing" />
       </section>
@@ -163,7 +163,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useStore } from '../store';
 import { apiSystem } from '../api';
 import { Player } from '../player';
@@ -233,15 +233,11 @@ const rightTabs: [('inspector' | 'direct' | 'queue' | 'treatment' | 'versions'),
   ['versions', 'Versions'],
 ];
 
-// Expose globals
-window.Player = Player;
-window.store = store;
-window.bus = bus;
-
 // Computed
 const latestRender = computed(() => {
-  const renders = S.project?.renders || [];
-  return renders.find((r: any) => r.kind === 'preview') || null;
+  const previews = (S.project?.renders || []).filter((r: any) => r.kind === 'preview');
+  if (!previews.length) return null;
+  return [...previews].sort((a: any, b: any) => (b.plan_revision ?? 0) - (a.plan_revision ?? 0))[0];
 });
 
 const renderUrl = computed(() => {
@@ -254,6 +250,16 @@ const jobStage = computed(() => S.job ? `${S.job.kind}: ${S.job.stage || 'queued
 const jobProgress = computed(() => S.job ? Math.round((S.job.progress || 0) * 100) : 0);
 
 const aspect = computed(() => S.project?.profile?.width / S.project?.profile?.height || 9 / 16);
+
+const stageStyle = computed(() => {
+  const p = S.project?.profile;
+  const w = p?.width || 9;
+  const h = p?.height || 16;
+  const ar = `${w} / ${h}`;
+  return w < h
+    ? { aspectRatio: ar, height: '100%', maxWidth: '100%', width: `min(100%, calc((100dvh - 430px) * ${w} / ${h}))` }
+    : { aspectRatio: ar, width: '100%', maxWidth: '100%', maxHeight: '100%' };
+});
 
 const viewNote = computed(() => {
   const p = S.pd?.plan || null;
@@ -274,7 +280,7 @@ const savedStatus = computed(() => {
 
 // Actions
 function goHome() {
-  if (window.router) window.router.push('/');
+  router.push('/');
 }
 
 function openRename() {
@@ -310,43 +316,43 @@ function startExport() {
 }
 
 async function pollJob(id: string) {
-  S.job = { id, status: 'queued', progress: 0, stage: '', message: '' };
-  const tick = async () => {
-    try {
-      const j = await store.getJob(id);
-      S.job = j;
-      if (['done', 'completed', 'failed', 'interrupted'].includes(j.status)) {
-        S.job = null;
-        if (j.status !== 'done' && j.status !== 'completed') toast(j.message || 'Job stopped', true);
-        else if (j.kind === 'render') {
-          const q = j.result?.qc;
-          const man = j.result?.render;
-          const kindR = man?.kind;
-          if (kindR === 'preview') { Player.setView('rendered'); }
-          if (man) {
-            exportResult.value = {
-              path: man.path || man.formats?.mp4?.path || null,
-              kind: man.kind,
-              width: man.width,
-              height: man.height,
-              qcStatus: q?.status || null,
-              loudnessI: man.loudness?.measured?.input_i ?? null,
-            };
-          }
-          toast(`${kindR === 'preview' ? 'Preview ready' : 'Final file ready'} - quality check: ${(q?.status || '').replace(/_/g, ' ')}`);
-        }
-        return;
-      }
-      setTimeout(tick, 800);
-    } catch (e: any) {
-      S.job = null;
-      toast(e.message, true);
+  try {
+    const j: any = await store.trackJob({ id });
+    if (!j) return;
+    if (j.status !== 'done' && j.status !== 'completed') {
+      toast(j.message || 'Job stopped', true);
+      return;
     }
-  };
-  tick();
+    if (j.kind === 'render') {
+      const q = j.result?.qc;
+      const man = j.result?.render;
+      const kindR = man?.kind;
+      if (kindR === 'preview') S.view = 'rendered';
+      if (man) {
+        exportResult.value = {
+          path: man.path || man.formats?.mp4?.path || null,
+          kind: man.kind,
+          width: man.width,
+          height: man.height,
+          qcStatus: q?.status || null,
+          loudnessI: man.loudness?.measured?.input_i ?? null,
+        };
+      }
+      toast(`${kindR === 'preview' ? 'Preview ready' : 'Final file ready'} - quality check: ${(q?.status || '').replace(/_/g, ' ')}`);
+    }
+  } catch (e: any) {
+    toast(e?.message || 'Job failed', true);
+  }
 }
 
+let splitterReady = false;
 function initSplitter() {
+  if (splitterReady) return;
+  splitterReady = true;
+  try {
+    const saved = localStorage.getItem('cc_tlh');
+    if (saved) document.documentElement.style.setProperty('--tlh', saved + 'px');
+  } catch { /* storage unavailable */ }
   const sp = document.getElementById('splitter');
   if (!sp) return;
   sp.addEventListener('pointerdown', (e) => {
@@ -368,8 +374,7 @@ function initSplitter() {
   });
 }
 
-function initKeys() {
-  window.addEventListener('keydown', (e: KeyboardEvent) => {
+function onKeyDown(e: KeyboardEvent) {
     const target = e.target as HTMLElement;
     const typing = ['TEXTAREA', 'SELECT'].includes(target.tagName) || (target.tagName === 'INPUT' && !['range', 'checkbox'].includes((target as HTMLInputElement).type));
     if (typing) return;
@@ -379,7 +384,10 @@ function initKeys() {
     else if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); store.undo(); }
     else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); store.redo(); }
     else if (k === 'escape') { e.preventDefault(); if (showExport.value) showExport.value = false; else S.setSel(null); }
-  });
+}
+
+function initKeys() {
+  window.addEventListener('keydown', onKeyDown);
 }
 
 // --- Monitor playback (Phase 3) ---
@@ -523,12 +531,14 @@ function playbackLoop(ts: number) {
 }
 
 const route = useRoute();
+const router = useRouter();
+let unsubTreatment: (() => void) | undefined;
 
 onMounted(async () => {
   initSplitter();
   initKeys();
   rafId = requestAnimationFrame(playbackLoop);
-  bus.on('open:treatment', () => { S.ui.inspectorTab = 'treatment'; });
+  unsubTreatment = bus.on('open:treatment', () => { S.ui.inspectorTab = 'treatment'; });
   const pid = route?.params?.pid as string | undefined;
   if (pid && pid !== S.pid) S.pid = pid;
   if (pid) {
@@ -545,14 +555,18 @@ onMounted(async () => {
       // system chips stay hidden if the endpoint is unavailable
     }
   }
+  // Resume tracking an unfinished job from before a refresh/navigation.
+  try {
+    const jobs: any[] = await S.getProjectJobs();
+    const active = (jobs || []).find((j: any) => ['queued', 'running'].includes(j.status));
+    if (active?.id) pollJob(active.id);
+  } catch { /* no job to resume */ }
 });
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', initKeys);
+  window.removeEventListener('keydown', onKeyDown);
+  unsubTreatment?.();
   cancelAnimationFrame(rafId);
   pauseAllVideos();
 });
-
-// Format helper exposed globally
-window.formatTime = formatTime;
 </script>
