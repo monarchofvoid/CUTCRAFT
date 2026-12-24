@@ -82,11 +82,14 @@ describe('applyOp', () => {
   it('updates plan and emits bus event', async () => {
     S.pid = 'p1';
     S.plan = { clips: [] };
+    S.pd = { project: null, plan: { clips: [] }, history: [], checkpoints: [] };
     vi.mocked(api.apiApplyOp).mockResolvedValue({ message: 'ok', warnings: [], plan: { clips: [{ id: 'c1' }] } });
 
     await S.applyOp('add_clip', { clip_id: 'c1' });
 
     expect(S.plan).toEqual({ clips: [{ id: 'c1' }] });
+    // Regression: components read pd.plan — it must stay in sync or edits look lost until reload
+    expect(S.pd?.plan).toEqual({ clips: [{ id: 'c1' }] });
     expect(vi.mocked(api.apiApplyOp).mock.calls[0]).toEqual(['p1', 'add_clip', { clip_id: 'c1' }]);
   });
 });

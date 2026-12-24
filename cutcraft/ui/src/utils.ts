@@ -112,6 +112,9 @@ export function snapMs(ms: number, exclude?: string): number {
 
 // Global state for timeline
 export let tlPlaced: any[] = [];
+export function setTlPlaced(v: any[]) {
+  tlPlaced = v;
+}
 const TL = { LABEL: 98, H: { ruler: 28, conf: 24, titles: 28, video: 60, dialog: 46, caps: 26, lane: 30 }, lanes: 1 };
 
 export { TL };

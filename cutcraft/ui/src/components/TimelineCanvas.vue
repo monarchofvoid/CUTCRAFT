@@ -20,6 +20,7 @@
               :class="{ sel: S.sel?.type === 'clip' && S.sel?.id === it.clip.id }"
               :style="{ left: xOf(it.start) + 'px', width: xOf(it.end - it.start) + 'px' }"
               :title="it.clip.role">
+              <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
               <span class="txt">{{ it.i + 1 }} · {{ it.clip.role }}</span>
             </div>
           </div>
@@ -31,6 +32,7 @@
               :data-type="'sound'" :data-id="s.id"
               :class="{ sel: S.sel?.type === 'sound' && S.sel?.id === s.id }"
               :style="{ left: xOf(s.start_ms) + 'px', width: Math.max(18, xOf(s.duration_ms)) + 'px' }">
+              <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
               <span class="txt">{{ s.kind }}</span>
             </div>
           </div>
@@ -42,6 +44,7 @@
               :data-type="'overlay'" :data-id="o.id"
               :class="{ sel: S.sel?.type === 'overlay' && S.sel?.id === o.id }"
               :style="{ left: xOf(o.start_ms) + 'px', width: Math.max(18, xOf(o.end_ms - o.start_ms)) + 'px' }">
+              <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
               <span class="txt">{{ o.text }}</span>
             </div>
           </div>
@@ -56,7 +59,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue';
 import { useStore } from '../store';
-import { layoutPlan, xOf, msOf, fmtT, TL } from '../utils';
+import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced } from '../utils';
 import { Player } from '../player';
 import { bus } from '../bus';
 
@@ -74,6 +77,10 @@ const placed = computed(() => {
   if (!p || !p.clips) return [];
   return layoutPlan(p);
 });
+
+watch(placed, (v) => setTlPlaced(v), { immediate: true });
+
+const assetById = computed(() => Object.fromEntries((S.project?.assets || []).map((a: any) => [a.asset_id, a])));
 
 const sounds = computed(() => S.pd?.plan?.sounds || []);
 const overlays = computed(() => S.pd?.plan?.overlays || []);
@@ -115,8 +122,156 @@ onMounted(() => {
     const type = it.dataset.type;
     const id = it.dataset.id;
     if (type && id) S.setSel({ type: type as any, id });
+    const edge = target?.closest('.edge') as HTMLElement | null;
+    startDrag(it, type || '', id || '', edge?.dataset.side || null, e);
+  });
+
+  root.addEventListener('dblclick', (e) => {
+    const it = (e.target as HTMLElement).closest('.it[data-type="overlay"]') as HTMLElement | null;
+    if (!it) return;
+    const o = overlays.value.find((x: any) => x.id === it.dataset.id);
+    if (!o) return;
+    const t = prompt('Title text', o.text);
+    if (t && t !== o.text) op('update_overlay', { overlay_id: o.id, text: t }).catch((err: any) => toast(err?.message || 'Update failed', true));
   });
 });
+
+// Drag engine: optimistic visuals during the drag, exactly one registry op on
+// release (server-authoritative). Esc cancels and restores styles.
+function startDrag(el: HTMLElement, type: string, id: string, side: string | null, downEv: PointerEvent) {
+  const plan = S.pd?.plan;
+  const origLeft = el.style.left;
+  const origWidth = el.style.width;
+  const origTransform = el.style.transform;
+  const x0 = downEv.clientX;
+  let started = false;
+  let cancelled = false;
+  let slot = -1;
+  let newStart = 0;
+  let newEnd = 0;
+  let newSrcIn = 0;
+  let newSrcOut = 0;
+  let newSrcInSnd = 0;
+
+  const clipIt = type === 'clip' ? placed.value.find((x: any) => x.clip.id === id) : null;
+  const snd = type === 'sound' ? plan?.sounds?.find((x: any) => x.id === id) : null;
+  const ov = type === 'overlay' ? plan?.overlays?.find((x: any) => x.id === id) : null;
+  if (!clipIt && !snd && !ov) return;
+
+  const line = document.getElementById('dropline');
+  const restore = () => {
+    el.style.left = origLeft;
+    el.style.width = origWidth;
+    el.style.transform = origTransform;
+    if (line) line.style.display = 'none';
+  };
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancelled = true; };
+  const cleanup = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('keydown', onKey);
+  };
+
+  function onMove(ev: PointerEvent) {
+    if (cancelled) return;
+    const dx = ev.clientX - x0;
+    if (!started && Math.abs(dx) < 4) return;
+    started = true;
+    const dMs = msOf(dx);
+    if (clipIt) {
+      const c = clipIt.clip;
+      if (side === 'l' || side === 'r') {
+        if (side === 'l') {
+          const tlNew = snapMs(clipIt.start + dMs, c.id);
+          newSrcIn = Math.max(0, Math.min(Math.round(c.src_in_ms + (tlNew - clipIt.start) * c.speed), c.src_out_ms - 100));
+          newSrcOut = c.src_out_ms;
+          const tlStart = clipIt.start + (newSrcIn - c.src_in_ms) / c.speed;
+          el.style.left = `${xOf(tlStart)}px`;
+          el.style.width = `${xOf(clipIt.end - tlStart)}px`;
+        } else {
+          const tlNew = snapMs(clipIt.end + dMs, c.id);
+          newSrcOut = Math.max(c.src_in_ms + 100, Math.round(c.src_in_ms + (tlNew - clipIt.start) * c.speed));
+          newSrcIn = c.src_in_ms;
+          const a = assetById.value[c.asset_id];
+          if (a?.duration_ms) newSrcOut = Math.min(newSrcOut, a.duration_ms);
+          el.style.width = `${xOf((newSrcOut - c.src_in_ms) / c.speed)}px`;
+        }
+      } else {
+        el.style.transform = `translateX(${dx}px)`;
+        const others = placed.value.filter((x: any) => x.clip.id !== c.id);
+        const center = xOf((clipIt.start + clipIt.end) / 2) + dx;
+        slot = others.filter((o: any) => xOf((o.start + o.end) / 2) < center).length;
+        const bx = slot === 0 ? 0 : xOf(others[slot - 1].end);
+        if (line) { line.style.display = 'block'; line.style.left = `${TL.LABEL + bx}px`; }
+      }
+    } else if (snd) {
+      const st0 = snd.start_ms;
+      const du0 = snd.duration_ms;
+      if (!side) {
+        newStart = Math.max(0, Math.round(snapMs(st0 + dMs, snd.id)));
+        el.style.left = `${xOf(newStart)}px`;
+      } else if (side === 'r') {
+        newEnd = Math.max(st0 + 100, Math.round(snapMs(st0 + du0 + dMs, snd.id)));
+        el.style.width = `${Math.max(18, xOf(newEnd - st0))}px`;
+      } else {
+        newStart = Math.max(0, Math.min(Math.round(snapMs(st0 + dMs, snd.id)), st0 + du0 - 100));
+        newSrcInSnd = Math.max(0, snd.src_in_ms + (newStart - st0));
+        el.style.left = `${xOf(newStart)}px`;
+        el.style.width = `${Math.max(18, xOf(st0 + du0 - newStart))}px`;
+      }
+    } else if (ov) {
+      const st0 = ov.start_ms;
+      const en0 = ov.end_ms;
+      if (!side) {
+        newStart = Math.max(0, Math.round(snapMs(st0 + dMs, ov.id)));
+        newEnd = newStart + (en0 - st0);
+        el.style.left = `${xOf(newStart)}px`;
+      } else if (side === 'r') {
+        newEnd = Math.max(st0 + 100, Math.round(snapMs(en0 + dMs, ov.id)));
+        el.style.width = `${Math.max(18, xOf(newEnd - st0))}px`;
+      } else {
+        newStart = Math.max(0, Math.min(Math.round(snapMs(st0 + dMs, ov.id)), en0 - 100));
+        newEnd = en0;
+        el.style.left = `${xOf(newStart)}px`;
+        el.style.width = `${Math.max(18, xOf(en0 - newStart))}px`;
+      }
+    }
+  }
+
+  async function onUp() {
+    cleanup();
+    if (line) line.style.display = 'none';
+    if (!started || cancelled) { restore(); return; }
+    el.style.transform = origTransform;
+    try {
+      if (clipIt) {
+        const c = clipIt.clip;
+        if (side === 'l' && newSrcIn !== c.src_in_ms) await op('trim_clip', { clip_id: c.id, src_in_ms: newSrcIn });
+        else if (side === 'r' && newSrcOut !== c.src_out_ms) await op('trim_clip', { clip_id: c.id, src_out_ms: newSrcOut });
+        else if (!side && slot >= 0 && slot !== clipIt.i) await op('move_clip', { clip_id: c.id, to_index: slot });
+        else restore();
+      } else if (snd) {
+        if (!side && newStart !== snd.start_ms) await op('update_sound', { sound_id: snd.id, start_ms: newStart });
+        else if (side === 'r') await op('update_sound', { sound_id: snd.id, duration_ms: Math.max(100, newEnd - snd.start_ms) });
+        else if (side === 'l') await op('update_sound', { sound_id: snd.id, start_ms: newStart, duration_ms: Math.max(100, snd.start_ms + snd.duration_ms - newStart), src_in_ms: newSrcInSnd });
+        else restore();
+      } else if (ov) {
+        if (!side && newStart !== ov.start_ms) await op('update_overlay', { overlay_id: ov.id, start_ms: newStart, end_ms: newEnd });
+        else if (side === 'r') await op('update_overlay', { overlay_id: ov.id, end_ms: newEnd });
+        else if (side === 'l') await op('update_overlay', { overlay_id: ov.id, start_ms: newStart, end_ms: newEnd });
+        else restore();
+      }
+    } catch (e: any) {
+      toast(e?.message || 'Edit failed', true);
+      restore();
+      S.loadProject().catch(() => { /* plan refresh best-effort */ });
+    }
+  }
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('keydown', onKey);
+}
 
 bus.on('plan', () => {
   // Re-render triggered by store change (computed in template)

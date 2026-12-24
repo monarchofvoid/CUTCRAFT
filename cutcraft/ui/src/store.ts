@@ -107,23 +107,36 @@ export const useStore = defineStore('cutcraft', {
       return { project: proj, analysis: this.analysis, plan: this.plan };
     },
 
+    // Components read the plan through `pd` (plan-data bundle); keep it in sync
+    // with `plan` after every mutation or the UI shows stale state until reload.
+    _syncPlan(result: any) {
+      this.plan = result.plan;
+      if (this.pd) {
+        this.pd = {
+          ...this.pd,
+          plan: result.plan,
+          history: result.history || this.pd.history,
+          checkpoints: result.checkpoints || this.pd.checkpoints,
+        };
+      }
+    },
     async applyOp(tool: string, params: any) {
       if (!this.pid) throw new Error('No project open');
       const result = await apiApplyOp(this.pid, tool, params);
-      this.plan = result.plan;
+      this._syncPlan(result);
       bus.emit('plan', { tool });
       return result;
     },
     async undo() {
       if (!this.pid) return;
       const result = await apiUndo(this.pid);
-      this.plan = result.plan;
+      this._syncPlan(result);
       bus.emit('plan', { undo: true });
     },
     async redo() {
       if (!this.pid) return;
       const result = await apiRedo(this.pid);
-      this.plan = result.plan;
+      this._syncPlan(result);
       bus.emit('plan', { redo: true });
     },
 
