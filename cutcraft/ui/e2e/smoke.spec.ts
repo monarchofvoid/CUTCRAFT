@@ -22,6 +22,13 @@ test('projects -> editor -> select clip -> play -> export dialog', async ({ page
   await clip.click();
   await expect(page.locator('#inspBody')).toContainText('Timing');
 
+  // If the opened project has no built proxy yet, build it via the Media tab button.
+  const buildPreview = page.getByRole('button', { name: 'Build preview' });
+  if (await buildPreview.isVisible().catch(() => false)) {
+    await buildPreview.click();
+    await expect(buildPreview).toBeHidden({ timeout: 120_000 });
+  }
+
   // Playback actually runs (video element unpaused)
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.waitForFunction(() => {

@@ -5,7 +5,7 @@
       <input type="file" id="file" accept="video/*" multiple class="hidden" @change="onFileChange" />
       <button class="ghost sm" @click="pickFile">Add video</button>
     </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+    <div class="grid grid-cols-1 gap-2">
       <div v-for="a in assets" :key="a.asset_id" class="glass-card flex items-center gap-2 p-2 border border-line rounded cursor-pointer" draggable="true" @click="selectAsset(a)" @dragstart="onCardDrag($event, a)">
         <img v-if="a.thumb_path" :src="`/media/${S.pid}/${a.thumb_path}`" class="w-10 h-6 object-cover rounded flex-shrink-0" :alt="a.original_filename" />
         <div v-else class="w-10 h-6 rounded flex items-center justify-center text-xs flex-shrink-0" style="background: var(--bg-0); color: var(--text)">

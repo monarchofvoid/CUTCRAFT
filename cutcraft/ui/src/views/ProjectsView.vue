@@ -1,6 +1,6 @@
 <template>
-  <div class="h-full flex flex-col p-4 overflow-y-auto">
-    <div class="home-head flex items-center justify-between mb-4 gap-3 flex-wrap">
+  <div class="h-full flex flex-col min-h-0 p-4">
+    <div class="home-head flex items-center justify-between mb-4 gap-3 flex-wrap flex-shrink-0">
       <div class="flex items-center gap-3">
         <CutCraftMark :size="30" />
         <div>
@@ -35,52 +35,34 @@
       </div>
     </div>
 
-    <div v-if="loading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-busy="true">
-      <div v-for="i in 6" :key="i" class="card">
-        <span class="sk block w-full" style="height: 84px" />
-        <span class="sk block w-2/3 mt-3" style="height: 12px" />
-        <span class="sk block w-1/3 mt-2" style="height: 12px" />
+    <div id="projectsScroll" class="flex-1 min-h-0 overflow-y-auto pr-1 pb-6">
+      <div v-if="loading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" aria-busy="true">
+        <div v-for="i in 8" :key="i" class="card">
+          <span class="sk block w-full" style="height: 120px" />
+          <span class="sk block w-2/3 mt-3" style="height: 12px" />
+          <span class="sk block w-1/3 mt-2" style="height: 12px" />
+        </div>
       </div>
-    </div>
 
-    <div id="homeGrid" v-else class="home-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 content-start">
-      <div v-for="project in filtered" :key="project.id" class="glass-card rounded-[10px] border border-line p-3" @click="openProject(project)">
-        <div class="flex items-center gap-2 mb-2">
-          <div class="w-8 h-6 rounded flex items-center justify-center" style="background: var(--glass-inset)">
-            <span class="text-xs">{{ project.footage || 0 }}</span>
-          </div>
-          <template v-if="renamingId === project.id">
-            <input v-model="renameText" class="input text-xs flex-1" aria-label="Project name" @click.stop @keydown.enter="saveRename(project)" @keydown.esc="renamingId = null" />
-          </template>
-          <span v-else class="text-xs font-medium truncate">{{ project.name }}</span>
+      <div id="homeGrid" v-else>
+        <div v-if="filtered.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 content-start">
+          <ProjectCard
+            v-for="project in filtered"
+            :key="project.id"
+            :project="project"
+            @open="openProject"
+            @duplicate="duplicateProject"
+            @rename="renameProjectAction"
+            @delete="deleteProjectAction"
+          />
         </div>
-        <div class="flex justify-between text-xs mt-1" style="color: var(--text-mute)">
-          <span>{{ fmtMs(project.footage_ms || 0) }}</span>
-          <span>{{ project.footage || 0 }} footage, {{ project.clips || 0 }} clip{{ project.clips !== 1 ? 's' : '' }}</span>
+        <div v-if="filtered.length === 0 && projects.length === 0" class="empty p-8 text-center mt-4">
+          <p style="color: var(--text-mute)">No projects yet. Create one and add your footage.</p>
+          <button class="mark sm mt-4" @click="openCreate">Create project</button>
         </div>
-        <div class="mt-2 flex gap-2 flex-wrap">
-          <template v-if="renamingId === project.id">
-            <button class="mark sm flex-1" @click.stop="saveRename(project)">Save name</button>
-            <button class="ghost sm flex-1" @click.stop="renamingId = null">Cancel</button>
-          </template>
-          <template v-else-if="deleteArmedId === project.id">
-            <button class="ghost sm danger flex-1" @click.stop="confirmDelete(project)">Confirm delete</button>
-            <button class="ghost sm flex-1" @click.stop="deleteArmedId = null">Keep</button>
-          </template>
-          <template v-else>
-            <button class="ghost sm flex-1" @click.stop="openProject(project)">Open</button>
-            <button class="ghost sm flex-1" @click.stop="duplicateProject(project)">Duplicate</button>
-            <button class="ghost sm" @click.stop="startRename(project)">Rename</button>
-            <button class="ghost sm danger" @click.stop="deleteArmedId = project.id">Delete</button>
-          </template>
+        <div v-else-if="filtered.length === 0" class="empty p-8 text-center mt-4">
+          <p style="color: var(--text-mute)">No projects match “{{ query }}”.</p>
         </div>
-      </div>
-      <div v-if="filtered.length === 0 && projects.length === 0" class="empty p-8 text-center col-span-full">
-        <p style="color: var(--text-mute)">No projects yet. Create one and add your footage.</p>
-        <button class="mark sm mt-4" @click="openCreate">Create project</button>
-      </div>
-      <div v-else-if="filtered.length === 0" class="empty p-8 text-center col-span-full">
-        <p style="color: var(--text-mute)">No projects match “{{ query }}”.</p>
       </div>
     </div>
 
@@ -106,6 +88,7 @@ import { useRouter } from 'vue-router';
 import { useStore } from '../store';
 import { toast } from '../utils';
 import CutCraftMark from '../components/brand/CutCraftMark.vue';
+import ProjectCard from '../components/ProjectCard.vue';
 
 const store = useStore();
 const S = store;
@@ -119,9 +102,6 @@ const importing = ref(false);
 const showCreate = ref(false);
 const newName = ref('Untitled project');
 const creating = ref(false);
-const renamingId = ref<string | null>(null);
-const renameText = ref('');
-const deleteArmedId = ref<string | null>(null);
 
 const filtered = computed(() => {
   let list = [...S.projects];
@@ -167,7 +147,6 @@ async function confirmCreate() {
 }
 
 function openProject(project: any) {
-  if (renamingId.value === project.id || deleteArmedId.value === project.id) return;
   store.pid = project.id;
   store.loadProject().catch(() => { /* EditorView reloads by route param */ });
   router.push(`/projects/${project.id}`);
@@ -203,15 +182,7 @@ async function duplicateProject(project: any) {
   }
 }
 
-function startRename(project: any) {
-  renamingId.value = project.id;
-  renameText.value = project.name || '';
-}
-
-async function saveRename(project: any) {
-  const name = renameText.value.trim();
-  renamingId.value = null;
-  if (!name || name === project.name) return;
+async function renameProjectAction(name: string, project: any) {
   try {
     await store.renameProject(name, project.id);
     toast('Renamed');
@@ -220,20 +191,13 @@ async function saveRename(project: any) {
   }
 }
 
-async function confirmDelete(project: any) {
-  deleteArmedId.value = null;
+async function deleteProjectAction(project: any) {
   try {
     await store.deleteProject(project.id);
     toast('Project deleted');
   } catch (e: any) {
     toast(e?.message || 'Delete failed', true);
   }
-}
-
-function fmtMs(ms: number) {
-  if (!ms) return '0:00';
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 </script>
 

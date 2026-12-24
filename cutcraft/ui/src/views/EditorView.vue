@@ -47,7 +47,7 @@
     <div id="shell" class="flex-1 flex flex-col min-h-0 overflow-hidden" :style="{ '--left-w': leftW + 'px', '--right-w': rightW + 'px' }">
      <div class="flex flex-1 min-h-0 overflow-hidden">
       <!-- Left sidebar -->
-      <aside id="left" aria-label="Library" class="glass flex-shrink-0 border-r border-line flex flex-col min-w-0" :style="{ width: leftCollapsed ? '40px' : 'var(--left-w)' }">
+      <aside id="left" aria-label="Library" class="glass flex-shrink-0 border-r border-line flex flex-col min-w-0 min-h-0 overflow-hidden" :style="{ width: leftCollapsed ? '40px' : 'var(--left-w)' }">
         <button v-if="leftCollapsed" class="ghost sm mx-auto mt-2 px-2" title="Expand library" aria-label="Expand library" @click="toggleLeft"><PanelLeftOpen :size="16" /></button>
         <template v-if="!leftCollapsed">
           <div id="tabs" role="tablist" class="flex border-b border-line flex-shrink-0">
@@ -57,7 +57,7 @@
               @click="S.tab = k">{{ n }}</button>
             <button class="ghost sm px-1 flex-shrink-0" title="Collapse library" aria-label="Collapse library" @click="toggleLeft"><ChevronLeft :size="15" /></button>
           </div>
-          <div id="tabBody" class="flex-1 overflow-y-auto p-3">
+          <div id="tabBody" class="flex-1 min-h-0 overflow-y-auto p-3">
             <KeepAlive>
               <component :is="currentTabComponent" />
             </KeepAlive>
@@ -67,7 +67,7 @@
       <div v-if="!leftCollapsed" class="resize-handle" role="separator" aria-label="Resize library panel" @pointerdown="startResize('left', $event)"></div>
 
       <!-- Center: program monitor -->
-      <section id="center" aria-label="Monitor" class="flex-1 flex flex-col min-w-0 bg-dark-0 text-dktx">
+      <section id="center" aria-label="Monitor" class="flex-1 flex flex-col min-w-0 min-h-0 bg-dark-0 text-dktx">
         <div id="viewbar" class="flex items-center gap-2 px-2 py-1.5 bg-dark-1 border-b border-dark-3 flex-shrink-0">
           <div class="seg flex" role="group" aria-label="Preview type">
             <button id="vLive" class="ghost sm px-3" :class="{ 'on': S.view === 'live' }" @click="S.view = 'live'">Live preview</button>
@@ -103,7 +103,7 @@
 
       <div v-if="!rightCollapsed" class="resize-handle" role="separator" aria-label="Resize inspector panel" @pointerdown="startResize('right', $event)"></div>
       <!-- Right sidebar -->
-      <aside id="right" aria-label="Inspector and agents" class="glass flex-shrink-0 border-l border-line flex flex-col min-w-0" :style="{ width: rightCollapsed ? '40px' : 'var(--right-w)' }">
+      <aside id="right" aria-label="Inspector and agents" class="glass flex-shrink-0 border-l border-line flex flex-col min-w-0 min-h-0 overflow-hidden" :style="{ width: rightCollapsed ? '40px' : 'var(--right-w)' }">
         <button v-if="rightCollapsed" class="ghost sm mx-auto mt-2 px-2" title="Expand inspector" aria-label="Expand inspector" @click="toggleRight"><PanelRightOpen :size="16" /></button>
         <template v-if="!rightCollapsed">
         <div id="rtabs" role="tablist" class="flex border-b border-line flex-shrink-0 overflow-x-auto">
@@ -113,19 +113,19 @@
             @click="S.ui.inspectorTab = k">{{ n }}</button>
           <button class="ghost sm px-1 flex-shrink-0" title="Collapse inspector" aria-label="Collapse inspector" @click="toggleRight"><ChevronRight :size="15" /></button>
         </div>
-        <div id="inspBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'inspector'">
+        <div id="inspBody" class="flex-1 min-h-0 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'inspector'">
           <component :is="currentInspector" />
         </div>
-        <div id="directBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'direct'">
+        <div id="directBody" class="flex-1 min-h-0 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'direct'">
           <DirectView />
         </div>
-        <div id="queueBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'queue'">
+        <div id="queueBody" class="flex-1 min-h-0 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'queue'">
           <QueueView />
         </div>
-        <div id="treatmentBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'treatment'">
+        <div id="treatmentBody" class="flex-1 min-h-0 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'treatment'">
           <TreatmentPanel />
         </div>
-        <div id="versionsBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'versions'">
+        <div id="versionsBody" class="flex-1 min-h-0 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'versions'">
           <VersionsPanel />
         </div>
         </template>
@@ -146,7 +146,7 @@
           <button v-if="relayRun.status === 'paused'" class="ghost sm flex-shrink-0" @click="relayControl('resume')">Resume</button>
           <button v-if="!['completed', 'failed', 'cancelled'].includes(relayRun.status)" class="ghost sm danger flex-shrink-0" @click="relayControl('cancel')">Cancel</button>
         </div>
-        <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-b flex-shrink-0" style="border-color: var(--line)" aria-label="Timeline tools">
+        <div class="glass-bar flex flex-wrap items-center gap-2 px-2 py-1.5 border-b flex-shrink-0" style="border-color: var(--line)" aria-label="Timeline tools">
           <button class="ghost sm px-2 flex items-center gap-1" id="bPencil" title="Grease pencil (G)" :aria-pressed="pencilMode" :class="{ mark: pencilMode }" @click="pencilMode = !pencilMode"><Pencil :size="14" /> Mark</button>
           <button class="ghost sm px-2" id="bSplit" title="Split at playhead (S)" :disabled="!placedClips.length || S.isBusy" @click="Cmd.split()">Split</button>
           <button class="ghost sm px-2" id="bDup" title="Duplicate clip (Ctrl+D)" :disabled="S.sel?.type !== 'clip' || S.isBusy" @click="Cmd.duplicate()">Duplicate</button>
@@ -727,9 +727,10 @@ const mediaUrl = (rel?: string | null) => (rel && S.pid ? `/media/${S.pid}/${rel
 
 function clipSrc(it: any): string {
   const a = assetById.value[it.clip.asset_id];
-  // shortcut: browser <video> plays A+V from one file, so av_offset_ms (separate-track
-  // extraction offset used by the renderer) is ignored here; revisit if preview lip-sync drifts.
-  return a ? mediaUrl(a.proxy_path || a.relative_path) : '';
+  // Only proxies are servable (assets/originals/ is deliberately not in the backend
+  // SERVED whitelist); without a proxy the stage shows the build-preview note instead.
+  // av_offset_ms (separate-track extraction offset) is ignored for the same reason.
+  return a?.proxy_path ? mediaUrl(a.proxy_path) : '';
 }
 
 function syncVideo(v: HTMLVideoElement, srcMs: number, rate: number) {

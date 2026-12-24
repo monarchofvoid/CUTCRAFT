@@ -10,6 +10,11 @@
   --bg-3: #242424; /* cards, inputs */
   --bg-4: #2e2e2e; /* hover, popovers */
 
+  /* glass surfaces: translucent over the ambient bench glow (see body bg in index.css) */
+  --blur-panel: blur(16px) saturate(1.35);
+  --blur-pop: blur(20px) saturate(1.4);
+  --blur-soft: blur(8px) saturate(1.2);
+
   --line: rgba(255, 255, 255, 0.09);
   --line-strong: rgba(255, 255, 255, 0.18);
   --control-border: #7a7a7a; /* 3:1 or better on all surfaces */
@@ -61,9 +66,9 @@
 
   /* legacy aliases (existing templates/CSS) */
   --bench: var(--bg-1);
-  --glass: var(--bg-2);
-  --glass-2: var(--bg-3);
-  --glass-inset: var(--bg-0);
+  --glass: rgba(28, 28, 28, 0.58);
+  --glass-2: rgba(38, 38, 38, 0.66);
+  --glass-inset: rgba(13, 13, 13, 0.5);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --ink: var(--text);
   --mute: var(--text-mute);
@@ -92,6 +97,14 @@
   --agent-4: #8f9ac9;
   --agent-5: #62c7a8;
   --agent-6: #c98fa8;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: rgba(28, 28, 28, 0.96);
+    --glass-2: rgba(38, 38, 38, 0.97);
+    --glass-inset: rgba(13, 13, 13, 0.92);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -8,12 +8,17 @@
 
 @layer base {
   html {
+    height: 100%;
     -webkit-font-smoothing: antialiased;
     color-scheme: dark;
   }
 
   body {
-    background: var(--bench);
+    /* ambient bench glow under the glass — faint so colour judgement stays neutral */
+    background:
+      radial-gradient(900px 480px at 12% -10%, rgba(245, 197, 66, 0.07), transparent 62%),
+      radial-gradient(900px 520px at 88% 112%, rgba(98, 199, 217, 0.06), transparent 62%),
+      var(--bench);
     color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--t-13);
@@ -24,6 +29,8 @@
   }
 
   * { box-sizing: border-box; }
+
+  #app { height: 100%; }
 
   [hidden] { display: none !important; }
 
@@ -41,7 +48,9 @@
   button, select, input, textarea { font: inherit; color: inherit; }
 
   button {
-    background: var(--glass-2);
+    background: rgba(255, 255, 255, 0.055);
+    -webkit-backdrop-filter: var(--blur-soft);
+    backdrop-filter: var(--blur-soft);
     border: 1px solid var(--control-border);
     border-radius: var(--radius-card);
     color: var(--text);
@@ -57,7 +66,9 @@
   button:disabled { opacity: 0.4; cursor: not-allowed; }
 
   button.ghost {
-    background: transparent;
+    background: rgba(255, 255, 255, 0.03);
+    -webkit-backdrop-filter: var(--blur-soft);
+    backdrop-filter: var(--blur-soft);
     border-color: var(--line);
     color: var(--text);
   }
@@ -67,7 +78,9 @@
   }
 
   button.mark {
-    background: var(--accent);
+    background: color-mix(in srgb, var(--accent) 90%, transparent);
+    -webkit-backdrop-filter: var(--blur-soft);
+    backdrop-filter: var(--blur-soft);
     border-color: var(--accent);
     color: var(--on-you);
     box-shadow: var(--glass-highlight);
@@ -138,14 +151,20 @@
   /* --- glass surfaces --- */
   .glass, .glass-bar {
     background: var(--glass);
+    -webkit-backdrop-filter: var(--blur-panel);
+    backdrop-filter: var(--blur-panel);
     box-shadow: var(--glass-highlight);
   }
   .glass-2 {
     background: var(--glass-2);
+    -webkit-backdrop-filter: var(--blur-pop);
+    backdrop-filter: var(--blur-pop);
     box-shadow: var(--glass-highlight), var(--shadow-pop);
   }
   .glass-card {
     background: var(--glass-2);
+    -webkit-backdrop-filter: blur(12px) saturate(1.25);
+    backdrop-filter: blur(12px) saturate(1.25);
     box-shadow: var(--glass-highlight);
   }
   .glass-card:hover { border-color: var(--line-strong); }
@@ -179,6 +198,8 @@
 
   .chip {
     background: var(--glass-inset);
+    -webkit-backdrop-filter: var(--blur-soft);
+    backdrop-filter: var(--blur-soft);
     border: 1px solid var(--line);
     border-radius: 999px;
     color: var(--text-mute);
@@ -305,6 +326,8 @@
  * resting appearance here so className overwrites there cannot unstyle them. */
 #toast {
   background: var(--glass-2);
+  -webkit-backdrop-filter: var(--blur-panel);
+  backdrop-filter: var(--blur-panel);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-highlight), 0 8px 32px rgba(0, 0, 0, 0.45);
@@ -332,6 +355,13 @@
   pointer-events: none;
   position: fixed;
   z-index: 100;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-bar, .glass-2, .glass-card, .chip, button, button.ghost, button.mark, #toast {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 /* narrow-viewport drawers (spec §9) */
