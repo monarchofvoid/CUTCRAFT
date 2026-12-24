@@ -95,16 +95,16 @@
         <div id="inspBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'inspector'">
           <component :is="currentInspector" />
         </div>
-        <div id="directBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'direct'" hidden>
+        <div id="directBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'direct'">
           <DirectView />
         </div>
-        <div id="queueBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'queue'" hidden>
+        <div id="queueBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'queue'">
           <QueueView />
         </div>
-        <div id="treatmentBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'treatment'" hidden>
+        <div id="treatmentBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'treatment'">
           <TreatmentPanel />
         </div>
-        <div id="versionsBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'versions'" hidden>
+        <div id="versionsBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'versions'">
           <VersionsPanel />
         </div>
       </aside>
