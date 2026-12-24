@@ -155,7 +155,7 @@ export async function apiRevise(pid: string, body: { feedback: string }) {
   });
 }
 
-export async function apiRender(pid: string, body: { kind: 'preview' | 'final'; start_ms?: number; end_ms?: number }) {
+export async function apiRender(pid: string, body: { kind: 'preview' | 'final'; platform?: string | null; start_ms?: number; end_ms?: number }) {
   return apiRequest<{ job: any }>(`/projects/${pid}/render`, {
     method: 'POST',
     json: body,

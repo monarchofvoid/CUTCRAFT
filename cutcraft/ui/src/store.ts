@@ -152,9 +152,9 @@ export const useStore = defineStore('cutcraft', {
       return result;
     },
 
-    async startRender(kind: 'preview' | 'final' = 'preview', startMs?: number, endMs?: number) {
+    async startRender(kind: 'preview' | 'final' = 'preview', startMs?: number, endMs?: number, platform?: string | null) {
       if (!this.pid) return;
-      const result = await apiRender(this.pid, { kind, start_ms: startMs, end_ms: endMs });
+      const result = await apiRender(this.pid, { kind, platform: platform ?? null, start_ms: startMs, end_ms: endMs });
       return result;
     },
 

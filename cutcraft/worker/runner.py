@@ -65,10 +65,11 @@ class JobRunner:
         plan = project.plan_v3()
         if plan is None:
             raise ValueError("nothing to render yet")
-        kind = "final" if params.get("kind") == "final" else "preview"
+        platform = params.get("platform") or None
+        kind = "final" if platform or params.get("kind") == "final" else "preview"
         start = int(params.get("start_ms") or 0)
         end = int(params["end_ms"]) if params.get("end_ms") is not None else None
-        man = render(project, plan, kind, lambda f: prog("render", f * 0.9, f"encoding {kind}"), start_ms=start, end_ms=end)
+        man = render(project, plan, kind, lambda f: prog("render", f * 0.9, f"encoding {kind}"), start_ms=start, end_ms=end, platform=platform)
         if not man["full"]:
             return {"render": man, "qc": None}  # a range has no plan-length contract to check
         prog("qc", 0.93, "running quality checks")

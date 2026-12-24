@@ -4,6 +4,7 @@
 
     <!-- Scoped prompt -->
     <div class="mb-3">
+      <div class="mb-2"><span class="chip" :title="`Instructions apply to: ${scopeLabel}`">{{ scopeLabel }}</span></div>
       <label class="text-xs block mb-1">Instruction</label>
       <textarea v-model="text" rows="3" class="input text-xs w-full" placeholder="e.g. &quot;Cut out the breaths&quot; or &quot;Make it more energetic&quot;"></textarea>
       <div class="flex items-center gap-2 mt-1">
@@ -57,12 +58,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { useStore } from '../store';
 import { bus } from '../bus';
+import { Player } from '../player';
+import { fmtT } from '../utils';
 
 const store = useStore();
 const S = store;
+
+const scopeLabel = computed(() => {
+  const sel = S.sel;
+  if (sel) return `Scope: ${sel.type} · ${sel.id}`;
+  return `Scope: playhead ${fmtT(Player.t)}`;
+});
 
 const text = ref('');
 const autonomy = ref('auto');

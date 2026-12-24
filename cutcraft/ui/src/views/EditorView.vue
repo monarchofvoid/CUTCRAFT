@@ -26,7 +26,7 @@
         </template>
       </div>
       <button id="rPrev" class="ghost sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('preview')">Render preview</button>
-      <button id="rFinal" class="mark sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('final')">Export final MP4</button>
+      <button id="rFinal" class="mark sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true">Export final MP4</button>
       <a v-if="renderUrl" id="dl" class="ghostbtn" :href="renderUrl" download>Download MP4</a>
       <div id="topjob" class="topjob" :hidden="!jobActive">
         <span id="topjobTxt">{{ jobStage }}</span>
@@ -118,12 +118,51 @@
     </div>
 
     <div id="dragTip"></div>
-    <div id="toast" role="status" aria-live="polite" class="fixed top-16 left-1/2 -translate-x-1/2 px-4 py-2 rounded bg-ink text-white text-sm z-50 hidden"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <!-- Export dialog -->
+    <div v-if="showExport" class="fixed inset-0 z-50 flex items-center justify-center" style="background: rgba(0,0,0,0.55)" @click.self="showExport = false">
+      <div class="glass-2 w-[440px] max-w-[92vw] rounded-[10px] border border-[var(--line-strong)] p-5" role="dialog" aria-modal="true" aria-label="Export">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base">Export</h3>
+          <button class="ghost sm" @click="showExport = false" aria-label="Close export dialog">Close</button>
+        </div>
+        <div class="space-y-2 mb-4" role="radiogroup" aria-label="Export preset">
+          <label v-for="p in exportPresets" :key="p.id" class="chk !m-0 flex items-start gap-2 rounded-[8px] border border-[var(--line)] p-2.5 cursor-pointer" :class="{ '!border-[var(--accent)]': exportPreset === p.id }">
+            <input type="radio" name="export-preset" :value="p.id" v-model="exportPreset" class="mt-0.5" />
+            <span>
+              <span class="block text-[13px] text-[var(--text)]">{{ p.label }}</span>
+              <span class="block text-xs" style="color: var(--text-mute)">{{ p.hint }}</span>
+            </span>
+          </label>
+        </div>
+        <div v-if="S.job?.kind === 'render'" class="mb-4">
+          <div class="text-xs mb-1" style="color: var(--text-mute)">{{ jobStage }}</div>
+          <div class="bar"><i :style="{ width: jobProgress + '%' }"></i></div>
+        </div>
+        <div v-if="exportResult" class="card mb-4 text-sm">
+          <div class="font-medium mb-1">Export ready</div>
+          <div class="text-xs" style="color: var(--text-mute)">
+            {{ exportResult.kind }}<span v-if="exportResult.width"> · {{ exportResult.width }}×{{ exportResult.height }}</span>
+            <span v-if="exportResult.loudnessI != null"> · loudness {{ exportResult.loudnessI }} LUFS</span>
+            <span v-if="exportResult.qcStatus"> · QC {{ String(exportResult.qcStatus).replace(/_/g, ' ') }}</span>
+          </div>
+          <div class="flex gap-2 mt-3">
+            <a v-if="exportResult.path" class="mark sm" :href="`/media/${S.pid}/${exportResult.path}`" download>Download MP4</a>
+            <a class="ghost sm" :href="`/api/projects/${S.pid}/bundle`" >Project bundle (.zip)</a>
+          </div>
+        </div>
+        <div class="flex gap-2 justify-end">
+          <button class="ghost sm" @click="showExport = false">Cancel</button>
+          <button class="mark sm" :disabled="!S.project || S.isBusy" @click="startExport" v-if="!exportResult">Start export</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from 'vue';
+import { computed, onMounted, onUnmounted, watch, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from '../store';
 import { apiSystem } from '../api';
@@ -243,15 +282,31 @@ function openRename() {
   if (name && name.trim()) toast('Rename coming soon', true);
 }
 
-async function startRender(kind: 'preview' | 'final') {
+const showExport = ref(false);
+const exportPreset = ref('final');
+const exportPresets = [
+  { id: 'final', label: 'Final — project spec', hint: 'Quality matched to the project profile' },
+  { id: 'shorts', label: 'Shorts (9:16)', hint: 'Vertical, high quality' },
+  { id: 'reels', label: 'Reels (9:16)', hint: 'Vertical, high quality' },
+  { id: 'tiktok', label: 'TikTok (9:16)', hint: 'Vertical, high quality' },
+  { id: 'long_form', label: 'Long form (16:9)', hint: 'Horizontal, high quality' },
+];
+const exportResult = ref<any>(null);
+
+async function startRender(kind: 'preview' | 'final', platform?: string | null) {
   if (!S.pid) return;
   try {
-    const r = (await store.startRender(kind)) as any;
+    const r = (await store.startRender(kind, undefined, undefined, platform ?? null)) as any;
     if (!r?.job) return;
     pollJob(r.job);
   } catch (e: any) {
     toast(e.message, true);
   }
+}
+
+function startExport() {
+  exportResult.value = null;
+  startRender('final', exportPreset.value === 'final' ? null : exportPreset.value);
 }
 
 async function pollJob(id: string) {
@@ -260,14 +315,25 @@ async function pollJob(id: string) {
     try {
       const j = await store.getJob(id);
       S.job = j;
-      if (['completed', 'failed', 'interrupted'].includes(j.status)) {
+      if (['done', 'completed', 'failed', 'interrupted'].includes(j.status)) {
         S.job = null;
-        if (j.status !== 'done') toast(j.message || 'Job stopped', true);
+        if (j.status !== 'done' && j.status !== 'completed') toast(j.message || 'Job stopped', true);
         else if (j.kind === 'render') {
           const q = j.result?.qc;
-          const kindR = j.result?.render?.kind;
+          const man = j.result?.render;
+          const kindR = man?.kind;
           if (kindR === 'preview') { Player.setView('rendered'); }
-          toast(`${kindR === 'final' ? 'Final file ready' : 'Preview ready'} - quality check: ${(q?.status || '').replace(/_/g, ' ')}`);
+          if (man) {
+            exportResult.value = {
+              path: man.path || man.formats?.mp4?.path || null,
+              kind: man.kind,
+              width: man.width,
+              height: man.height,
+              qcStatus: q?.status || null,
+              loudnessI: man.loudness?.measured?.input_i ?? null,
+            };
+          }
+          toast(`${kindR === 'preview' ? 'Preview ready' : 'Final file ready'} - quality check: ${(q?.status || '').replace(/_/g, ' ')}`);
         }
         return;
       }
@@ -312,7 +378,7 @@ function initKeys() {
     if (k === ' ') { e.preventDefault(); Player.toggle(); }
     else if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); store.undo(); }
     else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); store.redo(); }
-    else if (k === 'escape') { e.preventDefault(); S.setSel(null); }
+    else if (k === 'escape') { e.preventDefault(); if (showExport.value) showExport.value = false; else S.setSel(null); }
   });
 }
 

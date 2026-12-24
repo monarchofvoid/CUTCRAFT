@@ -22,6 +22,7 @@
               :title="it.clip.role">
               <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
               <span class="txt">{{ it.i + 1 }} · {{ it.clip.role }}</span>
+              <span v-if="it.clip.provenance?.actor === 'ai'" class="prov" :title="'AI: ' + (it.clip.provenance.agent || 'agent') + (it.clip.provenance.rationale ? ' — ' + it.clip.provenance.rationale : '')">AI</span>
             </div>
           </div>
         </div>
@@ -286,6 +287,7 @@ bus.on('plan', () => {
 .it { position: absolute; top: 2px; bottom: 2px; border-radius: 4px; background: #2f6f4f; color: #e8f3ec; font-size: 11px; overflow: hidden; cursor: pointer; }
 .it.sel { outline: 2px solid #d2402b; }
 .it .txt { display: block; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.it .prov { position: absolute; top: 3px; right: 5px; font-size: 9px; font-weight: 700; line-height: 1.4; padding: 0 5px; border-radius: 999px; background: var(--agent-1); color: #101312; z-index: 3; }
 .it.snd { background: #6b5a1f; }
 .it.ov { background: #33475f; }
 .tl-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 120px; color: #8f9a92; font-size: 13px; }

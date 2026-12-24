@@ -86,6 +86,7 @@ class ReviseBody(BaseModel):
 
 class RenderBody(BaseModel):
     kind: str = "preview"
+    platform: str | None = Field(default=None, pattern="^(shorts|reels|tiktok|long_form)$")
     start_ms: int = Field(default=0, ge=0)
     end_ms: int | None = Field(default=None, gt=0)
 
@@ -604,7 +605,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/projects/{pid}/render")
     def render_(pid: str, b: RenderBody) -> dict:
         _editable_plan(proj(pid))  # 409 if there is nothing to render (robust to v3-only projects)
-        return {"job": runner.submit(pid, "render", {"kind": b.kind, "start_ms": b.start_ms, "end_ms": b.end_ms})}
+        return {"job": runner.submit(pid, "render", {"kind": b.kind, "platform": b.platform, "start_ms": b.start_ms, "end_ms": b.end_ms})}
 
     @app.get("/api/jobs/{jid}")
     def job(jid: str) -> dict:

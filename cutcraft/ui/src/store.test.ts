@@ -116,7 +116,7 @@ describe('startRender', () => {
     vi.mocked(api.apiRender).mockResolvedValue({ job: { id: 'j1' } });
     const res = await S.startRender('preview');
     expect(res).toEqual({ job: { id: 'j1' } });
-    expect(vi.mocked(api.apiRender).mock.calls[0]).toEqual(['p1', { kind: 'preview', start_ms: undefined, end_ms: undefined }]);
+    expect(vi.mocked(api.apiRender).mock.calls[0]).toEqual(['p1', { kind: 'preview', platform: null, start_ms: undefined, end_ms: undefined }]);
   });
 });
 
