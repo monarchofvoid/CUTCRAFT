@@ -19,7 +19,7 @@ from ..core.timebase import clip_length_ms, plan_duration_ms
 from ..brain.playbooks import for_agent
 from ..media.contact_sheet import build_contact_sheet
 
-# R0.5 calibration bar (docs/BASELINE.md): auto-improve stays advisory until independent human agreement clears it.
+# R0.5 calibration bar: auto-improve stays advisory until independent human agreement clears it.
 CALIBRATION_BAR = {"min_kappa": 0.70, "min_raters": 3, "min_edits": 30}
 CALIBRATION_STATUS = "waived"   # R0.1 decision 6: no human editor panel available; auto-improve off
 
