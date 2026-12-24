@@ -53,6 +53,14 @@ Severity: **P1** blocks or strands the user · **P2** degrades the core loop · 
 ### 8. Dev-server base broke all routing after cutover — P2 · Fixed
 - `base: '/static/dist/'` applied to the dev server too, mounting the app under that prefix (404s on `/projects/...`). Base is now conditional: `/` in dev, `/static/dist/` for builds.
 
+### 24. Video appears stuck/frozen while captions and audio keep running — P1 · Fixed after report
+- **Report:** "the video is not even running properly in the editor, the captions are the audios are but the video is like stuck most of the time."
+- **Diagnosis (instrumented live playback):** the active `<video>` element advanced smoothly, but the monitor issued **2–3 corrective seeks per second** and `readyState` oscillated 4 → 1, so frames repeatedly froze while the rAF-driven timecode/captions marched on. Cause: `Player.t` was advanced by `requestAnimationFrame` dt and `syncVideo` seeked the element whenever drift exceeded 0.35 s (0.08 s while momentarily paused) — two clocks fighting, amplified by the paused-branch seek firing during buffering.
+- **Fix:** the active video element is now the master clock while playing (`Player.t` derives from its `currentTime`); corrective seeks only on >1.5 s drift, throttled to one per 800 ms and never while a seek is in flight; inactive A/B elements are paused on swap; on clip swap the element seeks once to the expected source position.
+- **Re-verified:** 0 seeks over 7 s of playback (was 18), smooth readyState-4 advance, clean A/B swap at clip boundaries with the inactive element paused, captions in sync, no console errors.
+
+Note: proxies are capped at 720p by the backend derive stage, so decode load was not the cause; assets without a proxy show the "Proxy not built yet" note and a black stage (by design — originals are not servable).
+
 ---
 
 ## Open issues

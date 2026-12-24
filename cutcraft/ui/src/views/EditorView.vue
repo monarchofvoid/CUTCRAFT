@@ -733,14 +733,23 @@ function clipSrc(it: any): string {
   return a?.proxy_path ? mediaUrl(a.proxy_path) : '';
 }
 
+let lastSeekAt = 0;
 function syncVideo(v: HTMLVideoElement, srcMs: number, rate: number) {
   const target = srcMs / 1000;
   if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
   const drift = Math.abs(v.currentTime - target);
-  if (drift > 0.35 || (v.paused && drift > 0.08)) {
+  const now = performance.now();
+  // While playing, the element is the master clock (see playbackLoop): only
+  // hard-resync on large drift, throttled, and never while a seek is in flight.
+  // Seeking on small drift every frame caused 2-3 seeks/sec and a frozen picture.
+  const shouldSeek = Player.playing
+    ? drift > 1.5 && now - lastSeekAt > 800
+    : drift > 0.08;
+  if (shouldSeek && !v.seeking) {
+    lastSeekAt = now;
     try { v.currentTime = target; } catch { /* seek before metadata loads */ }
   }
-  if (Player.playing && v.paused) v.play().catch(() => { /* autoplay policy / no src yet */ });
+  if (Player.playing && v.paused && !v.seeking) v.play().catch(() => { /* autoplay policy / no src yet */ });
   if (!Player.playing && !v.paused) v.pause();
 }
 
@@ -760,6 +769,8 @@ function syncMonitor() {
     if (src) {
       if (vR.dataset.src !== src) { vR.dataset.src = src; vR.src = src; }
       vR.classList.add('on'); vA?.classList.remove('on'); vB?.classList.remove('on');
+      if (vA && !vA.paused) vA.pause();
+      if (vB && !vB.paused) vB.pause();
       syncVideo(vR, Player.t, 1);
     }
   } else if ((vA || vB) && placedClips.value.length) {
@@ -771,9 +782,15 @@ function syncMonitor() {
       const target = it.i % 2 === 0 ? vA : vB;
       const other = it.i % 2 === 0 ? vB : vA;
       if (target) {
-        if (target.dataset.src !== src) { target.dataset.src = src; target.src = src; }
+        const expectedMs = it.clip.src_in_ms + (Player.t - it.start) * it.clip.speed;
+        if (target.dataset.src !== src) {
+          target.dataset.src = src; target.src = src;
+          try { target.currentTime = expectedMs / 1000; } catch { /* applies once metadata loads */ }
+        }
         target.classList.add('on'); other?.classList.remove('on'); vR?.classList.remove('on');
-        syncVideo(target, it.clip.src_in_ms + (Player.t - it.start) * it.clip.speed, it.clip.speed);
+        if (other && !other.paused) other.pause();
+        if (vR && !vR.paused) vR.pause();
+        syncVideo(target, expectedMs, it.clip.speed);
       }
       const next = placedClips.value[it.i + 1];
       if (next && other) {
@@ -830,19 +847,33 @@ let lastCapKey = '';
 let lastOvKey = '';
 
 let rafId = 0;
-let lastTs = 0;
 function playbackLoop(ts: number) {
   rafId = requestAnimationFrame(playbackLoop);
-  const dt = lastTs ? ts - lastTs : 0;
-  lastTs = ts;
+  void ts;
   if (Player.playing) {
-    const nt = Player.t + dt;
-    if (Player.total > 0 && nt >= Player.total) {
-      Player.setTime(Player.total);
-      Player.toggle();
-      pauseAllVideos();
-    } else {
-      Player.setTime(nt);
+    // The active <video> element is the master clock while playing: Player.t
+    // follows the element, never the other way round. Advancing Player.t by
+    // rAF dt fought the element clock and caused constant corrective seeks
+    // (2-3/sec), which froze the picture while audio/timecode marched on.
+    let nt: number | null = null;
+    if (S.view === 'rendered' && latestRender.value) {
+      const vR = vid('vR');
+      if (vR && !vR.paused && vR.readyState >= 2) nt = vR.currentTime * 1000;
+    } else if (placedClips.value.length) {
+      const it = placedAt(placedClips.value, Player.t);
+      const el = it ? vid(it.i % 2 === 0 ? 'vA' : 'vB') : null;
+      if (it && el && !el.paused && el.readyState >= 2) {
+        nt = it.start + (el.currentTime * 1000 - it.clip.src_in_ms) / it.clip.speed;
+      }
+    }
+    if (nt != null && Number.isFinite(nt)) {
+      if (Player.total > 0 && nt >= Player.total) {
+        Player.setTime(Player.total);
+        Player.toggle();
+        pauseAllVideos();
+      } else {
+        Player.setTime(Math.max(0, Math.min(nt, Player.total || nt)));
+      }
     }
   }
   syncMonitor();
