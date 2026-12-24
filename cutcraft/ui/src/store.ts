@@ -31,11 +31,13 @@ export const useStore = defineStore('cutcraft', {
 
     // Selection / scope
     sel: null as { type: 'clip' | 'sound' | 'bed' | 'overlay' | 'captions'; id: string } | null,
+    // Grease-pencil marks (UI-only until sent as instruct tags)
+    marks: [] as any[],
 
     // Job / repair
     job: null as any,
     log: [] as any[],
-    tab: 'media' as 'media' | 'transcript' | 'story' | 'sounds' | 'ai',
+    tab: 'media' as 'media' | 'transcript' | 'story' | 'sounds',
     pps: 36,        // pixels per second for timeline
     snap: true,
     view: 'live' as 'live' | 'rendered',
@@ -334,11 +336,18 @@ export const useStore = defineStore('cutcraft', {
     },
 
     // ----- helpers
-    setTab(tab: 'media' | 'transcript' | 'story' | 'sounds' | 'ai') { this.tab = tab; },
+    setTab(tab: 'media' | 'transcript' | 'story' | 'sounds') { this.tab = tab; },
     setPps(v: number) { this.pps = Math.max(6, Math.min(260, v)); },
     setSnap(v: boolean) { this.snap = v; },
     setView(v: 'live' | 'rendered') { this.view = v; },
     setSel(sel: { type: 'clip' | 'sound' | 'bed' | 'overlay' | 'captions'; id: string } | null) { this.sel = sel; },
+    addMark(mark: any) {
+      const id = mark.id || `mark-${Date.now()}-${this.marks.length}`;
+      this.marks = [...this.marks, { ...mark, id }];
+      return id;
+    },
+    removeMark(id: string) { this.marks = this.marks.filter((m: any) => m.id !== id); },
+    clearMarks() { this.marks = []; },
     setBusy(b: boolean) { this.busyOps = b ? this.busyOps + 1 : Math.max(0, this.busyOps - 1); },
     setBusyDelta(delta: number) { this.busyOps = Math.max(0, this.busyOps + delta); },
   },

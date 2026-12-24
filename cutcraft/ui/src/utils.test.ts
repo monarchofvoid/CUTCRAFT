@@ -132,6 +132,26 @@ describe('snapMs', () => {
   });
 });
 
+describe('marksToTags', () => {
+  it('converts grease-pencil marks to ScopeRef tags and drops invalid ones', async () => {
+    const { marksToTags } = await import('./utils');
+    expect(marksToTags([
+      { kind: 'time_range', start_ms: 12000.4, end_ms: 19000.6 },
+      { kind: 'clip', clip_id: 'c1' },
+      { kind: 'element', element_type: 'sound', element_id: 's1' },
+      { kind: 'track', track: 'captions' },
+      { kind: 'clip' },
+      { kind: 'nonsense' },
+    ])).toEqual([
+      { kind: 'time_range', start_ms: 12000, end_ms: 19001 },
+      { kind: 'clip', clip_ids: ['c1'] },
+      { kind: 'element', element_type: 'sound', element_id: 's1' },
+      { kind: 'track', track: 'captions' },
+    ]);
+    expect(marksToTags([])).toEqual([]);
+  });
+});
+
 describe('captionGroupsFor', () => {
   it('groups words by max_words and gaps, mapped through speed', async () => {
     const { captionGroupsFor } = await import('./utils');

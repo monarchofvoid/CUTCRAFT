@@ -1,32 +1,83 @@
 <template>
   <div class="h-full overflow-y-auto p-3">
-    <h3 class="text-sm font-serif font-bold mb-3">Direct &amp; QA</h3>
+    <h3 class="text-sm font-bold mb-3">Direct</h3>
 
-    <!-- Feedback / revision -->
+    <!-- Composer: scoped instruction (spec §6.1/§10 Direct) -->
     <div class="mb-4">
-      <label class="text-xs block mb-1">Feedback</label>
-      <textarea v-model="feedback" rows="3" class="input text-xs w-full" placeholder="What should change?"></textarea>
+      <div class="mb-2 flex flex-wrap gap-1 items-center">
+        <span class="chip" :title="`Instructions apply to: ${scopeLabel}`">{{ scopeLabel }}</span>
+        <span v-for="m in marks" :key="m.id" class="chip ok" :title="markTitle(m)">
+          {{ m.label }}
+          <button class="ml-1" aria-label="Remove mark" @click="removeMark(m.id)">×</button>
+        </span>
+      </div>
+      <label class="text-xs block mb-1" for="directText">Instruction</label>
+      <textarea id="directText" v-model="text" rows="3" class="input text-xs w-full" placeholder="Describe the change, e.g. “tighten this” with a mark above"></textarea>
+      <div class="flex items-center gap-2 mt-2">
+        <label class="text-xs" for="directAutonomy">Autonomy</label>
+        <select id="directAutonomy" v-model="autonomy" class="input text-xs w-36">
+          <option value="auto">Auto</option>
+          <option value="review_after">Review after</option>
+          <option value="review_before">Review before</option>
+        </select>
+      </div>
+      <div class="flex gap-2 mt-3">
+        <button class="mark sm" :disabled="!text.trim() || instructing" @click="instruct">{{ instructing ? 'Working…' : 'Apply instruction' }}</button>
+        <button class="ghost sm" :disabled="!lastInstruction || instructing" @click="reRoll">Re-roll</button>
+        <button class="ghost sm" @click="openStyle">Style →</button>
+      </div>
+    </div>
+
+    <!-- Proposals -->
+    <div v-if="proposals.length" class="mb-4">
+      <h4 class="text-xs font-medium mb-2" style="color: var(--text-mute)">Proposals</h4>
+      <div class="space-y-2">
+        <div v-for="(p, i) in proposals" :key="i" class="p-2 border rounded" style="border-color: var(--line); background: var(--glass-inset)">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-medium">{{ p.summary || 'Proposal' }}</span>
+            <span class="text-xs" style="color: var(--text-mute)">{{ p.confidence ? Math.round(p.confidence * 100) + '%' : '' }}</span>
+          </div>
+          <div class="text-xs mb-1" style="color: var(--text-mute)">{{ p.rationale || '' }}</div>
+          <div class="flex gap-1">
+            <button class="ghost sm text-xs flex-1" @click="accept(i)">Accept</button>
+            <button class="ghost sm text-xs flex-1 danger" @click="reject(i)">Reject</button>
+          </div>
+        </div>
+      </div>
+      <div class="mt-2 flex">
+        <button class="mark sm text-xs flex-1" @click="applyAll">Apply all</button>
+      </div>
+    </div>
+
+    <details v-if="intent" class="mb-4">
+      <summary>Developer details</summary>
+      <pre class="text-xs overflow-auto mt-1">{{ JSON.stringify(intent, null, 2) }}</pre>
+    </details>
+
+    <!-- Revision feedback -->
+    <div class="mb-4">
+      <label class="text-xs block mb-1" for="feedbackText">Revision feedback</label>
+      <textarea id="feedbackText" v-model="feedback" rows="3" class="input text-xs w-full" placeholder="What should change?"></textarea>
     </div>
     <div class="flex gap-2 mb-4">
-      <button class="mark sm" @click="revise">Request revision</button>
-      <button class="ghost sm" @click="openTreatment">Treatment &rarr;</button>
+      <button class="mark sm" :disabled="!feedback.trim() || loading" @click="revise">Request revision</button>
     </div>
 
     <!-- QA verdict -->
-    <div v-if="qa" class="mb-4 p-2 border border-line rounded bg-panel text-xs">
-      <h4 class="text-xs font-medium text-mute mb-1">QA verdict</h4>
-      <div class="flex gap-2 mb-1">
+    <div v-if="qa" class="mb-4 p-2 border rounded text-xs" style="border-color: var(--line); background: var(--glass-inset)">
+      <h4 class="text-xs font-medium mb-1" style="color: var(--text-mute)">QA verdict</h4>
+      <div class="flex gap-2 mb-1 items-center">
         <span class="badge" :class="qa.status === 'pass' ? 'ok' : qa.status === 'warn' ? 'warn' : 'bad'">
           {{ qa.status }}
         </span>
-        <span class="text-xs text-mute">{{ qa.checks_passed }} / {{ qa.checks_total }} checks</span>
+        <span style="color: var(--text-mute)">{{ qa.checks_passed }} / {{ qa.checks_total }} checks</span>
       </div>
       <p v-if="qa.status === 'warn'" class="mt-1">Ready, with checks to look at below.</p>
       <div v-if="Array.isArray(qa.details)" class="space-y-1 mt-2">
         <div v-for="(c, i) in qa.details" :key="i" class="flex items-center gap-2 flex-wrap">
           <span class="badge" :class="c.status === 'passed' || c.status === 'pass' ? 'ok' : c.status === 'warning' || c.status === 'warn' ? 'warn' : 'bad'">{{ c.status }}</span>
           <span class="font-medium">{{ c.name }}</span>
-          <span class="text-mute">{{ c.details }}</span>
+          <span style="color: var(--text-mute)">{{ c.details }}</span>
         </div>
       </div>
       <details class="mt-2">
@@ -37,37 +88,136 @@
 
     <!-- Requirements ledger -->
     <div v-if="ledger?.length" class="mb-4">
-      <h4 class="text-xs font-medium text-mute mb-2">Requirements ledger</h4>
+      <h4 class="text-xs font-medium mb-2" style="color: var(--text-mute)">Requirements</h4>
       <div class="space-y-1">
-        <div v-for="r in ledger" :key="r.id" class="p-2 border border-line rounded text-xs flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <span>{{ r.text }}</span>
-          </div>
+        <div v-for="r in ledger" :key="r.id" class="p-2 border rounded text-xs flex items-center justify-between" style="border-color: var(--line)">
+          <span>{{ r.text }}</span>
           <button class="ghost sm text-xs danger" @click="dropReq(r.id)">Drop</button>
         </div>
       </div>
     </div>
 
-    <div v-if="loading" class="text-mute text-xs text-center py-2">Working…</div>
-    <div v-if="error" class="p-2 border errbox text-xs mt-2">
+    <div v-if="loading || instructing" class="text-xs text-center py-2" style="color: var(--text-mute)">Working…</div>
+    <div v-if="error" class="errbox text-xs mt-2">
       {{ error }}
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, watch, computed } from 'vue';
 import { useStore } from '../store';
 import { bus } from '../bus';
+import { Player } from '../player';
+import { fmtT, marksToTags } from '../utils';
 
 const store = useStore();
 const S = store;
+
+const text = ref('');
+const lastInstruction = ref('');
+const autonomy = ref('auto');
+const proposals = ref<any[]>([]);
+const intent = ref<any>(null);
+const instructing = ref(false);
+
+const marks = computed(() => S.marks || []);
+
+const scopeLabel = computed(() => {
+  const sel = S.sel;
+  if (sel) return `Scope: ${sel.type} · ${sel.id}`;
+  return `Scope: playhead ${fmtT(Player.t)}`;
+});
+
+function markTitle(m: any) {
+  if (m.kind === 'time_range') return `${fmtT(m.start_ms)}–${fmtT(m.end_ms)}`;
+  return m.label || m.kind;
+}
+function removeMark(id: string) {
+  S.removeMark(id);
+}
+
+function currentTags(): any[] {
+  const tags = marksToTags(marks.value);
+  if (tags.length) return tags;
+  const sel = S.sel;
+  if (!sel) return [];
+  if (sel.type === 'clip') return [{ kind: 'clip', clip_ids: [sel.id] }];
+  if (sel.type === 'sound') return [{ kind: 'element', element_type: 'sound', element_id: sel.id }];
+  if (sel.type === 'overlay') return [{ kind: 'element', element_type: 'overlay', element_id: sel.id }];
+  if (sel.type === 'captions') return [{ kind: 'track', track: 'captions' }];
+  return [];
+}
 
 const feedback = ref('');
 const qa = ref<any>(null);
 const ledger = ref<any[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
+
+const instruct = async () => {
+  if (!S.pid || !text.value.trim()) return;
+  instructing.value = true;
+  error.value = null;
+  proposals.value = [];
+  try {
+    lastInstruction.value = text.value;
+    const result: any = await store.instruct(text.value, currentTags(), autonomy.value as any);
+    intent.value = result.intent || null;
+    proposals.value = result.proposals || result.diff || [];
+    text.value = '';
+    await loadLedger();
+  } catch (e: any) {
+    error.value = e?.message || 'Instruction failed';
+  } finally {
+    instructing.value = false;
+  }
+};
+
+const reRoll = async () => {
+  const base = lastInstruction.value || text.value.trim();
+  if (!S.pid || !base) return;
+  instructing.value = true;
+  error.value = null;
+  try {
+    const result: any = await store.instruct(base, currentTags(), autonomy.value as any);
+    intent.value = result.intent || null;
+    proposals.value = result.proposals || result.diff || [];
+  } catch (e: any) {
+    error.value = e?.message || 'Re-roll failed';
+  } finally {
+    instructing.value = false;
+  }
+};
+
+const accept = async (i: number) => {
+  const p = proposals.value[i];
+  if (!p || !S.pid) return;
+  try {
+    await store.applyOp(p.tool || 'apply_proposal', { ...p.params, accept: true });
+    proposals.value.splice(i, 1);
+  } catch (e: any) {
+    error.value = e?.message || 'Accept failed';
+  }
+};
+
+const reject = (i: number) => {
+  proposals.value.splice(i, 1);
+};
+
+const applyAll = async () => {
+  if (!S.pid) return;
+  const failed: any[] = [];
+  for (const p of proposals.value) {
+    try {
+      await store.applyOp(p.tool || 'apply_proposal', { ...p.params, accept: true });
+    } catch {
+      failed.push(p);
+    }
+  }
+  proposals.value = failed;
+  if (failed.length) error.value = `${failed.length} proposal${failed.length === 1 ? '' : 's'} could not be applied and ${failed.length === 1 ? 'was' : 'were'} kept below.`;
+};
 
 const revise = async () => {
   if (!S.pid || !feedback.value.trim()) return;
@@ -92,8 +242,6 @@ const loadQA = async () => {
   try {
     const result: any = await store.getQA();
     if (!result) { qa.value = null; return; }
-    // qc/checks reports use {status: 'passed'|'passed_with_warnings'|..., checks: [...]};
-    // qa/suite reports use {status: 'pass'|'warn'|..., checks_passed, checks_total}. Normalize both.
     const checks = Array.isArray(result.checks) ? result.checks : [];
     qa.value = {
       ...result,
@@ -103,7 +251,7 @@ const loadQA = async () => {
       details: result.details || checks,
     };
   } catch {
-    qa.value = null; // no QA report yet — a normal state, not an error to surface
+    qa.value = null;
   }
 };
 
@@ -127,7 +275,7 @@ const dropReq = async (id: string) => {
   }
 };
 
-const openTreatment = () => {
+const openStyle = () => {
   bus.emit('open:treatment', undefined);
 };
 

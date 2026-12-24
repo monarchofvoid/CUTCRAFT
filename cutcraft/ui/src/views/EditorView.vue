@@ -56,7 +56,9 @@
             <button class="ghost sm px-1 flex-shrink-0" title="Collapse library" aria-label="Collapse library" @click="toggleLeft"><ChevronLeft :size="15" /></button>
           </div>
           <div id="tabBody" class="flex-1 overflow-y-auto p-3">
-            <component :is="currentTabComponent" />
+            <KeepAlive>
+              <component :is="currentTabComponent" />
+            </KeepAlive>
           </div>
         </template>
       </aside>
@@ -207,7 +209,6 @@ import MediaPanel from '../components/MediaPanel.vue';
 import StoryPanel from '../components/StoryPanel.vue';
 import SoundsPanel from '../components/SoundsPanel.vue';
 import TranscriptPanel from '../components/TranscriptPanel.vue';
-import AssistantPanel from './AssistantView.vue';
 import InspectorClip from '../components/InspectorClip.vue';
 import InspectorSound from '../components/InspectorSound.vue';
 import InspectorOverlay from '../components/InspectorOverlay.vue';
@@ -227,14 +228,12 @@ const panels = {
   transcript: TranscriptPanel,
   story: StoryPanel,
   sounds: SoundsPanel,
-  ai: AssistantPanel,
 };
-const tabs: [('media' | 'transcript' | 'story' | 'sounds' | 'ai'), string][] = [
+const tabs: [('media' | 'transcript' | 'story' | 'sounds'), string][] = [
   ['media', 'Media'],
   ['transcript', 'Transcript'],
   ['story', 'Story'],
   ['sounds', 'Sounds'],
-  ['ai', 'Assistant'],
 ];
 const inspectors = {
   clip: InspectorClip,
@@ -260,11 +259,11 @@ const currentInspector = computed(() => {
 });
 
 const rightTabs: [('inspector' | 'direct' | 'queue' | 'treatment' | 'versions'), string][] = [
-  ['inspector', 'Inspector'],
-  ['direct', 'Direct & QA'],
-  ['queue', 'Queue'],
-  ['treatment', 'Treatment'],
-  ['versions', 'Versions'],
+  ['inspector', 'Inspect'],
+  ['direct', 'Direct'],
+  ['queue', 'Run'],
+  ['treatment', 'Style'],
+  ['versions', 'History'],
 ];
 
 // Computed

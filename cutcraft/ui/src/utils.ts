@@ -177,6 +177,23 @@ export function captionGroupsFor(placed: any[], transcripts: any, maxWords = 4) 
 }
 
 // Map a source-file time (e.g. a transcript word start) to timeline time via the placed clip that contains it.
+// Grease-pencil marks -> ScopeRef tags for POST /instruct (validated server-side).
+export function marksToTags(marks: any[]): any[] {
+  const out: any[] = [];
+  for (const m of marks || []) {
+    if (m.kind === 'time_range' && Number.isFinite(m.start_ms) && Number.isFinite(m.end_ms)) {
+      out.push({ kind: 'time_range', start_ms: Math.round(m.start_ms), end_ms: Math.round(m.end_ms) });
+    } else if (m.kind === 'clip' && m.clip_id) {
+      out.push({ kind: 'clip', clip_ids: [m.clip_id] });
+    } else if (m.kind === 'element' && m.element_id) {
+      out.push({ kind: 'element', element_type: m.element_type, element_id: m.element_id });
+    } else if (m.kind === 'track' && m.track) {
+      out.push({ kind: 'track', track: m.track });
+    }
+  }
+  return out;
+}
+
 export function wordTimelineMs(placed: any[], assetId: string, srcMs: number): number | null {
   const it = placed.find((x: any) => x.clip.asset_id === assetId && srcMs >= x.clip.src_in_ms && srcMs < x.clip.src_out_ms);
   return it ? it.start + (srcMs - it.clip.src_in_ms) / it.clip.speed : null;

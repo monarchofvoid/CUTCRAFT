@@ -17,13 +17,12 @@
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="it in placed" :key="it.clip.id" class="it clip"
               :data-type="'clip'" :data-id="it.clip.id"
-              :class="{ sel: S.sel?.type === 'clip' && S.sel?.id === it.clip.id }"
+              :class="{ sel: S.sel?.type === 'clip' && S.sel?.id === it.clip.id, ai: it.clip.provenance?.actor === 'ai' }"
               :style="{ left: xOf(it.start) + 'px', width: xOf(it.end - it.start) + 'px' }"
-              :title="it.clip.role">
+              :title="it.clip.role + (it.clip.provenance?.actor === 'ai' ? ' · AI: ' + (it.clip.provenance.agent || 'agent') + (it.clip.provenance.rationale ? ' — ' + it.clip.provenance.rationale : '') : '')">
               <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
               <canvas class="wave" :data-aid="it.clip.asset_id" :data-in="it.clip.src_in_ms" :data-out="it.clip.src_out_ms"></canvas>
               <span class="txt">{{ it.i + 1 }} · {{ it.clip.role }}</span>
-              <span v-if="it.clip.provenance?.actor === 'ai'" class="prov" :title="'AI: ' + (it.clip.provenance.agent || 'agent') + (it.clip.provenance.rationale ? ' — ' + it.clip.provenance.rationale : '')">AI</span>
             </div>
           </div>
         </div>
@@ -394,7 +393,7 @@ bus.on('plan', () => {
 .it { position: absolute; top: 2px; bottom: 2px; border-radius: var(--r-clip); background: var(--clip-video); color: var(--text); font-size: 11px; overflow: hidden; cursor: pointer; }
 .it.sel { outline: 2px solid var(--you); }
 .it .txt { display: block; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.it .prov { position: absolute; top: 3px; right: 5px; font-size: 9px; font-weight: 700; line-height: 1.4; padding: 0 5px; border-radius: 999px; background: var(--agent-1); color: var(--bg-0); z-index: 3; }
+.it.ai { box-shadow: inset 0 2px 0 var(--agent); }
 .wave { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 45%; opacity: 0.5; pointer-events: none; }
 .it.cp { background: rgba(217, 168, 26, 0.35); color: var(--text); }
 .it.snd { background: var(--clip-sound); }
