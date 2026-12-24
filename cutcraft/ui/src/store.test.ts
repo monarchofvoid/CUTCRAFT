@@ -33,6 +33,12 @@ vi.mock('./api', () => ({
   apiRemoveLock: vi.fn(),
   apiRunControl: vi.fn(),
   apiTaskAction: vi.fn(),
+  apiRenameProject: vi.fn(),
+  apiDuplicateProject: vi.fn(),
+  apiDeleteProject: vi.fn(),
+  apiImportProject: vi.fn(),
+  apiAnalyze: vi.fn(),
+  apiGetAnalysis: vi.fn(),
   apiGetRenders: vi.fn(),
   apiGetRender: vi.fn(),
   apiExportProject: vi.fn(),
@@ -54,6 +60,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (globalThis as any).fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.mocked(api.apiGetAnalysis).mockResolvedValue({});
 });
 
 describe('createProject', () => {
@@ -69,6 +76,7 @@ describe('createProject', () => {
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (globalThis as any).fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.mocked(api.apiGetAnalysis).mockResolvedValue({});
 
     await S.createProject('Test');
 

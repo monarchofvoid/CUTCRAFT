@@ -9,10 +9,16 @@
       <div class="proj flex items-center gap-2 min-w-0">
         <button class="ghost sm flex-shrink-0" title="Projects" @click="goHome">Projects</button>
         <span class="crumb text-mute text-sm">/</span>
-        <button id="projName" class="pname-btn text-sm font-medium truncate text-ink" :disabled="!S.project" @click="openRename">
+        <button v-if="!editingName" id="projName" class="pname-btn text-sm font-medium truncate" :disabled="!S.project" title="Rename project" @click="startRename">
           {{ S.project?.name || 'No project open' }}
         </button>
+        <input v-else id="projNameEdit" v-model="renameDraft" type="text" maxlength="80" class="input text-sm w-56" aria-label="Project name"
+          @keydown.enter="saveRename" @keydown.esc="editingName = false" @blur="saveRename" />
         <span id="saved" class="small muted whitespace-nowrap hidden xl:block" aria-live="polite">{{ savedStatus }}</span>
+        <div class="flex items-center gap-1 flex-shrink-0">
+          <button id="undoBtn" class="ghost sm px-2" title="Undo (Ctrl+Z)" aria-label="Undo" :disabled="!canUndo || S.isBusy" @click="store.undo()"><Undo2 :size="15" /></button>
+          <button id="redoBtn" class="ghost sm px-2" title="Redo (Ctrl+Y)" aria-label="Redo" :disabled="!canRedo || S.isBusy" @click="store.redo()"><Redo2 :size="15" /></button>
+        </div>
       </div>
       <div class="grow"></div>
       <div id="sys" class="sys text-xs hidden lg:flex items-center gap-1 flex-shrink-0">
@@ -112,7 +118,20 @@
 
       <!-- Timeline -->
       <div id="splitter" class="h-1.5 bg-dark-3 cursor-row-resize hover:bg-[var(--danger)] flex-shrink-0"></div>
-      <section id="timeline" aria-label="Timeline" class="flex flex-col flex-shrink-0 min-w-0 bg-dark-1 text-dktx" style="height: var(--tlh, 260px)">
+      <section id="timeline" aria-label="Timeline" class="flex flex-col flex-shrink-0 min-w-0 bg-dark-1 text-dktx" style="height: var(--tlh, 280px)">
+        <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-b flex-shrink-0" style="border-color: var(--line)" aria-label="Timeline tools">
+          <button class="ghost sm px-2" id="bSplit" title="Split at playhead (S)" :disabled="!placedClips.length || S.isBusy" @click="Cmd.split()">Split</button>
+          <button class="ghost sm px-2" id="bDup" title="Duplicate clip (Ctrl+D)" :disabled="S.sel?.type !== 'clip' || S.isBusy" @click="Cmd.duplicate()">Duplicate</button>
+          <button class="ghost sm px-2" id="bMute" title="Mute (M)" :disabled="!(S.sel?.type === 'clip' || S.sel?.type === 'sound') || S.isBusy" @click="Cmd.toggleMute()">Mute</button>
+          <button class="ghost sm px-2 danger" id="bDel" title="Delete (Delete)" :disabled="!S.sel || S.sel.type === 'captions' || S.isBusy" @click="Cmd.remove()">Delete</button>
+          <span class="w-px h-5 mx-1" style="background: var(--line-strong)"></span>
+          <label class="chk !m-0 flex items-center gap-1.5"><input type="checkbox" id="snap" :checked="S.snap" @change="S.snap = ($event.target as HTMLInputElement).checked" /> Snap (N)</label>
+          <span class="grow"></span>
+          <button class="ghost sm px-2" id="zOut" title="Zoom out (-)" aria-label="Zoom out" @click="S.setPps(S.pps / 1.25)">−</button>
+          <input type="range" id="zoom" style="width: 112px; flex-shrink: 0" min="6" max="260" step="1" :value="S.pps" aria-label="Timeline zoom" @input="S.setPps(Number(($event.target as HTMLInputElement).value))" />
+          <button class="ghost sm px-2" id="zIn" title="Zoom in (+)" aria-label="Zoom in" @click="S.setPps(S.pps * 1.25)">+</button>
+          <button class="ghost sm px-2" id="zFit" title="Fit whole timeline" @click="fitZoom">Fit</button>
+        </div>
         <TimelineCanvas :playing="Player.playing" />
       </section>
     </div>
@@ -168,8 +187,9 @@ import { useStore } from '../store';
 import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
-import { fmtT as formatTime, toast, layoutPlan, placedAt } from '../utils';
-import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight } from '@lucide/vue';
+import { fmtT as formatTime, toast, layoutPlan, placedAt, captionGroupsFor } from '../utils';
+import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2 } from '@lucide/vue';
+import { Cmd } from '../commands';
 import CutCraftMark from '../components/brand/CutCraftMark.vue';
 import MediaPanel from '../components/MediaPanel.vue';
 import StoryPanel from '../components/StoryPanel.vue';
@@ -251,10 +271,13 @@ const jobActive = computed(() => !!S.job && ['render', 'analyze', 'generate', 'r
 const jobStage = computed(() => S.job ? `${S.job.kind}: ${S.job.stage || 'queued'}` : '');
 const jobProgress = computed(() => S.job ? Math.round((S.job.progress || 0) * 100) : 0);
 
-const aspect = computed(() => S.project?.profile?.width / S.project?.profile?.height || 9 / 16);
+const aspect = computed(() => {
+  const p = S.pd?.plan?.profile || S.project?.profile;
+  return p?.width && p?.height ? p.width / p.height : 9 / 16;
+});
 
 const stageStyle = computed(() => {
-  const p = S.project?.profile;
+  const p = S.pd?.plan?.profile || S.project?.profile;
   const w = p?.width || 9;
   const h = p?.height || 16;
   const ar = `${w} / ${h}`;
@@ -285,9 +308,42 @@ function goHome() {
   router.push('/');
 }
 
-function openRename() {
-  const name = prompt('Project name', S.project?.name || '');
-  if (name && name.trim()) toast('Rename coming soon', true);
+const editingName = ref(false);
+const renameDraft = ref('');
+
+function startRename() {
+  renameDraft.value = S.project?.name || '';
+  editingName.value = true;
+}
+
+async function saveRename() {
+  if (!editingName.value) return;
+  editingName.value = false;
+  const name = renameDraft.value.trim();
+  if (!name || name === S.project?.name) return;
+  try {
+    await store.renameProject(name);
+    toast('Project renamed');
+  } catch (e: any) {
+    toast(e?.message || 'Rename failed', true);
+  }
+}
+
+const canUndo = computed(() => {
+  const h: any = S.pd?.history;
+  return !!h?.entries?.length && (h.cursor ?? 0) > 0;
+});
+const canRedo = computed(() => {
+  const h: any = S.pd?.history;
+  return !!h?.entries?.length && (h.cursor ?? 0) < h.entries.length - 1;
+});
+
+function fitZoom() {
+  const sc = document.getElementById('tlScroll');
+  if (!sc) return;
+  const tot = Player.total || 1;
+  S.setPps(((sc.clientWidth - 98 - 40) * 1000) / (tot + 1500));
+  sc.scrollLeft = 0;
 }
 
 const showExport = ref(false);
@@ -402,26 +458,9 @@ const placedClips = computed(() => {
 });
 const assetById = computed(() => Object.fromEntries((S.project?.assets || []).map((a: any) => [a.asset_id, a])));
 
-const captionGroups = computed(() => {
-  const maxW = S.pd?.plan?.captions?.max_words || 4;
-  const out: any[] = [];
-  for (const it of placedClips.value) {
-    const words = S.analysis?.transcripts?.[it.clip.asset_id]?.words || [];
-    const inClip = words.filter((w: any) => w.end_ms > it.clip.src_in_ms && w.start_ms < it.clip.src_out_ms);
-    let g: any[] = [];
-    let gStart = 0;
-    const flush = () => { if (g.length) out.push({ s: gStart, e: g[g.length - 1].e, words: g }); g = []; };
-    for (const w of inClip) {
-      const tlS = it.start + (Math.max(w.start_ms, it.clip.src_in_ms) - it.clip.src_in_ms) / it.clip.speed;
-      const tlE = it.start + (Math.min(w.end_ms, it.clip.src_out_ms) - it.clip.src_in_ms) / it.clip.speed;
-      if (g.length && (g.length >= maxW || tlS - g[g.length - 1].e > 450)) flush();
-      if (!g.length) gStart = tlS;
-      g.push({ text: w.text, s: tlS, e: tlE, emphasis: !!w.emphasis });
-    }
-    flush();
-  }
-  return out;
-});
+const captionGroups = computed(() =>
+  captionGroupsFor(placedClips.value, S.analysis?.transcripts, S.pd?.plan?.captions?.max_words || 4),
+);
 watch(captionGroups, (g) => Player.setGroups(g), { immediate: true });
 
 const currentAssetProxyMissing = computed(() => {

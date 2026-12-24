@@ -11,6 +11,7 @@ import {
   apiUploadAsset, apiUploadSfx, apiGetWaveform, apiInstruct,
   apiGetIntent, apiDropRequirement, apiLock, apiRemoveLock,
   apiRunControl, apiTaskAction, apiGetRenders, apiGetRender, apiExportProject,
+  apiRenameProject, apiDuplicateProject, apiDeleteProject, apiImportProject, apiAnalyze, apiGetAnalysis,
   type RenderManifest,
 } from './api';
 import { bus } from './bus';
@@ -84,19 +85,46 @@ export const useStore = defineStore('cutcraft', {
       await this.loadProject();
       return created;
     },
+    async renameProject(name: string, id?: string) {
+      const target = id || this.pid;
+      if (!target) return null;
+      const p: any = await apiRenameProject(target, name);
+      if (p && target === this.pid) this.project = { ...this.project, ...p };
+      await this.listProjects().catch(() => { /* list refresh is best-effort in the editor */ });
+      return p;
+    },
+    async duplicateProject(id: string, name?: string | null) {
+      const s: any = await apiDuplicateProject(id, name);
+      await this.listProjects();
+      return s;
+    },
+    async deleteProject(id: string) {
+      const r: any = await apiDeleteProject(id);
+      await this.listProjects();
+      if (this.pid === id) {
+        this.pid = null;
+        this.project = null;
+        this.pd = null;
+        this.plan = null;
+      }
+      return r;
+    },
+    async importProjectFile(file: File) {
+      const s: any = await apiImportProject(file);
+      await this.listProjects();
+      return s;
+    },
+    async startAnalyze(force = false) {
+      if (!this.pid) return null;
+      return apiAnalyze(this.pid, force);
+    },
     async loadProject(pid?: string) {
       if (pid) this.pid = pid;
       if (!this.pid) return;
 
       const [proj, analysis, plan] = await Promise.all([
         apiGetProject(this.pid!),
-        (async () => {
-          const res = await fetch(`${import.meta.env.VITE_API_BASE || '/api'}/projects/${this.pid}/analysis`);
-          if (res.ok) {
-            return res.json();
-          }
-          return {};
-        })(),
+        apiGetAnalysis(this.pid!),
         apiGetPlan(this.pid!),
       ]);
 

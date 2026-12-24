@@ -100,6 +100,28 @@ export async function apiCreateProject(name: string) {
   });
 }
 
+export async function apiRenameProject(pid: string, name: string) {
+  return apiRequest<any>(`/projects/${pid}`, { method: 'PATCH', json: { name } });
+}
+
+export async function apiDuplicateProject(pid: string, name?: string | null) {
+  return apiRequest<any>(`/projects/${pid}/duplicate`, { method: 'POST', json: { name: name ?? null } });
+}
+
+export async function apiDeleteProject(pid: string) {
+  return apiRequest<any>(`/projects/${pid}?confirm=${encodeURIComponent(pid)}`, { method: 'DELETE' });
+}
+
+export async function apiImportProject(file: File) {
+  const fd = new FormData();
+  fd.append('file', file);
+  return apiRequest<any>('/projects/import', { method: 'POST', body: fd });
+}
+
+export async function apiAnalyze(pid: string, force = false) {
+  return apiRequest<{ job: any }>(`/projects/${pid}/analyze?force=${force ? 'true' : 'false'}`, { method: 'POST' });
+}
+
 export async function apiGetProject(pid: string) {
   return apiRequest<{
     id: string;
@@ -108,6 +130,14 @@ export async function apiGetProject(pid: string) {
     renders: any[];
     jobs: any[];
   }>(`/projects/${pid}`);
+}
+
+export async function apiGetAnalysis(pid: string) {
+  try {
+    return await apiRequest<any>(`/projects/${pid}/analysis`);
+  } catch {
+    return {};
+  }
 }
 
 export async function apiGetPlan(pid: string) {

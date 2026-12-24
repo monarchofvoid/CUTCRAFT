@@ -155,6 +155,27 @@ export function placedAt(placed: any[], t: number) {
 
 export const tlToSrc = (it: any, t: number) => it.clip.src_in_ms + (t - it.start) * it.clip.speed;
 
+// Group transcript words into caption groups on the timeline (shared by monitor captions and the captions lane).
+export function captionGroupsFor(placed: any[], transcripts: any, maxWords = 4) {
+  const out: any[] = [];
+  for (const it of placed) {
+    const words = transcripts?.[it.clip.asset_id]?.words || [];
+    const inClip = words.filter((w: any) => w.end_ms > it.clip.src_in_ms && w.start_ms < it.clip.src_out_ms);
+    let g: any[] = [];
+    let gStart = 0;
+    const flush = () => { if (g.length) out.push({ s: gStart, e: g[g.length - 1].e, words: g }); g = []; };
+    for (const w of inClip) {
+      const tlS = it.start + (Math.max(w.start_ms, it.clip.src_in_ms) - it.clip.src_in_ms) / it.clip.speed;
+      const tlE = it.start + (Math.min(w.end_ms, it.clip.src_out_ms) - it.clip.src_in_ms) / it.clip.speed;
+      if (g.length && (g.length >= maxWords || tlS - g[g.length - 1].e > 450)) flush();
+      if (!g.length) gStart = tlS;
+      g.push({ text: w.text, s: tlS, e: tlE, emphasis: !!w.emphasis });
+    }
+    flush();
+  }
+  return out;
+}
+
 // Map a source-file time (e.g. a transcript word start) to timeline time via the placed clip that contains it.
 export function wordTimelineMs(placed: any[], assetId: string, srcMs: number): number | null {
   const it = placed.find((x: any) => x.clip.asset_id === assetId && srcMs >= x.clip.src_in_ms && srcMs < x.clip.src_out_ms);

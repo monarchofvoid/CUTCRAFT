@@ -132,6 +132,27 @@ describe('snapMs', () => {
   });
 });
 
+describe('captionGroupsFor', () => {
+  it('groups words by max_words and gaps, mapped through speed', async () => {
+    const { captionGroupsFor } = await import('./utils');
+    const placed = [{ clip: { asset_id: 'a1', src_in_ms: 1000, src_out_ms: 6000, speed: 2 }, i: 0, start: 0, end: 2500, ov: 0 }];
+    const transcripts = { a1: { words: [
+      { text: 'one', start_ms: 1000, end_ms: 1400 },
+      { text: 'two', start_ms: 1400, end_ms: 1800 },
+      { text: 'three', start_ms: 1800, end_ms: 2200 },
+      { text: 'four', start_ms: 3000, end_ms: 3400 },
+    ] } };
+    const groups = captionGroupsFor(placed, transcripts, 2);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].words.map((w: any) => w.text)).toEqual(['one', 'two']);
+    expect(groups[0].s).toBe(0);
+    expect(groups[0].e).toBe(400); // (1800-1000)/2
+    // 'four' is 400ms after 'three' on the timeline (<=450ms), so it joins group 2
+    expect(groups[1].words.map((w: any) => w.text)).toEqual(['three', 'four']);
+    expect(groups[1].e).toBe(1200); // (3400-1000)/2
+  });
+});
+
 describe('wordTimelineMs', () => {
   const placed = [
     { clip: { asset_id: 'a1', src_in_ms: 1000, src_out_ms: 5000, speed: 2 }, i: 0, start: 2000, end: 4000, ov: 0 },

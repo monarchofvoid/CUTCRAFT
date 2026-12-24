@@ -21,6 +21,7 @@
               :style="{ left: xOf(it.start) + 'px', width: xOf(it.end - it.start) + 'px' }"
               :title="it.clip.role">
               <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
+              <canvas class="wave" :data-aid="it.clip.asset_id" :data-in="it.clip.src_in_ms" :data-out="it.clip.src_out_ms"></canvas>
               <span class="txt">{{ it.i + 1 }} · {{ it.clip.role }}</span>
               <span v-if="it.clip.provenance?.actor === 'ai'" class="prov" :title="'AI: ' + (it.clip.provenance.agent || 'agent') + (it.clip.provenance.rationale ? ' — ' + it.clip.provenance.rationale : '')">AI</span>
             </div>
@@ -50,6 +51,18 @@
             </div>
           </div>
         </div>
+        <div v-if="captions.length" class="track caps" :style="{ height: TL.H.caps + 'px' }">
+          <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Captions</div>
+          <div class="lane relative" :style="{ width: laneWidth + 'px' }">
+            <div v-for="(g, gi) in captions" :key="gi" class="it cp"
+              data-type="captions" data-id="cap"
+              :class="{ sel: S.sel?.type === 'captions' }"
+              :style="{ left: xOf(g.s) + 'px', width: Math.max(6, xOf(g.e - g.s) - 2) + 'px' }"
+              :title="g.words.map((w: any) => w.text).join(' ')">
+              <span class="txt">{{ g.words.map((w: any) => w.text).join(' ') }}</span>
+            </div>
+          </div>
+        </div>
       </template>
       <div id="playhead" class="absolute top-0 bottom-0 w-[2px] z-10 pointer-events-none" :style="{ left: playheadLeft + 'px', background: 'var(--danger)' }"></div>
       <div id="dropline" class="absolute top-0 bottom-0 w-[1px] z-5 pointer-events-none hidden" style="background: var(--you)"></div>
@@ -58,9 +71,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
+import { ref, onMounted, computed, watch, nextTick } from 'vue';
 import { useStore } from '../store';
-import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced } from '../utils';
+import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced, captionGroupsFor } from '../utils';
 import { Player } from '../player';
 import { bus } from '../bus';
 
@@ -85,6 +98,50 @@ const assetById = computed(() => Object.fromEntries((S.project?.assets || []).ma
 
 const sounds = computed(() => S.pd?.plan?.sounds || []);
 const overlays = computed(() => S.pd?.plan?.overlays || []);
+
+const captions = computed(() =>
+  captionGroupsFor(placed.value, S.analysis?.transcripts, S.pd?.plan?.captions?.max_words || 4),
+);
+
+// Waveforms: fetch peaks lazily per asset, draw into each clip's canvas strip.
+const waveFetched = new Set<string>();
+function drawWaves() {
+  document.querySelectorAll<HTMLCanvasElement>('canvas.wave[data-aid]').forEach((cv) => {
+    const aid = cv.dataset.aid || '';
+    const w = S.wave[aid];
+    if (!w) {
+      if (aid && !waveFetched.has(aid)) {
+        waveFetched.add(aid);
+        store.getWaveform(aid).catch(() => { /* waveform is decorative; retry next render */ waveFetched.delete(aid); });
+      }
+      return;
+    }
+    const W = Math.max(2, Math.min(4000, Math.round(cv.clientWidth)));
+    const H = Math.max(8, Math.round(cv.clientHeight));
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = cv.getContext('2d');
+    if (!g) return;
+    const pk: number[] = w.peaks || [];
+    const spp: number = w.step_ms || 50;
+    if (!pk.length) return;
+    const sIn = Number(cv.dataset.in || 0);
+    const sOut = Number(cv.dataset.out || 0);
+    const span = Math.max(1, sOut - sIn);
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    for (let x = 0; x < W; x++) {
+      const a = sIn + (x / W) * span;
+      const b = sIn + ((x + 1) / W) * span;
+      const i0 = Math.floor(a / spp);
+      const i1 = Math.max(i0, Math.floor(b / spp));
+      let m = 0;
+      for (let i = i0; i <= i1 && i < pk.length; i++) if (pk[i] > m) m = pk[i];
+      const h = Math.max(1, (m / 255) * (H - 4));
+      g.fillRect(x, (H - h) / 2, 1, h);
+    }
+  });
+}
+watch([placed, () => Object.keys(S.wave).length], () => nextTick(drawWaves));
 
 const total = computed(() => (placed.value.length ? placed.value[placed.value.length - 1].end : 0));
 
@@ -288,6 +345,8 @@ bus.on('plan', () => {
 .it.sel { outline: 2px solid var(--you); }
 .it .txt { display: block; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .it .prov { position: absolute; top: 3px; right: 5px; font-size: 9px; font-weight: 700; line-height: 1.4; padding: 0 5px; border-radius: 999px; background: var(--agent-1); color: var(--bg-0); z-index: 3; }
+.wave { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 45%; opacity: 0.5; pointer-events: none; }
+.it.cp { background: rgba(217, 168, 26, 0.35); color: var(--text); }
 .it.snd { background: var(--clip-sound); }
 .it.ov { background: var(--clip-title); }
 .tl-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 120px; color: var(--text-mute); font-size: 13px; }
