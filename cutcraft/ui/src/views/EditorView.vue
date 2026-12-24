@@ -31,6 +31,8 @@
           <span class="chip" :class="S.system.llm ? 'ok' : 'warn'">{{ S.system.llm || 'rule planner' }}</span>
         </template>
       </div>
+      <button class="ghost sm px-2 drawer-toggle" title="Toggle library panel" aria-label="Toggle library panel" @click="toggleDrawer('left')"><PanelLeft :size="16" /></button>
+      <button class="ghost sm px-2 drawer-toggle" title="Toggle inspector panel" aria-label="Toggle inspector panel" @click="toggleDrawer('right')"><PanelRight :size="16" /></button>
       <button id="rPrev" class="ghost sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('preview')">Render preview</button>
       <button id="rFinal" class="mark sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true">Export final MP4</button>
       <a v-if="renderUrl" id="dl" class="ghostbtn" :href="renderUrl" download>Download MP4</a>
@@ -40,20 +42,25 @@
       </div>
     </header>
 
-    <div id="shell" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+    <div id="shell" class="flex-1 flex flex-col min-h-0 overflow-hidden" :style="{ '--left-w': leftW + 'px', '--right-w': rightW + 'px' }">
      <div class="flex flex-1 min-h-0 overflow-hidden">
       <!-- Left sidebar -->
-      <aside id="left" aria-label="Library" class="glass w-[300px] flex-shrink-0 border-r border-line flex flex-col min-w-0">
-        <div id="tabs" role="tablist" class="flex border-b border-line flex-shrink-0">
-          <button v-for="[k, n] of tabs" :key="k" role="tab" :aria-selected="S.tab === k"
-            class="flex-1 py-2.5 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
-            :class="{ 'on': S.tab === k, 'text-ink': S.tab === k, 'text-mute': S.tab !== k }"
-            @click="S.tab = k">{{ n }}</button>
-        </div>
-        <div id="tabBody" class="flex-1 overflow-y-auto p-3">
-          <component :is="currentTabComponent" />
-        </div>
+      <aside id="left" aria-label="Library" class="glass flex-shrink-0 border-r border-line flex flex-col min-w-0" :style="{ width: leftCollapsed ? '40px' : 'var(--left-w)' }">
+        <button v-if="leftCollapsed" class="ghost sm mx-auto mt-2 px-2" title="Expand library" aria-label="Expand library" @click="toggleLeft"><PanelLeftOpen :size="16" /></button>
+        <template v-if="!leftCollapsed">
+          <div id="tabs" role="tablist" class="flex border-b border-line flex-shrink-0">
+            <button v-for="[k, n] of tabs" :key="k" role="tab" :aria-selected="S.tab === k"
+              class="flex-1 py-2.5 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
+              :class="{ 'on': S.tab === k, 'text-ink': S.tab === k, 'text-mute': S.tab !== k }"
+              @click="S.tab = k">{{ n }}</button>
+            <button class="ghost sm px-1 flex-shrink-0" title="Collapse library" aria-label="Collapse library" @click="toggleLeft"><ChevronLeft :size="15" /></button>
+          </div>
+          <div id="tabBody" class="flex-1 overflow-y-auto p-3">
+            <component :is="currentTabComponent" />
+          </div>
+        </template>
       </aside>
+      <div v-if="!leftCollapsed" class="resize-handle" role="separator" aria-label="Resize library panel" @pointerdown="startResize('left', $event)"></div>
 
       <!-- Center: program monitor -->
       <section id="center" aria-label="Monitor" class="flex-1 flex flex-col min-w-0 bg-dark-0 text-dktx">
@@ -90,13 +97,17 @@
         </div>
       </section>
 
+      <div v-if="!rightCollapsed" class="resize-handle" role="separator" aria-label="Resize inspector panel" @pointerdown="startResize('right', $event)"></div>
       <!-- Right sidebar -->
-      <aside id="right" aria-label="Inspector and agents" class="glass w-[340px] flex-shrink-0 border-l border-line flex flex-col min-w-0">
+      <aside id="right" aria-label="Inspector and agents" class="glass flex-shrink-0 border-l border-line flex flex-col min-w-0" :style="{ width: rightCollapsed ? '40px' : 'var(--right-w)' }">
+        <button v-if="rightCollapsed" class="ghost sm mx-auto mt-2 px-2" title="Expand inspector" aria-label="Expand inspector" @click="toggleRight"><PanelRightOpen :size="16" /></button>
+        <template v-if="!rightCollapsed">
         <div id="rtabs" role="tablist" class="flex border-b border-line flex-shrink-0 overflow-x-auto">
           <button v-for="[k, n] of rightTabs" :key="k" role="tab" :aria-selected="S.ui.inspectorTab === k"
             class="flex-1 py-2 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
             :class="{ 'on': S.ui.inspectorTab === k, 'text-ink': S.ui.inspectorTab === k, 'text-mute': S.ui.inspectorTab !== k }"
             @click="S.ui.inspectorTab = k">{{ n }}</button>
+          <button class="ghost sm px-1 flex-shrink-0" title="Collapse inspector" aria-label="Collapse inspector" @click="toggleRight"><ChevronRight :size="15" /></button>
         </div>
         <div id="inspBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'inspector'">
           <component :is="currentInspector" />
@@ -113,6 +124,7 @@
         <div id="versionsBody" class="flex-1 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'versions'">
           <VersionsPanel />
         </div>
+        </template>
       </aside>
      </div>
 
@@ -188,7 +200,7 @@ import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
 import { fmtT as formatTime, toast, layoutPlan, placedAt, captionGroupsFor } from '../utils';
-import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2 } from '@lucide/vue';
+import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen } from '@lucide/vue';
 import { Cmd } from '../commands';
 import CutCraftMark from '../components/brand/CutCraftMark.vue';
 import MediaPanel from '../components/MediaPanel.vue';
@@ -432,6 +444,47 @@ function initSplitter() {
   });
 }
 
+// --- Panel sizes / collapse (persisted; spec §9) ---
+const loadNum = (k: string, d: number) => {
+  try { const v = Number(localStorage.getItem(k)); return Number.isFinite(v) && v > 0 ? Math.max(240, Math.min(420, v)) : d; } catch { return d; }
+};
+const loadBool = (k: string) => { try { return localStorage.getItem(k) === '1'; } catch { return false; } };
+const leftW = ref(loadNum('cc_left_w', 300));
+const rightW = ref(loadNum('cc_right_w', 340));
+const leftCollapsed = ref(loadBool('cc_left_c'));
+const rightCollapsed = ref(loadBool('cc_right_c'));
+
+function persistPanels() {
+  try {
+    localStorage.setItem('cc_left_w', String(leftW.value));
+    localStorage.setItem('cc_right_w', String(rightW.value));
+    localStorage.setItem('cc_left_c', leftCollapsed.value ? '1' : '0');
+    localStorage.setItem('cc_right_c', rightCollapsed.value ? '1' : '0');
+  } catch { /* storage unavailable */ }
+}
+function toggleLeft() { leftCollapsed.value = !leftCollapsed.value; persistPanels(); }
+function toggleRight() { rightCollapsed.value = !rightCollapsed.value; persistPanels(); }
+function toggleDrawer(side: 'left' | 'right') {
+  document.body.classList.toggle(side === 'left' ? 'ui-left-open' : 'ui-right-open');
+}
+
+function startResize(side: 'left' | 'right', downEv: PointerEvent) {
+  const x0 = downEv.clientX;
+  const w0 = side === 'left' ? leftW.value : rightW.value;
+  const onMove = (ev: PointerEvent) => {
+    const d = ev.clientX - x0;
+    const v = Math.max(240, Math.min(420, side === 'left' ? w0 + d : w0 - d));
+    if (side === 'left') leftW.value = v; else rightW.value = v;
+  };
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    persistPanels();
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+}
+
 function onKeyDown(e: KeyboardEvent) {
     const target = e.target as HTMLElement;
     const typing = ['TEXTAREA', 'SELECT'].includes(target.tagName) || (target.tagName === 'INPUT' && !['range', 'checkbox'].includes((target as HTMLInputElement).type));
@@ -613,6 +666,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.resize-handle { width: 6px; flex-shrink: 0; cursor: col-resize; background: transparent; }
+.resize-handle:hover { background: var(--line-strong); }
+@media (max-width: 1099px) { .resize-handle { display: none; } }
+
 .wordmark {
   font-family: var(--font-ui);
   font-weight: 700;

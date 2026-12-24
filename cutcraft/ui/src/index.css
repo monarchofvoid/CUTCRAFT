@@ -333,6 +333,24 @@
   z-index: 100;
 }
 
+/* narrow-viewport drawers (spec §9) */
+.drawer-toggle { display: none; }
+@media (max-width: 1099px) {
+  #left, #right {
+    position: fixed;
+    top: 44px;
+    bottom: 0;
+    z-index: 60;
+    transition: transform var(--dur-med) var(--ease);
+    box-shadow: var(--shadow-pop);
+  }
+  #left { left: 0; transform: translateX(-105%); }
+  #right { right: 0; transform: translateX(105%); }
+  body.ui-left-open #left { transform: none; }
+  body.ui-right-open #right { transform: none; }
+  .drawer-toggle { display: inline-flex; }
+}
+
 /* timeline item edge handles (drag trim) */
 .it .edge {
   bottom: 0;
