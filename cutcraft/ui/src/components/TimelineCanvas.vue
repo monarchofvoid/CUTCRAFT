@@ -2,7 +2,7 @@
   <div id="tlScroll" class="flex-1 overflow-auto relative">
     <div id="tlInner" class="relative" ref="tlInner" :style="{ width: innerWidth + 'px' }">
       <div v-if="marks.length || pencilMode || draft" class="track marks" style="height: 26px">
-        <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Marks</div>
+        <div class="tlabel" :style="{ width: labelW + 'px' }">Marks</div>
         <div class="lane relative" :style="{ width: laneWidth + 'px' }">
           <div v-for="(m, i) in marks" :key="m.id" class="markbracket" :class="{ stale: !markRange(m) }" :style="{ left: xOf(markRange(m)?.s || 0) + 'px', width: Math.max(14, xOf(Math.max(0, (markRange(m)?.e || 0) - (markRange(m)?.s || 0)))) + 'px' }" :title="!markRange(m) ? m.label + ' — no longer on the timeline (the cut changed). It will be ignored; remove it to clean up.' : m.label">
             <span>{{ markRange(m) ? i + 1 : '!' }}</span>
@@ -13,7 +13,7 @@
         </div>
       </div>
       <div class="track ruler" :style="{ height: TL.H.ruler + 'px' }">
-        <div class="tlabel" :style="{ width: TL.LABEL + 'px' }"></div>
+        <div class="tlabel" :style="{ width: labelW + 'px' }"></div>
         <div class="lane relative" :style="{ width: laneWidth + 'px' }" @click="onRulerClick" @pointerdown="onRulerDown">
           <i v-for="t in ticks" :key="t" class="tick" :style="{ left: xOf(t) + 'px' }"><b>{{ fmtT(t, 0) }}</b></i>
         </div>
@@ -25,7 +25,7 @@
       </div>
       <template v-else>
         <div class="track video" :style="{ height: TL.H.video + 'px' }">
-          <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Video</div>
+          <div class="tlabel" :style="{ width: labelW + 'px' }">Video</div>
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="it in placed" :key="it.clip.id" class="it clip"
               :data-type="'clip'" :data-id="it.clip.id"
@@ -44,7 +44,7 @@
           </div>
         </div>
         <div v-if="sounds.length" class="track sounds" :style="{ height: TL.H.lane + 'px' }">
-          <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Sounds</div>
+          <div class="tlabel" :style="{ width: labelW + 'px' }">Sounds</div>
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="s in sounds" :key="s.id" class="it snd"
               :data-type="'sound'" :data-id="s.id"
@@ -58,7 +58,7 @@
           </div>
         </div>
         <div v-if="overlays.length" class="track titles" :style="{ height: TL.H.titles + 'px' }">
-          <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Titles</div>
+          <div class="tlabel" :style="{ width: labelW + 'px' }">Titles</div>
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="o in overlays" :key="o.id" class="it ov"
               :data-type="'overlay'" :data-id="o.id"
@@ -72,7 +72,7 @@
           </div>
         </div>
         <div v-if="captions.length" class="track caps" :style="{ height: TL.H.caps + 'px' }">
-          <div class="tlabel" :style="{ width: TL.LABEL + 'px' }">Captions</div>
+          <div class="tlabel" :style="{ width: labelW + 'px' }">Captions</div>
           <div class="lane relative" :style="{ width: laneWidth + 'px' }">
             <div v-for="(g, gi) in captions" :key="gi" class="it cp"
               data-type="captions" data-id="cap"
@@ -200,7 +200,15 @@ watch(total, (v) => {
 }, { immediate: true });
 
 const laneWidth = computed(() => Math.max(600, xOf(total.value + 2500)));
-const innerWidth = computed(() => TL.LABEL + laneWidth.value);
+/* Responsive label gutter: narrower on phones so clips get the width. */
+const resizeTick = ref(0);
+const labelW = computed(() => {
+  void resizeTick.value;
+  return window.innerWidth < 720 ? 60 : TL.LABEL;
+});
+addEventListener('resize', () => { resizeTick.value++; });
+
+const innerWidth = computed(() => labelW.value + laneWidth.value);
 
 const ticks = computed(() => {
   const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => xOf(s * 1000) >= 74) || 120;
@@ -209,7 +217,7 @@ const ticks = computed(() => {
   return out;
 });
 
-const playheadLeft = computed(() => TL.LABEL + xOf(Player.t));
+const playheadLeft = computed(() => labelW.value + xOf(Player.t));
 
 const marks = computed(() => S.marks || []);
 const draft = ref<any>(null);
@@ -389,7 +397,7 @@ onMounted(() => {
     const line = dropLine();
     if (line) {
       line.style.display = 'block';
-      line.style.left = `${TL.LABEL + xOf(Math.max(0, timeAtPointer(e)))}px`;
+      line.style.left = `${labelW.value + xOf(Math.max(0, timeAtPointer(e)))}px`;
     }
   });
   root.addEventListener('dragleave', (e) => {
@@ -478,11 +486,11 @@ onMounted(() => {
   const scroller = document.getElementById('tlScroll');
   watch(() => Player.t, () => {
     if (!Player.follow || !Player.playing || !scroller || !scroller.isConnected) return;
-    const x = TL.LABEL + xOf(Player.t);
+    const x = labelW.value + xOf(Player.t);
     const viewL = scroller.scrollLeft;
     const viewR = viewL + scroller.clientWidth;
-    if (x > viewR - TL.LABEL - 60 || x < viewL + TL.LABEL) {
-      scroller.scrollLeft = Math.max(0, x - TL.LABEL - scroller.clientWidth * 0.25);
+    if (x > viewR - labelW.value - 60 || x < viewL + labelW.value) {
+      scroller.scrollLeft = Math.max(0, x - labelW.value - scroller.clientWidth * 0.25);
     }
   });
 });
@@ -553,7 +561,7 @@ function startDrag(el: HTMLElement, type: string, id: string, side: string | nul
         const center = xOf((clipIt.start + clipIt.end) / 2) + dx;
         slot = others.filter((o: any) => xOf((o.start + o.end) / 2) < center).length;
         const bx = slot === 0 ? 0 : xOf(others[slot - 1].end);
-        if (line) { line.style.display = 'block'; line.style.left = `${TL.LABEL + bx}px`; }
+        if (line) { line.style.display = 'block'; line.style.left = `${labelW.value + bx}px`; }
       }
     } else if (snd) {
       const st0 = snd.start_ms;

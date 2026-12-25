@@ -2,7 +2,7 @@
   <div class="editor-shell h-full flex flex-col">
     <a href="#timeline" class="skip">Skip to timeline</a>
     <!-- Top bar -->
-    <header class="glass-bar h-11 flex flex-nowrap items-center gap-3 px-3 border-b border-line flex-shrink-0 z-40">
+    <header class="glass-bar min-h-11 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1 sm:flex-nowrap sm:py-0 border-b border-line flex-shrink-0 z-40">
       <button class="brandbtn flex items-center gap-2 flex-shrink-0" @click="goHome" title="All projects">
         <CutCraftMark :size="22" />
         <span class="wordmark">CutCraft</span>
@@ -404,8 +404,10 @@ const stageStyle = computed(() => {
   const w = p?.width || 9;
   const h = p?.height || 16;
   const ar = `${w} / ${h}`;
+  // Container-relative in both orientations: height-driven for portrait,
+  // width-driven for landscape; the other axis clamps to the wrap (phones included).
   return w < h
-    ? { aspectRatio: ar, height: '100%', maxWidth: '100%', width: `min(100%, calc((100dvh - 430px) * ${w} / ${h}))` }
+    ? { aspectRatio: ar, height: '100%', maxWidth: '100%', maxHeight: '100%' }
     : { aspectRatio: ar, width: '100%', maxWidth: '100%', maxHeight: '100%' };
 });
 

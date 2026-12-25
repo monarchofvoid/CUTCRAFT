@@ -36,7 +36,7 @@
     </div>
 
     <div id="projectsScroll" class="flex-1 min-h-0 overflow-y-auto pr-1 pb-6">
-      <div v-if="loading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" aria-busy="true">
+      <div v-if="loading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 min-[1800px]:grid-cols-5 gap-4" aria-busy="true">
         <div v-for="i in 8" :key="i" class="card">
           <span class="sk block w-full" style="height: 120px" />
           <span class="sk block w-2/3 mt-3" style="height: 12px" />
@@ -45,7 +45,7 @@
       </div>
 
       <div id="homeGrid" v-else>
-        <div v-if="filtered.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 content-start">
+        <div v-if="filtered.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 min-[1800px]:grid-cols-5 gap-4 content-start">
           <ProjectCard
             v-for="project in visibleProjects"
             :key="project.id"
