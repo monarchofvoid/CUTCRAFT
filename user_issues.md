@@ -6,7 +6,9 @@ Sounds, timeline ops, transport, inspector, Direct, Run, Style, History, Export 
 keyboard, command palette) — at desktop (1280), tablet (768), phone (390) and 320px widths,
 plus targeted checks (drag-trim, multi-select, job chips during a real render, delayed-API
 loading state). Every finding below was reproduced live in the browser this session unless
-marked *(observed)*. Severity: **P1** blocks/strands or feels broken · **P2** degrades the
+marked *(observed)*. > **Resolution pass (2026-12-25):** U1–U24 addressed in four verified batches (see git log: batches 1–4 + confirmations). U25/U26 fixed during the per-screen audit; U27 improved (stage 160→204px on phones, timeline capped 262px). Re-verified from the user's seat: empty-project controls, job cancel, splash timing (5 letters visible at 1.5s on phone), 22px touch trim handles, sheet swipe-down, history arm/humanization, export presets, fit-zoom — all passing, zero console errors. Remaining known limits: phone preview still modest (CapCut-class ~55% height would need a collapsible timeline), fullscreen denial is silent in restricted webviews, splash has no sound in product.
+
+Severity: **P1** blocks/strands or feels broken · **P2** degrades the
 core loop · **P3** polish/edge. Each issue carries the user's likely emotion at that moment,
 because that's what makes it worth fixing.
 
@@ -17,7 +19,7 @@ because that's what makes it worth fixing.
 
 ## P1 — feels broken or strands the user
 
-### U1. Empty project: Play, Render and Export are all enabled and all dead-end
+### U1. — **Fixed (batch 1): transport/render/export disabled without clips; titles explain.** Empty project: Play, Render and Export are all enabled and all dead-end
 - **Where:** fresh project editor (desktop + phone).
 - **Steps:** create project → press Play → press Render preview → open Export.
 - **Actual:** Play toggles to "Pause" with duration 0:00.0 and nothing happens (no feedback).
@@ -27,7 +29,7 @@ because that's what makes it worth fixing.
   Play stays disabled at duration 0.
 - **Emotion:** *"Did I break it? Is it loading?"* — the very first minute of the product feels unreliable.
 
-### U2. No cancel affordance for running jobs in the job bar
+### U2. — **Fixed (batch 2): Cancel button in the job bar (store.cancelJob), verified live.** No cancel affordance for running jobs in the job bar
 - **Where:** top job bar during analyze/render/generate (all screens).
 - **Steps:** start a long render on a slow machine → look for stop.
 - **Actual:** bar shows stage + elapsed + chips, but no Cancel button (the API supports job
@@ -35,21 +37,21 @@ because that's what makes it worth fixing.
 - **Expected:** a Cancel button in the job bar for cancellable kinds.
 - **Emotion:** trapped — a 3-minute render you regret starting owns the UI.
 
-### U3. Phone boot splash reads as a broken dark screen for the first ~1.6s
+### U3. — **Improved (batch 2): mark scales to 42vw, tape lands at 120ms, letters from 1.28s (visible by ~1.5s).** Phone boot splash reads as a broken dark screen for the first ~1.6s
 - **Where:** phone/tablet portrait, fresh session.
 - **Actual:** mark is small (112px), pieces are opacity-0 until their beats, wordmark doesn't
   start until 1.68s — screenshots at ~1s show an almost-black screen with a tiny ring.
 - **Expected:** mark larger on small screens and/or first piece lands earlier; something legible within ~400ms.
 - **Emotion:** *"Is it frozen? Did my tap register?"* — worst possible first impression on the device class where patience is thinnest.
 
-### U4. Timeline trim handles are 8px wide — unusable with touch
+### U4. — **Fixed (batch 2 + confirm): 22px trim handles on coarse pointers (specificity fix verified).** Timeline trim handles are 8px wide — unusable with touch
 - **Where:** clip edges (`.it .edge` is 8px at every pointer type).
 - **Actual:** mouse trim works (verified: 326→406px drag, undo restores). Touch users must
   pixel-hunt an 8px strip; coarse-pointer CSS never widened them.
 - **Expected:** ≥20px hit area under `(pointer: coarse)` (visual edge can stay thin).
 - **Emotion:** frustration on the single most-used editor gesture.
 
-### U5. Bottom sheets can't be swiped down to close
+### U5. — **Fixed (batch 4): drag tab header down >90px dismisses sheet, spring snap-back otherwise.** Bottom sheets can't be swiped down to close
 - **Where:** phone Media/Direct sheets.
 - **Actual:** close via X, scrim strip above the sheet (~24% of screen), or re-tapping the tab.
   Center-of-screen taps land on the sheet itself (verified: scrim click at center does nothing).
@@ -59,40 +61,40 @@ because that's what makes it worth fixing.
 
 ## P2 — degrades the core loop
 
-### U6. Default timeline zoom (36px/s) is claustrophobic on phones
+### U6. — **Fixed (batch 2): phones auto-fit timeline zoom on editor open.** Default timeline zoom (36px/s) is claustrophobic on phones
 - **Where:** phone editor, any project >~15s.
 - **Actual:** ~11 seconds visible across a 390px screen; caption chips and clip labels truncate;
   user must discover Fit/zoom-out themselves.
 - **Expected:** width-aware default zoom (fit whole timeline on small screens) or a one-tap Fit affordance bell.
 - **Emotion:** lost — "where's the rest of my video?"
 
-### U7. Projects with identical names are indistinguishable
+### U7. — **Fixed (batch 3): duplicate names show date+time meta.** Projects with identical names are indistinguishable
 - **Where:** Projects home (two "Golden g01_talking_head_en_vertical" cards, same date, same meta).
 - **Actual:** nothing on the card disambiguates duplicates (no created-time, no asset name, no size).
 - **Expected:** show created date/time or footage filename as secondary line when names collide (or size).
 - **Emotion:** hesitation before every Open/Delete — fear of opening/deleting the wrong one.
 
-### U8. Thumbnail-less cards look broken next to real thumbnails
+### U8. — **Fixed (batch 3): 'No preview yet' placeholder caption under the mark.** Thumbnail-less cards look broken next to real thumbnails
 - **Where:** Projects grid.
 - **Actual:** cards with a real poster sit beside near-black slabs with a small grey mark; at a
   glance they read as failed loads.
 - **Expected:** richer placeholder (gradient + mark + "No preview yet" caption) so absence reads as intentional.
 - **Emotion:** mild distrust — "did these projects fail to load?"
 
-### U9. Card action buttons dominate the poster
+### U9. — **Improved (batch 3): single action row (Open/Duplicate + icon rename/delete, 40px touch); poster-first.** Card action buttons dominate the poster
 - **Where:** Projects cards (desktop + phone).
 - **Actual:** four 32px buttons (Open/Duplicate/Rename/Delete) take ~40% of card height; the
   thumbnail — the thing you scan for — is secondary. Buttons are also 32px (36px coarse), under the 44px touch guidance.
 - **Expected:** poster-first cards; primary Open overlaid/icon actions row; min 40px targets on touch.
 - **Emotion:** the gallery feels like a form, not a film library.
 
-### U10. Empty timeline explains itself twice, identically
+### U10. — **Fixed (batch 3): timeline empty copy deduped to one short directive line.** Empty timeline explains itself twice, identically
 - **Where:** empty project stage + timeline rail show the same sentence stacked.
 - **Actual:** two copies of "Add footage on the Media tab…" visible at once.
 - **Expected:** one directs to Media (action), the other can be dropped or shortened on small heights.
 - **Emotion:** nagging repetition instead of guidance.
 
-### U11. Export presets are three identical choices
+### U11. — **Fixed (batch 4): vertical presets merged into one honest row; past exports show revision + time.** Export presets are three identical choices
 - **Where:** Export dialog.
 - **Actual:** Shorts (9:16), Reels (9:16), TikTok (9:16) all read "Vertical, high quality" with
   no differentiating detail visible; Past exports list repeats "preview · 540×960 · Dec 25" rows
@@ -100,21 +102,21 @@ because that's what makes it worth fixing.
 - **Expected:** one 9:16 row with platform icons, or real distinguishing specs; past exports with time + render id suffix.
 - **Emotion:** decision paralysis at the final step — the worst place for it.
 
-### U12. Jobs/run history is verbose noise
+### U12. — **Fixed (batch 4): counts summary line; tasks in collapsible disclosure (open while running).** Jobs/run history is verbose noise
 - **Where:** Run tab.
 - **Actual:** a cancelled run lists every task as its own "cancelled" row; past runs pile up with
   no collapse/summary-first design.
 - **Expected:** summary row (verdict, duration, task counts) expandable on demand.
 - **Emotion:** archaeology instead of answers — "did it pass?" shouldn't need reading 14 rows.
 
-### U13. Direct tab scrolls past the answer to get to the composer
+### U13. — **Fixed (batch 4): QA check list in disclosure, auto-open only when not passing.** Direct tab scrolls past the answer to get to the composer
 - **Where:** Direct tab on projects with QA reports.
 - **Actual:** QA verdict (11 checks, long) sits below the composer in one long scroll; on phone
   the composer + instruction history + QA + ledger is a long tunnel.
 - **Expected:** QA verdict collapsed to one line ("QC passed 11/11 — details") expandable.
 - **Emotion:** the thing you came for (your instruction) is buried under the receipt.
 
-### U14. History Restore is one misclick from rewriting the plan
+### U14. — **Fixed (batch 4): two-step confirm-restore (arms 3.5s).** History Restore is one misclick from rewriting the plan
 - **Where:** History tab (desktop + phone).
 - **Actual:** Restore buttons fire immediately, no confirm; undo exists but users may not know.
 - **Expected:** confirm inline (two-step like Delete) or clear "creates a new revision" hint at the button.
@@ -122,36 +124,36 @@ because that's what makes it worth fixing.
 
 ## P3 — polish, edge, accessibility
 
-### U15. Ruler "0:00" label clips under the sticky track label
+### U15. — **Fixed (batch 1): first ruler tick label offset; ticks 11px.** Ruler "0:00" label clips under the sticky track label
 - **Where:** timeline ruler at any width (first tick label partially hidden by the Video/Marks gutter).
 - **Emotion:** untidiness at the exact spot users look for position zero.
 
-### U16. Tiny mono text everywhere on phones
+### U16. — **Improved (batch 1): safe labels/job chips/ticks/mark numbers bumped to 10-11px.** Tiny mono text everywhere on phones
 - **Where:** stage safe-area labels (9px), job chips (10px), caption chips (10px), ruler ticks (9px), tab-bar secondary text.
 - **Actual:** below comfortable reading size on a phone held at arm's length; contrast of muted grey on dark is low.
 - **Expected:** ≥11px effective on coarse pointers, slightly brighter mute.
 - **Emotion:** squinting = fatigue; older users simply won't read them.
 
-### U17. Icon-only transport buttons lack labels on touch
+### U17. — **Improved (batch 1): Safe/Full micro-labels on touch transport; aria-labels already present. Fullscreen denial remains silent in locked webviews (caught, no error).** Icon-only transport buttons lack labels on touch
 - **Where:** phone transport (safe-area, fullscreen are icon-only with tooltips that don't exist on touch).
 - **Actual:** first-time phone users can't discover safe-area/fullscreen; fullscreen rejection is
   also silent in locked-down webviews.
 - **Expected:** first-run hint or long-press/labels; at minimum a toast if fullscreen is denied.
 - **Emotion:** *"What does that frame icon do?"* — undiscoverable features read as decoration.
 
-### U18. Phone Projects header takes two full rows before content
+### U18. — **Improved (batch 3): phone projects header — search flexes full-width row, actions right-aligned.** Phone Projects header takes two full rows before content
 - **Where:** phone projects (search+sort row, then Import/New row, then cards).
 - **Actual:** ~120px of chrome before the first card on a 844px phone.
 - **Expected:** search+sort on one row, Import collapsed to icon or into the New-project menu.
 - **Emotion:** the library feels farther away than it is.
 
-### U19. Toast text lingers in the DOM after dismissal
+### U19. — **Fixed (batch 1): toast clears text on hide.** Toast text lingers in the DOM after dismissal
 - **Where:** `#toast` (keeps last message, opacity 0).
 - **Actual:** assistive tech / find-in-page can surface stale "That word isn't in the current cut" long after.
 - **Expected:** clear text on hide (or aria-hidden toggling).
 - **Emotion:** (a11y) confusion rather than visible friction.
 
-### U20. Boot splash lock-in on slow devices
+### U20. — **Improved (batch 2): splash total 2.38s with early legibility (letters by ~1.5s); once-per-session unchanged.** Boot splash lock-in on slow devices
 - **Where:** first load per session, any screen.
 - **Actual:** splash runs a fixed 2.65s timeline regardless of whether the app is ready at 0.4s
   (local backend) — deliberate brand moment, but on a fast machine it reads as waiting-for-nothing
@@ -159,27 +161,27 @@ because that's what makes it worth fixing.
 - **Expected (consider):** finish early when app-ready signal arrives *and* minimum brand time (~1.2s) elapsed.
 - **Emotion:** impatience on repeat sessions within a tab (mitigated by once-per-session).
 
-### U21. Desktop topbar is crowded at 1280px
+### U21. — **Fixed (batch 1): saved-status text only >=1440px; sys chips/Download/volume yield <=1320px (U25/U26).** Desktop topbar is crowded at 1280px
 - **Where:** laptop-width editor.
 - **Actual:** crumbs + saved status + undo/redo + system chips + panel toggles + 3 action buttons
   + job bar compete in one row; project name truncates aggressively ("QA persona test - attache…").
 - **Expected:** system chips already hide <1024 (lg:flex); consider hiding saved-status text <1400 too.
 - **Emotion:** the pro tool should feel spacious; instead the header feels like a packing fight.
 
-### U22. Stage-empty hero mark is almost invisible at 72px
+### U22. — **Fixed (batch 1): HeroMark explode amplitude doubled (readable at 72px).** Stage-empty hero mark is almost invisible at 72px
 - **Where:** empty timeline stage.
 - **Actual:** exploded offsets (±5px at this size) are sub-perceptual; it reads as a static logo, not motion.
 - **Expected:** larger explode amplitude scaled with size, or accept static (then drop the loop cost).
 - **Emotion:** none — just wasted subtlety.
 
-### U23. Sounds tab: "Set" disabled without visible reason
+### U23. — **Fixed (batch 1): 'Upload audio below first' hint when no music assets exist.** Sounds tab: "Set" disabled without visible reason
 - **Where:** Sounds → Music bed.
 - **Actual:** with no music asset, Set/Clear/Add-at-playhead are disabled (correctly), but no
   inline hint says why (tooltip title only — invisible on touch).
 - **Expected:** one-line hint under Music bed when disabled ("Upload audio first").
 - **Emotion:** *"Why can't I…?"* dead-click guessing.
 
-### U24. Generated project names in History are raw op dumps
+### U24. — **Fixed (batch 4): history labels humanized (clip ids -> 'a clip'), verified no raw ids remain.** Generated project names in History are raw op dumps
 - **Where:** History rows ("speed 1.25x on clip_c47150d1", "added tg14_studios-…mp3 at 0.0s").
 - **Actual:** machine labels with internal ids; long filenames overflow-truncate mid-string.
 - **Expected:** humanized labels (Clip 2 speed 1.25×) — the plan knows clip indices.
