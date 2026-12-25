@@ -20,7 +20,14 @@
     -webkit-backdrop-filter: blur(16px) saturate(1.35); backdrop-filter: blur(16px) saturate(1.35);
     transition: transform var(--dur-normal) var(--ease-decelerate), border-color var(--dur-normal);
   }
+  .card { position: relative; overflow: hidden; }
+  .card::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.055) 50%, transparent 60%);
+    transform: translateX(-120%); transition: transform 700ms var(--ease-decelerate);
+  }
   .card:hover { transform: translateY(-3px); border-color: var(--line-strong); }
+  .card:hover::after { transform: translateX(120%); }
   .card:focus-visible { outline: 2px solid var(--you); outline-offset: 3px; }
   .card .num { font-family: var(--font-mono); font-size: 12px; color: var(--you); }
   .card h2 { margin: 0; font-size: 19px; }

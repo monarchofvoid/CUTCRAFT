@@ -78,13 +78,40 @@ const rim = new THREE.PointLight(0x62c7d9, 10, 30);
 rim.position.set(-6, 2, 4);
 scene.add(rim);
 
-/* bench: faint grid + ruler ticks along the bottom (the timeline motif, abstracted) */
-const grid = new THREE.GridHelper(26, 26, 0x23242c, 0x17181e);
-grid.rotation.x = Math.PI / 2; // backdrop graph wall, not a floor
-grid.position.set(0, 0, -1.2);
-grid.material.transparent = true;
-grid.material.opacity = 0.5;
-scene.add(grid);
+/* bench wall: graph-paper canvas texture (grid + paper noise + vignette baked in) */
+function benchWallTexture() {
+  const c = document.createElement("canvas");
+  c.width = 1024; c.height = 1024;
+  const x = c.getContext("2d");
+  x.fillStyle = "#0d0d10";
+  x.fillRect(0, 0, 1024, 1024);
+  // paper noise
+  for (let i = 0; i < 9000; i++) {
+    x.fillStyle = `rgba(255,255,255,${Math.random() * 0.028})`;
+    x.fillRect(Math.random() * 1024, Math.random() * 1024, 1.4, 1.4);
+  }
+  // graph lines: minor + major
+  x.strokeStyle = "rgba(255,255,255,0.045)";
+  x.lineWidth = 1;
+  for (let i = 0; i <= 1024; i += 32) {
+    x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 1024); x.stroke();
+    x.beginPath(); x.moveTo(0, i); x.lineTo(1024, i); x.stroke();
+  }
+  x.strokeStyle = "rgba(255,255,255,0.09)";
+  for (let i = 0; i <= 1024; i += 160) {
+    x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 1024); x.stroke();
+    x.beginPath(); x.moveTo(0, i); x.lineTo(1024, i); x.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const wall = new THREE.Mesh(
+  new THREE.PlaneGeometry(30, 18),
+  new THREE.MeshBasicMaterial({ map: benchWallTexture() })
+);
+wall.position.set(0, 0, -1.4);
+scene.add(wall);
 
 const tickGroup = new THREE.Group();
 const tickGeo = new THREE.BoxGeometry(0.05, 0.3, 0.05);
@@ -133,8 +160,29 @@ function piece(points, mat) {
   holder.userData.mesh = mesh;
   return holder;
 }
-const bladeMat = new THREE.MeshStandardMaterial({ color: 0xededed, metalness: 0.15, roughness: 0.42 });
-const tapeMat = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.1, roughness: 0.38, emissive: 0xf5c542, emissiveIntensity: 0.1 });
+/* scratched-edge roughness map: fine horizontal streaks + a few bright scuffs */
+function scratchTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const x = c.getContext("2d");
+  x.fillStyle = "#8a8a8a";
+  x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 700; i++) {
+    const y = Math.random() * 256;
+    x.strokeStyle = `rgba(${Math.random() > 0.5 ? "255,255,255" : "40,40,40"},${0.05 + Math.random() * 0.16})`;
+    x.lineWidth = Math.random() * 1.4;
+    x.beginPath();
+    x.moveTo(Math.random() * 200, y);
+    x.lineTo(200 + Math.random() * 56, y + (Math.random() - 0.5) * 2);
+    x.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+const scratchTex = scratchTexture();
+const bladeMat = new THREE.MeshStandardMaterial({ color: 0xededed, metalness: 0.22, roughness: 0.75, roughnessMap: scratchTex });
+const tapeMat = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.18, roughness: 0.7, roughnessMap: scratchTex, emissive: 0xf5c542, emissiveIntensity: 0.1 });
 const topBlade = piece([[56,8],[20,8],[8,20],[8,44],[22,30],[22,26],[26,22],[56,22]], bladeMat);
 const tape = piece([[8,44],[22,30],[22,36],[11,47]], tapeMat);
 const botBlade = piece([[11,47],[20,56],[56,56],[56,42],[26,42],[22,38],[22,36]], bladeMat);
@@ -167,6 +215,23 @@ const sweep = new THREE.Mesh(
 );
 sweep.position.set(-4, 1.15, 0.9);
 scene.add(sweep);
+/* soft trail behind the sweep line (additive gradient plane) */
+const trailCanvas = document.createElement("canvas");
+trailCanvas.width = 128; trailCanvas.height = 8;
+{
+  const c = trailCanvas.getContext("2d");
+  const g = c.createLinearGradient(0, 0, 128, 0);
+  g.addColorStop(0, "rgba(245,197,66,0)");
+  g.addColorStop(1, "rgba(245,197,66,0.35)");
+  c.fillStyle = g;
+  c.fillRect(0, 0, 128, 8);
+}
+const sweepTrail = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.6, 4.6),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(trailCanvas), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+sweepTrail.position.set(-4.8, 1.15, 0.88);
+scene.add(sweepTrail);
 const seamGlow = new THREE.PointLight(0xf5c542, 0, 9);
 seamGlow.position.set(0, 1.15, 2);
 scene.add(seamGlow);
@@ -200,8 +265,10 @@ function tickSound(kind) {
 }
 document.getElementById("soundBtn").addEventListener("click", (e) => {
   soundOn = !soundOn;
-  if (soundOn && !audioCtx) audioCtx = new (window.AudioCtx || window.webkitAudioContext)();
-  if (audioCtx?.state === "suspended") audioCtx.resume();
+  try {
+    if (soundOn && !audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx?.state === "suspended") audioCtx.resume();
+  } catch { /* audio unavailable: the toggle state still flips */ }
   e.currentTarget.textContent = soundOn ? "Sound on" : "Sound off";
   e.currentTarget.setAttribute("aria-pressed", String(soundOn));
 });
@@ -213,7 +280,10 @@ const ARRIVALS = [
   { piece: topBlade, from: [-2.8, 2.6], rot: 0.1, t0: 0.55, t1: 1.25, name: "top" },
   { piece: botBlade, from: [2.8, -2.6], rot: -0.08, t0: 0.85, t1: 1.55, name: "bot" },
 ];
+let lastT = 0;
+window.__lab = { get t() { return lastT; }, dur: DUR };
 function applyTime(t) {
+  lastT = t;
   ticks.forEach((m) => {
     const p = easeOutCubic(seg(t, 0.05 + m.userData.i * 0.008, 0.35 + m.userData.i * 0.008));
     m.material.opacity = 0.85 * p;
@@ -239,6 +309,8 @@ function applyTime(t) {
   const sweepP = seg(t, 1.7, 2.25);
   sweep.position.x = lerp(-3.4, 3.4, sweepP);
   sweep.material.opacity = sweepP > 0 && sweepP < 1 ? 0.85 : 0;
+  sweepTrail.position.x = sweep.position.x - 0.82;
+  sweepTrail.material.opacity = sweep.material.opacity;
   seamGlow.intensity = (t > 1.55 && t < 2.3 ? Math.sin(((t - 1.55) / 0.75) * Math.PI) * 14 : 0);
 
   // micro settle: whole mark breathes 1px, then still
@@ -253,23 +325,32 @@ function applyTime(t) {
   hint.classList.toggle("show", t > 0.7 && t < DUR);
 }
 
+let finished = false;
+function finishNow() {
+  finished = true;
+  applyTime(DUR);
+  renderer.render(scene, camera);
+}
 function frame(now) {
+  if (finished) return;
   const t = reduced ? DUR : Math.min((now - startAt) / 1000, DUR);
   applyTime(t);
   renderer.render(scene, camera);
   if (!reduced && t < DUR) requestAnimationFrame(frame);
+  else finished = true;
 }
 function restart() {
   startAt = performance.now();
+  finished = false;
   landed.clear();
   if (reduced) { applyTime(DUR); renderer.render(scene, camera); return; }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 document.getElementById("replayBtn").addEventListener("click", (e) => { e.stopPropagation(); restart(); });
-document.getElementById("skipBtn").addEventListener("click", (e) => { e.stopPropagation(); applyTime(DUR); renderer.render(scene, camera); });
-stage.addEventListener("click", () => { if ((performance.now() - startAt) / 1000 < DUR) { applyTime(DUR); renderer.render(scene, camera); } });
-addEventListener("keydown", (e) => { if (e.key === "Escape") { applyTime(DUR); renderer.render(scene, camera); } });
+document.getElementById("skipBtn").addEventListener("click", (e) => { e.stopPropagation(); finishNow(); });
+stage.addEventListener("click", () => { if (!finished) finishNow(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !finished) finishNow(); });
 addEventListener("resize", () => {
   camera.left = -VIEW_H * aspect() / 2;
   camera.right = VIEW_H * aspect() / 2;

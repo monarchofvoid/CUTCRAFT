@@ -100,6 +100,57 @@ const tickRing = new THREE.InstancedMesh(tickGeo, tickMat, 72);
 }
 scene.add(tickRing);
 
+/* engraved turntable top: degree numbers + radial brushing on canvas */
+function discTopTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 1024;
+  const x = c.getContext("2d");
+  x.fillStyle = "#131418";
+  x.fillRect(0, 0, 1024, 1024);
+  const cx = 512, cy = 512;
+  // radial brushing arcs
+  for (let i = 0; i < 900; i++) {
+    const r = 60 + Math.random() * 440;
+    const a0 = Math.random() * Math.PI * 2;
+    x.strokeStyle = `rgba(255,255,255,${Math.random() * 0.045})`;
+    x.lineWidth = 1;
+    x.beginPath();
+    x.arc(cx, cy, r, a0, a0 + 0.3 + Math.random() * 0.9);
+    x.stroke();
+  }
+  // degree ticks + numbers at the rim
+  x.fillStyle = "rgba(220,222,228,0.75)";
+  x.font = "600 26px 'Spline Sans Mono', monospace";
+  x.textAlign = "center"; x.textBaseline = "middle";
+  for (let d = 0; d < 360; d += 5) {
+    const a = (d * Math.PI) / 180;
+    const major = d % 45 === 0;
+    const r1 = major ? 452 : 472, r2 = 492;
+    x.strokeStyle = major ? "rgba(230,232,238,0.8)" : "rgba(200,202,210,0.4)";
+    x.lineWidth = major ? 3 : 1.5;
+    x.beginPath();
+    x.moveTo(cx + Math.sin(a) * r1, cy - Math.cos(a) * r1);
+    x.lineTo(cx + Math.sin(a) * r2, cy - Math.cos(a) * r2);
+    x.stroke();
+    if (major) x.fillText(String(d), cx + Math.sin(a) * 418, cy - Math.cos(a) * 418);
+  }
+  // centre crosshair + inner ring
+  x.strokeStyle = "rgba(245,197,66,0.5)";
+  x.lineWidth = 2;
+  x.beginPath(); x.arc(cx, cy, 150, 0, Math.PI * 2); x.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+const discTop = new THREE.Mesh(
+  new THREE.CircleGeometry(4.4, 72),
+  new THREE.MeshStandardMaterial({ map: discTopTexture(), metalness: 0.65, roughness: 0.42 })
+);
+discTop.rotation.x = -Math.PI / 2;
+discTop.position.y = -1.6;
+scene.add(discTop);
+
 /* soft contact shadow */
 const shadowCanvas = document.createElement("canvas");
 shadowCanvas.width = shadowCanvas.height = 256;
@@ -131,12 +182,32 @@ function shapeFrom(points) {
   sh.closePath();
   return sh;
 }
+function scratchTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const x = c.getContext("2d");
+  x.fillStyle = "#6f6f6f";
+  x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 650; i++) {
+    const y = Math.random() * 256;
+    x.strokeStyle = `rgba(${Math.random() > 0.5 ? "255,255,255" : "30,30,30"},${0.06 + Math.random() * 0.18})`;
+    x.lineWidth = Math.random() * 1.3;
+    x.beginPath();
+    x.moveTo(Math.random() * 180, y);
+    x.lineTo(180 + Math.random() * 76, y + (Math.random() - 0.5) * 2);
+    x.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+const scratchTex03 = scratchTexture();
 function piece(points, color, extra = {}) {
   const geo = new THREE.ExtrudeGeometry(shapeFrom(points), {
     depth: 1.5, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 3, steps: 1,
   });
   geo.translate(0, 0, -0.75);
-  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, metalness: 0.38, roughness: 0.27, ...extra }));
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, metalness: 0.38, roughness: 0.85, roughnessMap: scratchTex03, ...extra }));
 }
 const PIECES = [
   { mesh: piece([[56,8],[20,8],[8,20],[8,44],[22,30],[22,26],[26,22],[56,22]], 0xededed), dir: new THREE.Vector3(-0.62, 1.05, 0), anchor: new THREE.Vector3(0.5, 1.15, 0) },
@@ -147,6 +218,17 @@ const mark = new THREE.Group();
 PIECES.forEach((p) => mark.add(p.mesh));
 mark.position.y = 0.4;
 scene.add(mark);
+
+/* guide endpoint markers: small spheres at each piece's assembled anchor */
+const anchorDots = PIECES.map((p, i) => {
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.055, 16, 12),
+    new THREE.MeshBasicMaterial({ color: i === 1 ? 0xf5c542 : 0x9aa0a8 })
+  );
+  dot.position.copy(p.anchor);
+  mark.add(dot);
+  return dot;
+});
 
 /* dashed guide lines: assembled anchor -> exploded anchor (mark-local coords) */
 const guidePos = new Float32Array(PIECES.length * 2 * 3);
@@ -179,6 +261,8 @@ addEventListener("pointermove", (e) => {
 });
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+let lastExplode = 0;
+window.__lab = { get explode() { return lastExplode; } };
 function frame(now) {
   const t = now / 1000;
   pointer.x += (target.x - pointer.x) * 0.045;
@@ -189,6 +273,7 @@ function frame(now) {
   const raw = 0.5 + 0.5 * Math.sin(t * (Math.PI * 2 / 7) - Math.PI / 2);
   const eased = raw * raw * (3 - 2 * raw);
   const explode = 0.12 + 0.88 * eased;
+  lastExplode = explode;
   PIECES.forEach((p, i) => {
     p.mesh.position.copy(p.dir).multiplyScalar(explode * 0.85);
     const a = p.anchor, b = p.mesh.position.clone().add(a);

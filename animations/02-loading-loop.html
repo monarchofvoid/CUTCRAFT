@@ -84,27 +84,40 @@ function sprocketTexture() {
   const c = document.createElement("canvas");
   c.width = 512; c.height = 128;
   const x = c.getContext("2d");
-  x.fillStyle = "#191a1f";
+  // base strip with vertical wear streaks (handled stock)
+  const grad = x.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, "#1d1e24"); grad.addColorStop(0.5, "#17181d"); grad.addColorStop(1, "#1d1e24");
+  x.fillStyle = grad;
   x.fillRect(0, 0, 512, 128);
-  x.fillStyle = "#23242b";
+  for (let i = 0; i < 260; i++) {
+    x.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`;
+    x.fillRect(Math.random() * 512, Math.random() * 128, 1 + Math.random() * 2, 6 + Math.random() * 30);
+  }
+  x.fillStyle = "#26272f";
   x.fillRect(0, 0, 512, 26); x.fillRect(0, 102, 512, 26);
-  x.fillStyle = "#0b0b0e";
+  // sprocket holes with a bevel highlight (offset light edge + dark core)
   for (let i = 0; i < 8; i++) {
     const hx = i * 64 + 14;
     for (const hy of [5, 107]) {
-      x.beginPath();
-      x.roundRect(hx, hy, 24, 16, 4);
-      x.fill();
+      x.fillStyle = "rgba(255,255,255,0.10)";
+      x.beginPath(); x.roundRect(hx, hy + 15, 24, 3, 2); x.fill();
+      x.fillStyle = "#0b0b0e";
+      x.beginPath(); x.roundRect(hx, hy, 24, 16, 4); x.fill();
+      x.fillStyle = "rgba(0,0,0,0.55)";
+      x.beginPath(); x.roundRect(hx + 2, hy + 2, 20, 12, 3); x.fill();
     }
   }
-  x.fillStyle = "rgba(245,197,66,0.5)";
+  // centre splice line + periodic splice ticks
+  x.fillStyle = "rgba(245,197,66,0.55)";
   x.fillRect(0, 62, 512, 3);
-  x.fillStyle = "rgba(255,255,255,0.05)";
+  x.fillRect(6, 44, 3, 40); x.fillRect(262, 44, 3, 40);
+  x.fillStyle = "rgba(255,255,255,0.06)";
   x.fillRect(0, 30, 512, 2); x.fillRect(0, 96, 512, 2);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.repeat.set(3, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 const ribbonTex = sprocketTexture();
@@ -124,26 +137,74 @@ const ribbon = new THREE.Mesh(ribbonGeo, new THREE.MeshStandardMaterial({
 ribbon.position.y = 0.7;
 scene.add(ribbon);
 
-/* gate rollers */
+/* gate rollers: treaded rubber body, steel caps, hex bolts */
+function treadTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 64;
+  const x = c.getContext("2d");
+  x.fillStyle = "#777777";
+  x.fillRect(0, 0, 256, 64);
+  for (let i = 0; i < 32; i++) {
+    x.fillStyle = i % 2 ? "#5c5c5c" : "#8f8f8f";
+    x.fillRect(i * 8, 0, 5, 64);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 1);
+  return tex;
+}
+const treadTex = treadTexture();
 function roller(x, y) {
   const g = new THREE.Group();
   const body = new THREE.Mesh(
     new THREE.CylinderGeometry(0.34, 0.34, 1.5, 28),
-    new THREE.MeshStandardMaterial({ color: 0x2a2c33, metalness: 0.75, roughness: 0.3 })
+    new THREE.MeshStandardMaterial({ color: 0x2a2c33, metalness: 0.55, roughness: 0.85, roughnessMap: treadTex, bumpMap: treadTex, bumpScale: 0.6 })
   );
   body.rotation.x = Math.PI / 2;
   const hub = new THREE.Mesh(
     new THREE.CylinderGeometry(0.1, 0.1, 1.72, 16),
-    new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.4, roughness: 0.35 })
+    new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.45, roughness: 0.3 })
   );
   hub.rotation.x = Math.PI / 2;
   g.add(body, hub);
+  // steel end caps + bolts
+  for (const s of [-1, 1]) {
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.2, 0.07, 24),
+      new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.9, roughness: 0.28 })
+    );
+    cap.rotation.x = Math.PI / 2;
+    cap.position.z = s * 0.79;
+    g.add(cap);
+    for (let b = 0; b < 4; b++) {
+      const bolt = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.032, 0.05, 6),
+        new THREE.MeshStandardMaterial({ color: 0x6b7078, metalness: 0.9, roughness: 0.35 })
+      );
+      bolt.rotation.x = Math.PI / 2;
+      const ba = (b / 4) * Math.PI * 2 + 0.4;
+      bolt.position.set(Math.cos(ba) * 0.13, Math.sin(ba) * 0.13, s * 0.83);
+      g.add(bolt);
+    }
+  }
   g.position.set(x, y, 0);
   scene.add(g);
-  return [body, hub];
+  return g;
 }
-const [topBody, topHub] = roller(0, 1.82);
-const [botBody, botHub] = roller(0, -0.42);
+/* gate frame: two side arms + top bridge tying the rollers into a machine */
+{
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e1f26, metalness: 0.7, roughness: 0.4 });
+  for (const s of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.9, 0.5), frameMat);
+    arm.position.set(s * 0.98, 0.7, -0.1);
+    scene.add(arm);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.5), frameMat);
+  bridge.position.set(0, 2.18, -0.1);
+  scene.add(bridge);
+}
+const topRoller = roller(0, 1.82);
+const botRoller = roller(0, -0.42);
 
 /* mark above the gate */
 const S = 0.042;
@@ -179,10 +240,10 @@ const STAGES = ["Intake", "Cut", "Sound", "Graphics", "QA"];
 const ticksEl = document.getElementById("ticks");
 for (let i = 0; i < 49; i++) ticksEl.appendChild(document.createElement("i"));
 const blocksEl = document.getElementById("stageBlocks");
-const blockEls = STAGES.map((name) => {
+const blockEls = STAGES.map((name, i) => {
   const d = document.createElement("div");
   d.className = "sb";
-  d.textContent = name;
+  d.innerHTML = `<span style="opacity:.55">0${i + 1}</span> ${name}`;
   blocksEl.appendChild(d);
   return d;
 });
@@ -192,14 +253,15 @@ const phrases = ["Loading studio", "Reading your timeline", "Preparing the previ
 const LOOP = 3.2;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let lastStage = -1, lastPhrase = -1;
+window.__lab = { get stage() { return lastStage; } };
 
 function applyLoop(t) {
   const phase = (t % LOOP) / LOOP;
   const pingpong = phase < 0.5 ? phase * 2 : 2 - phase * 2; // 0→1→0 scrub
   ribbonTex.offset.x = -(t * 0.18) % 1;
   const spin = t * 2.2;
-  topBody.rotation.z = spin; topHub.rotation.z = spin;
-  botBody.rotation.z = -spin; botHub.rotation.z = -spin;
+  topRoller.rotation.z = spin;
+  botRoller.rotation.z = -spin;
   mark.rotation.y = t * 0.5;
   mark.position.y = 3.3 + Math.sin(t * 1.25) * 0.07;
   // tape pulses as the sweep completes each half-cycle

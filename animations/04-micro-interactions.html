@@ -24,8 +24,18 @@
   .seam-btn .half { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: transform 90ms var(--ease-standard); }
   .seam-btn .half.top { clip-path: polygon(0 0, 100% 0, 100% 34%, 0 66%); }
   .seam-btn .half.bot { clip-path: polygon(0 66%, 100% 34%, 100% 100%, 0 100%); }
-  .seam-btn.primary .half { background: color-mix(in srgb, var(--you) 92%, transparent); color: #191204; }
-  .seam-btn.ghostbtn .half { background: rgba(255,255,255,0.07); color: var(--text); }
+  .seam-btn.primary .half {
+    background:
+      repeating-linear-gradient(93deg, rgba(255,255,255,0.05) 0 1px, transparent 1px 3px),
+      linear-gradient(180deg, color-mix(in srgb, var(--you) 96%, white), color-mix(in srgb, var(--you) 88%, black));
+    color: #191204;
+  }
+  .seam-btn.ghostbtn .half {
+    background:
+      repeating-linear-gradient(93deg, rgba(255,255,255,0.03) 0 1px, transparent 1px 3px),
+      linear-gradient(180deg, rgba(255,255,255,0.1), rgba(255,255,255,0.04));
+    color: var(--text);
+  }
   .seam-btn .seamline {
     position: absolute; left: -4%; right: -4%; top: 50%; height: 2px; pointer-events: none;
     background: var(--you); opacity: 0; transform: rotate(-9deg) scaleX(0.4);
@@ -199,10 +209,10 @@ const STAGES = [
 ];
 const TOTAL = STAGES.reduce((a, s) => a + s.ms, 0);
 const track = document.getElementById("pipeTrack");
-const stageEls = STAGES.map((s) => {
+const stageEls = STAGES.map((s, idx) => {
   const wrap = document.createElement("div");
   wrap.className = "stage";
-  wrap.innerHTML = `<div class="bar"><i></i></div><div class="nm">${s.name}</div>`;
+  wrap.innerHTML = `<div class="bar"><i></i></div><div class="nm"><span style="opacity:.55">0${idx + 1}</span> ${s.name}</div>`;
   track.appendChild(wrap);
   return { wrap, fill: wrap.querySelector("i") };
 });
