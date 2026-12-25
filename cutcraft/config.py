@@ -37,11 +37,17 @@ def load_env_file(path: Path | None = None) -> Path | None:
 
 
 def _is_kaggle() -> bool:
-    return bool(os.environ.get("KAGGLE_KERNEL_RUN_TYPE")) or Path("/kaggle/working").exists()
+    # Env markers are authoritative; path probes are Linux-only (on Windows,
+    # Path("/content") resolves to C:\\content, which can exist on a dev machine).
+    import sys
+
+    return bool(os.environ.get("KAGGLE_KERNEL_RUN_TYPE")) or (sys.platform.startswith("linux") and Path("/kaggle/working").exists())
 
 
 def _is_colab() -> bool:
-    return bool(os.environ.get("COLAB_RELEASE_TAG")) or Path("/content").exists()
+    import sys
+
+    return bool(os.environ.get("COLAB_RELEASE_TAG")) or (sys.platform.startswith("linux") and Path("/content").exists())
 
 
 def _default_home() -> Path:

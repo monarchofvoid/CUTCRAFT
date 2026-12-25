@@ -32,6 +32,17 @@ def _settings(tmp_path, **kw):
     return Settings(home=tmp_path / "ws", **kw)
 
 
+def test_local_runtime_not_confused_with_colab(tmp_path, monkeypatch):
+    # Regression: Path("/content") on Windows is C:\\content, which exists on some
+    # dev machines — platform detection must stay env/Linux-only.
+    monkeypatch.delenv("COLAB_RELEASE_TAG", raising=False)
+    monkeypatch.delenv("KAGGLE_KERNEL_RUN_TYPE", raising=False)
+    s = Settings(home=tmp_path / "ws")
+    assert s.runtime in ("local", "windows") or not s.runtime.startswith("colab")
+    monkeypatch.setenv("COLAB_RELEASE_TAG", "release-test")
+    assert Settings(home=tmp_path / "ws").runtime == "colab"
+
+
 def test_gemini_preset_requires_key(tmp_path):
     s = _settings(tmp_path, llm_provider="gemini")
     with pytest.raises(ValueError, match="GEMINI_API_KEY"):
