@@ -25,5 +25,26 @@ for (const d of DEVICES) {
     expect(overflow.docScrollW).toBeLessThanOrEqual(overflow.innerW + 1); // no horizontal page overflow
     if (d.name === 'phone-390') expect(overflow.labelW).toBeLessThan(98); // narrow gutter on phones
     await expect(page.locator('#tPlay')).toBeVisible(); // transport reachable at every size
+
+    if (d.name === 'phone-390') {
+      // CapCut-style mobile shell: bottom tab bar opens bottom sheets.
+      await expect(page.locator('.mobile-tabbar')).toBeVisible();
+      await expect(page.locator('.tb-mobile')).toBeVisible();
+      await page.locator('.mobile-tabbar .tabbar-btn', { hasText: 'Media' }).click();
+      await page.waitForTimeout(600);
+      const sheet = await page.evaluate(() => {
+        const el = document.getElementById('left');
+        const r = el?.getBoundingClientRect();
+        return { open: document.body.classList.contains('ui-left-open'), bottom: r ? Math.round(r.bottom) : -1, h: window.innerHeight };
+      });
+      expect(sheet.open).toBe(true);
+      expect(Math.abs(sheet.bottom - sheet.h)).toBeLessThanOrEqual(2); // sheet anchored to viewport bottom
+      await page.locator('.sheet-scrim').click({ force: true });
+      await page.waitForTimeout(500);
+      const closed = await page.evaluate(() => !document.body.classList.contains('ui-left-open'));
+      expect(closed).toBe(true);
+    } else {
+      await expect(page.locator('.mobile-tabbar')).toBeHidden();
+    }
   });
 }

@@ -2,7 +2,16 @@
   <div class="editor-shell h-full flex flex-col">
     <a href="#timeline" class="skip">Skip to timeline</a>
     <!-- Top bar -->
-    <header class="glass-bar min-h-11 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1 sm:flex-nowrap sm:py-0 border-b border-line flex-shrink-0 z-40">
+    <header class="glass-bar border-b border-line flex-shrink-0 z-40">
+      <!-- Mobile top bar (<720px): back, name, undo/redo, export -->
+      <div class="tb-mobile">
+        <button class="ghost sm iconbtn" aria-label="Back to projects" @click="goHome"><ChevronLeft :size="20" /></button>
+        <span class="tb-name">{{ S.project?.name || 'Project' }}</span>
+        <button class="ghost sm iconbtn" :disabled="!canUndo || S.isBusy" aria-label="Undo" @click="store.undo()"><Undo2 :size="16" /></button>
+        <button class="ghost sm iconbtn" :disabled="!canRedo || S.isBusy" aria-label="Redo" @click="store.redo()"><Redo2 :size="16" /></button>
+        <button class="mark sm seam-btn flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true"><span class="sizer" aria-hidden="true">Export</span><span class="half top">Export</span><span class="half bot" aria-hidden="true">Export</span><span class="seamline"></span></button>
+      </div>
+      <div class="tb-desktop">
       <button class="brandbtn flex items-center gap-2 flex-shrink-0" @click="goHome" title="All projects">
         <CutCraftMark :size="22" />
         <span class="wordmark">CutCraft</span>
@@ -45,6 +54,7 @@
           <span v-for="s in jobSteps" :key="s.label" class="jobchip" :class="s.state">{{ s.label }}</span>
         </div>
       </div>
+      </div>
     </header>
 
     <div id="shell" class="flex-1 flex flex-col min-h-0 overflow-hidden" :style="{ '--left-w': leftW + 'px', '--right-w': rightW + 'px' }">
@@ -58,6 +68,7 @@
               class="flex-1 py-2.5 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
               :class="{ 'on': S.tab === k, 'text-ink': S.tab === k, 'text-mute': S.tab !== k }"
               @click="S.tab = k">{{ n }}</button>
+            <button class="ghost sm px-2 mobile-close" aria-label="Close panel" @click="closeSheets()"><X :size="16" /></button>
             <button class="ghost sm px-1 flex-shrink-0" title="Collapse library" aria-label="Collapse library" @click="toggleLeft"><ChevronLeft :size="15" /></button>
           </div>
           <div id="tabBody" class="flex-1 min-h-0 overflow-y-auto p-3">
@@ -79,7 +90,7 @@
           </div>
           <span id="viewNote" class="small muted ml-2">{{ viewNote }}</span>
         </div>
-        <div id="stageWrap" class="relative flex-1 flex items-center justify-center bg-black p-2">
+        <div id="stageWrap" class="relative flex-1 min-h-0 flex items-center justify-center bg-black p-2">
           <div v-if="S.loadingProject" class="absolute inset-0 z-30 flex items-center justify-center" style="background: rgba(5,5,8,0.72); backdrop-filter: blur(3px)" role="status" aria-label="Loading project">
             <LoadingRibbon label="Loading project…" :stages="['Open', 'Timeline', 'Preview']" />
           </div>
@@ -116,8 +127,10 @@
           <button id="tEnd" class="ghost sm px-2" title="Go to end" aria-label="Go to end" @click="Player.seek(Player.total)"><SkipForward :size="16" /></button>
           <span class="tc mono text-xs whitespace-nowrap"><b id="tcNow" class="text-ink">{{ formatTime(Player.t) }}</b> / <span id="tcTotal">{{ formatTime(Player.total) }}</span></span>
           <span class="flex items-center gap-1 ml-auto">
-            <Volume2 :size="15" aria-hidden="true" />
-            <input id="tVol" type="range" min="0" max="1" step="0.05" :value="Player.volume" aria-label="Preview volume" title="Preview volume" class="w-20" @input="onVolumeInput" />
+            <span class="volwrap flex items-center gap-1">
+              <Volume2 :size="15" aria-hidden="true" />
+              <input id="tVol" type="range" min="0" max="1" step="0.05" :value="Player.volume" aria-label="Preview volume" title="Preview volume" class="w-20" @input="onVolumeInput" />
+            </span>
             <button id="tSafe" class="ghost sm px-2" :class="{ on: showSafe }" title="Safe-area guides" aria-label="Toggle safe-area guides" :aria-pressed="showSafe" @click="showSafe = !showSafe"><Frame :size="15" /></button>
             <button id="tFull" class="ghost sm px-2" title="Fullscreen stage" aria-label="Fullscreen stage" @click="toggleFullscreen"><Maximize :size="15" /></button>
           </span>
@@ -134,6 +147,7 @@
             class="flex-1 py-2 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
             :class="{ 'on': S.ui.inspectorTab === k, 'text-ink': S.ui.inspectorTab === k, 'text-mute': S.ui.inspectorTab !== k }"
             @click="S.ui.inspectorTab = k">{{ n }}</button>
+          <button class="ghost sm px-2 mobile-close" aria-label="Close panel" @click="closeSheets()"><X :size="16" /></button>
           <button class="ghost sm px-1 flex-shrink-0" title="Collapse inspector" aria-label="Collapse inspector" @click="toggleRight"><ChevronRight :size="15" /></button>
         </div>
         <div id="inspBody" class="flex-1 min-h-0 overflow-y-auto p-3" v-show="S.ui.inspectorTab === 'inspector'">
@@ -187,6 +201,15 @@
         <TimelineCanvas :playing="Player.playing" :pencil-mode="pencilMode" />
       </section>
     </div>
+
+    <div v-if="mobileSheet" class="sheet-scrim" @click="closeSheets()"></div>
+    <nav class="mobile-tabbar" aria-label="Editor panels">
+      <button class="tabbar-btn" :class="{ on: mobileSheet === 'left' && S.tab === 'media' }" @click="tabAction('media')"><FolderOpen :size="20" /><span>Media</span></button>
+      <button class="tabbar-btn" :class="{ on: mobileSheet === 'left' && S.tab === 'transcript' }" @click="tabAction('transcript')"><FileText :size="20" /><span>Transcript</span></button>
+      <button class="tabbar-btn" :class="{ on: mobileSheet === 'right' && S.ui.inspectorTab === 'direct' }" @click="tabAction('direct')"><MessageSquare :size="20" /><span>Direct</span></button>
+      <button class="tabbar-btn" :class="{ on: mobileSheet === 'right' && S.ui.inspectorTab === 'inspector' }" @click="tabAction('inspector')"><SlidersHorizontal :size="20" /><span>Inspect</span></button>
+      <button class="tabbar-btn" :disabled="!S.project || S.isBusy" @click="startRender('preview')"><Clapperboard :size="20" /><span>Render</span></button>
+    </nav>
 
     <div id="dragTip"></div>
     <div id="toast" role="status" aria-live="polite"></div>
@@ -283,7 +306,7 @@ import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
 import { fmtT as formatTime, toast, layoutPlan, placedAt, captionGroupsFor, jobStageSteps } from '../utils';
-import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen, Pencil, Volume2, Maximize, Frame } from '@lucide/vue';
+import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen, Pencil, Volume2, Maximize, Frame, X, FolderOpen, FileText, MessageSquare, SlidersHorizontal, Clapperboard } from '@lucide/vue';
 import { previewAudioUnlock, previewAudioSchedule, previewAudioStopAll, previewAudioSetVolume } from '../previewAudio';
 
 import { Cmd } from '../commands';
@@ -697,8 +720,38 @@ function persistPanels() {
 }
 function toggleLeft() { leftCollapsed.value = !leftCollapsed.value; persistPanels(); }
 function toggleRight() { rightCollapsed.value = !rightCollapsed.value; persistPanels(); }
+const mobileSheet = ref<'left' | 'right' | null>(null);
+function openSheet(side: 'left' | 'right') {
+  document.body.classList.remove('ui-left-open', 'ui-right-open');
+  document.body.classList.add(side === 'left' ? 'ui-left-open' : 'ui-right-open');
+  mobileSheet.value = side;
+}
+function closeSheets() {
+  document.body.classList.remove('ui-left-open', 'ui-right-open');
+  mobileSheet.value = null;
+}
 function toggleDrawer(side: 'left' | 'right') {
-  document.body.classList.toggle(side === 'left' ? 'ui-left-open' : 'ui-right-open');
+  const cls = side === 'left' ? 'ui-left-open' : 'ui-right-open';
+  const open = document.body.classList.toggle(cls);
+  if (open) {
+    document.body.classList.remove(side === 'left' ? 'ui-right-open' : 'ui-left-open');
+    mobileSheet.value = side;
+  } else if (mobileSheet.value === side) {
+    mobileSheet.value = null;
+  }
+}
+function tabAction(which: string) {
+  if (which === 'media' || which === 'transcript') {
+    const wasActive = mobileSheet.value === 'left' && S.tab === which;
+    S.tab = which as any;
+    if (wasActive) { closeSheets(); return; }
+    openSheet('left');
+  } else {
+    const wasActive = mobileSheet.value === 'right' && S.ui.inspectorTab === which;
+    S.ui.inspectorTab = which as any;
+    if (wasActive) { closeSheets(); return; }
+    openSheet('right');
+  }
 }
 
 function startResize(side: 'left' | 'right', downEv: PointerEvent) {

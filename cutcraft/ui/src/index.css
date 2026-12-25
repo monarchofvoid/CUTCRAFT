@@ -443,6 +443,70 @@
   .drawer-toggle { display: inline-flex; }
 }
 
+/* ---- phone layout (<720px): CapCut-style shell ----
+   Compact top bar, stage-first, bottom tab bar, panels as bottom sheets.
+   Desktop/tablet (>=720px) are untouched by everything in this block. */
+.tb-mobile { display: none; }
+.mobile-close { display: none !important; }
+.mobile-tabbar { display: none; }
+.sheet-scrim { display: none; }
+
+@media (max-width: 719px) {
+  .tb-desktop { display: none !important; }
+  .tb-mobile {
+    display: flex; align-items: center; gap: 6px; width: 100%;
+    padding: 6px 8px; min-height: 48px;
+  }
+  .tb-mobile .tb-name {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 14px; font-weight: 600;
+  }
+  .tb-mobile .iconbtn { width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  .drawer-toggle { display: none !important; }
+
+  /* panels become bottom sheets */
+  #left, #right {
+    top: auto; bottom: 0; left: 0; right: 0;
+    width: 100% !important; max-height: 76dvh;
+    border-radius: 16px 16px 0 0; border-top: 1px solid var(--line-strong);
+    transform: translateY(105%);
+  }
+  #left { border-right: none; }
+  #right { border-left: none; }
+  body.ui-left-open #left, body.ui-right-open #right { transform: none; }
+  .resize-handle { display: none !important; }
+  .mobile-close { display: inline-flex !important; flex-shrink: 0; }
+  .sheet-scrim {
+    display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,0.52);
+  }
+
+  /* stage-first chrome */
+  #stageWrap { padding: 0; }
+  #transport { padding-top: 8px; padding-bottom: 8px; }
+  #transport .volwrap { display: none; }
+  #tPlay.play { min-width: 64px; min-height: 48px; font-size: 15px; }
+  #timeline .glass-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #timeline .glass-bar::-webkit-scrollbar { display: none; }
+  #timeline { height: min(300px, 38dvh) !important; }
+
+  .mobile-tabbar {
+    display: flex; flex-shrink: 0; align-items: stretch;
+    background: var(--glass-bar, rgba(16,16,20,0.92));
+    -webkit-backdrop-filter: var(--blur-panel); backdrop-filter: var(--blur-panel);
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tabbar-btn {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-height: 56px; padding: 7px 2px 5px; background: transparent; border: none; border-radius: 0;
+    color: var(--text-mute); font-size: 10.5px; font-weight: 600; cursor: pointer;
+    transition: color var(--dur-fast) var(--ease-out);
+  }
+  .tabbar-btn:active { transform: scale(0.94); }
+  .tabbar-btn.on { color: var(--you); }
+  .tabbar-btn:disabled { opacity: 0.4; }
+}
+
 /* timeline item edge handles (drag trim) */
 .it .edge {
   bottom: 0;
