@@ -224,6 +224,31 @@ def test_sfx_and_waveform_api(env, tmp_path):
     assert m.status_code == 206 and len(m.content) == 100  # browsers need range requests to seek audio/video
 
 
+def test_asset_frame_endpoint_tiles_and_caches(tmp_path):
+    """Filmstrip tiles: one JPEG per (asset, second, width), cached on disk."""
+    c, s = _client(tmp_path)
+    pid = c.post("/api/projects", json={"name": "frames"}).json()["id"]
+    from cutcraft import demo as _demo
+
+    src = _demo.make_sample(tmp_path / "src")
+    with open(src, "rb") as fh:
+        up = c.post(f"/api/projects/{pid}/assets?role=footage", files={"file": (src.name, fh, "video/mp4")})
+    assert up.status_code == 200, up.text
+    aid = up.json()["asset_id"]
+
+    r = c.get(f"/api/projects/{pid}/assets/{aid}/frame?t_ms=1500&w=160")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert r.content[:2] == b"\xff\xd8"  # JPEG magic
+    assert "immutable" in r.headers.get("cache-control", "")
+    cache_file = s.home / "projects" / pid / "assets" / "frames" / f"{aid}_1_160.jpg"
+    assert cache_file.exists()
+    mtime = cache_file.stat().st_mtime_ns
+    r2 = c.get(f"/api/projects/{pid}/assets/{aid}/frame?t_ms=1999&w=160")  # same second bucket
+    assert r2.status_code == 200 and cache_file.stat().st_mtime_ns == mtime  # served from cache
+    assert c.get(f"/api/projects/{pid}/assets/nope/frame").status_code == 404
+    assert c.get(f"/api/projects/{pid}/assets/{aid}/frame?t_ms=999999999").status_code == 200  # clamps to duration
+
+
 def test_ui_assets_cannot_be_served_stale(env, tmp_path):
     """Regression: after an update Chrome ran an OLD cached main.js against the NEW index.html ('Cannot set properties of null')."""
     c, _ = _client(tmp_path)

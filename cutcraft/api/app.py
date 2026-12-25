@@ -436,6 +436,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (ValueError, FFmpegError) as e:
             raise HTTPException(500, str(e))
 
+    @app.get("/api/projects/{pid}/assets/{aid}/frame")
+    def asset_frame(pid: str, aid: str, t_ms: int = 0, w: int = 192):
+        """One filmstrip tile: the frame at source time t_ms, downscaled to width w.
+
+        Cached under assets/frames/ keyed by (asset, second, width) — the timeline
+        requests tiles lazily and the browser caches repeats. Source is the proxy
+        when present (fast decode), else the original (read server-side only;
+        originals themselves are never served)."""
+        p = proj(pid)
+        try:
+            a = p.asset(aid)
+        except KeyError:
+            raise HTTPException(404, "asset not found")
+        if not a.has_video:
+            raise HTTPException(422, "asset has no video")
+        w = max(48, min(320, int(w)))
+        t_ms = max(0, min(int(t_ms), max(0, a.duration_ms - 1)))
+        sec = t_ms // 1000
+        cache = p.resolve(f"assets/frames/{aid}_{sec}_{w}.jpg")
+        if not cache.exists():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            src = p.resolve(a.proxy_path or a.relative_path)
+            tmp = cache.with_suffix(".part.jpg")
+            try:
+                from ..media.ffmpeg import ffmpeg
+
+                ffmpeg(["-y", "-ss", f"{sec}", "-i", str(src), "-frames:v", "1",
+                        "-vf", f"scale={w}:-2", "-q:v", "4", str(tmp)])
+            except FFmpegError as e:
+                raise HTTPException(422, str(e))
+            tmp.replace(cache)
+        return FileResponse(cache, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400, immutable"})
+
     @app.get("/api/projects/{pid}/waveform/{aid}")
     def waveform(pid: str, aid: str) -> dict:
         """Peak envelope at 50 points per second (0-255), cached. Created lazily for music/sfx assets."""
