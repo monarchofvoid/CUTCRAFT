@@ -89,9 +89,12 @@ cutcraft serve    # http://127.0.0.1:8787
 
 **No footage handy?** `cutcraft demo && cutcraft serve` creates a synthetic project to click through.
 
-**Kaggle** — upload this folder as a Dataset (`cutcraft-src`), open `notebooks/cutcraft_kaggle.ipynb`
-with GPU T4 ×2 + Internet: Mode A runs the full studio (GPU 0 = Whisper, GPU 1 = Ollama);
-Mode B is a batch worker for PC-packed jobs (`cutcraft kaggle pack` / `cutcraft kaggle ingest`).
+**Kaggle / Colab (free GPU)** — upload this folder as a Dataset (`cutcraft-src`) on Kaggle or into
+`/content` on Colab, then open **`notebooks/cutcraft_gpu.ipynb`** (GPU T4, Internet on): one notebook
+auto-detects the platform and GPU count. Mode A runs the full studio (Whisper on GPU 0, Ollama on the
+last GPU, or your Gemini/OpenRouter key from the platform's secret store) behind a token-protected
+tunnel; Mode B is a batch worker for PC-packed jobs (`cutcraft kaggle pack` / `cutcraft kaggle ingest`).
+Notebook sessions are temporary — download exports before the session ends.
 
 **Configuration** is environment-only (see `.env.example`): point `CUTCRAFT_LLM_URL` /
 `CUTCRAFT_LLM_MODEL` at any OpenAI-compatible server (Ollama, llama.cpp, vLLM). Check a local

@@ -131,9 +131,9 @@ Accept (plan): hand-written timeline renders correctly — covered by render/QC 
 
 | Task | Status | Evidence | Notes |
 |---|---|---|---|
-| NB1 One notebook for Kaggle + Colab, platform auto-detect | todo | — | `notebooks/cutcraft_gpu.ipynb` |
-| NB2 GPU auto-assignment (Whisper/Ollama on 1×T4 and 2×T4) | todo | — | Launcher change + notebook |
-| NB3 UI build inside notebook (dist) with loud failure if Node missing | todo | — | Backend prefers built UI |
-| NB4 Secrets wiring (Gemini/OpenRouter/HF token from platform secret stores) | todo | — | Never printed/logged |
+| NB1 One notebook for Kaggle + Colab, platform auto-detect | done | `notebooks/cutcraft_gpu.ipynb` (12 cells, all parse-checked); old kaggle-only notebook removed | Local execution of GPU cells impossible here — validated by AST + launcher unit checks |
+| NB2 GPU auto-assignment (Whisper/Ollama on 1×T4 and 2×T4) | done | `assign_gpus(1)=(0,0)`, `(2)=(0,1)`; kaggle tests green | Serialised job runner makes single-GPU sharing safe |
+| NB3 UI build inside notebook (dist) with loud failure if Node missing | done | notebook cell 4 (npm ci/build guarded, apt fallback, explicit warning) | Verified locally that `npm run build` produces `dist/index.html` |
+| NB4 Secrets wiring (Gemini/OpenRouter/HF token from platform secret stores) | done | notebook cell 5 (Kaggle Secrets / Colab userdata, values never printed) | Cloud preset + fallback env set only when keys present |
 | NB5 Optional Remotion deps cell (skipped when captions=ass) | todo | — | Chromium download is the slow part |
 | NB6 Local-PC launch unchanged (doctor + suite + smoke) | todo | — | Control check before commit |
