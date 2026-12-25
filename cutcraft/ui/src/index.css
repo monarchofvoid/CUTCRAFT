@@ -429,7 +429,7 @@
   button { min-height: 40px; }
   button.sm { min-height: 36px; }
   .tlabel { font-size: 12px; }
-  .it .edge { width: 22px; } /* U4: touch trim handles need areal targets, not 8px */
+  #timeline .it .edge { width: 22px; } /* U4: touch trim handles need areal targets, not 8px */
 }
 
 /* narrow-viewport drawers (spec §9) */
