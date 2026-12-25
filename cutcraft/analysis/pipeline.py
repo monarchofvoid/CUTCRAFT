@@ -261,7 +261,13 @@ def stage_diar(project: Project, asset, force: bool = False) -> tuple[str, bool]
     wav = project.resolve(asset.audio_path) if asset.audio_path else None
     d = Diarisation(asset_id=asset.asset_id)
     if t and not t.is_placeholder and t.words and wav and wav.exists():
-        d = diar_mod.diarise(wav, t)
+        # Optional pyannote (P3.4) when a HF token is configured; any failure falls back to MFCC clustering.
+        from ..config import get_settings
+
+        token = get_settings().hf_token
+        d = diar_mod.diarise_pyannote(wav, t, token) if token else None
+        if d is None:
+            d = diar_mod.diarise(wav, t)
         atomic_write_json(project.analysis_path(f"transcript_{asset.asset_id}.json"), diar_mod.label_words(t, d).model_dump())
     atomic_write_json(project.analysis_path(f"diar_{asset.asset_id}.json"), d.model_dump())
     _unmark(project, asset.asset_id, "active_speaker")  # turn spans changed

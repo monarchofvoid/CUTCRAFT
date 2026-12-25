@@ -27,6 +27,8 @@ and the upstream model licences; re-check at the exact version before any public
 | OpenCV (`opencv-python-headless` / `opencv-python`) | 4.13.0.92 | Apache-2.0 (OpenCV); wrapper metadata Apache-2.0 | Scenes extra; OpenCV 4.x is Apache-2.0 (not the old BSD-3 releases). |
 | pytest | 9.2.0 | MIT | Dev only. |
 | Playwright | 1.66.0 | Apache-2.0 | UI tests only; Chromium downloaded separately by `playwright install`, not bundled. |
+| pyannote.audio | ≥3.1 (optional `diarise` extra) | MIT (code) | Optional diarisation (P3.4); only used when `CUTCRAFT_HF_TOKEN` is set. |
+| pyannote speaker-diarization models | gated HF downloads | CC-BY-4.0 (weights) | Not bundled; fetched at runtime from Hugging Face after the user accepts the model terms and supplies a token. Attribution: pyannote team / Hervé Bredin et al. |
 | setuptools | 82.0.0 | MIT | Build backend only. |
 
 ## Models and assets

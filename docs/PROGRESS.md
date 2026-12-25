@@ -34,7 +34,7 @@ Accept (plan): hand-written timeline renders correctly — covered by render/QC 
 | P3.1 Scene detection (PySceneDetect) | done | `test_phase2_visual.py` | Optional extra `[scenes]` |
 | P3.2 Transcription (faster-whisper) | done | `test_asr.py`, persona QA (478 real words) | Placeholder flagged when absent |
 | P3.3 WhisperX word timing | deferred | — | faster-whisper word timestamps + energy-VAD alignment instead (see decisions.md) |
-| P3.4 pyannote diarisation (optional) | in progress | this pass, behind `CUTCRAFT_HF_TOKEN` | Fallback: energy-VAD diarisation |
+| P3.4 pyannote diarisation (optional) | done | `test_pyannote_diarisation.py` (fake pipeline: turns mapped S1/S2, unavailable→None); behind `CUTCRAFT_HF_TOKEN` + `diarise` extra | Fallback: MFCC agglomerative diarisation; licence in THIRD_PARTY_NOTICES.md |
 | P3.5 Frame sampling + scene descriptions | done | shots + optional VLM captions/OCR | Honest `none` offline |
 | P3.6 Beat detection | done | `test_phase2_beats.py` | |
 | P3.7 Multicam/external-audio sync | done | `test_phase2_multicam.py` (audio cross-correlation, av_offset) | |

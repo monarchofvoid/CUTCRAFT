@@ -87,6 +87,7 @@ class Settings:
     embed_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_EMBED_MODEL", "nomic-embed-text"))
     embed_timeout_s: float = field(default_factory=lambda: float(os.environ.get("CUTCRAFT_EMBED_TIMEOUT", "60")))
     face_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_FACE_MODEL", ""))  # YuNet ONNX path; empty = motion fallback
+    hf_token: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_HF_TOKEN", ""))  # optional pyannote diarisation (needs the `diarise` extra + accepted HF model terms)
     import_dirs: list[Path] = field(default_factory=lambda: _import_dirs())
     max_upload_mb: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_MAX_UPLOAD_MB", "4096")))
     max_json_mb: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_MAX_JSON_MB", "16")))

@@ -22,6 +22,7 @@ dependencies = [
 # Local ASR / analysis. On Kaggle these are pre-installed or pip-installed by the notebook.
 asr = ["faster-whisper==1.2.1", "av==19.0.2"]
 scenes = ["scenedetect[opencv-headless]==0.7.3", "opencv-python-headless==4.13.0.92"]
+diarise = ["pyannote.audio>=3.1"]   # optional P3.4 diarisation; also needs CUTCRAFT_HF_TOKEN + accepted HF model terms (CC-BY-4.0 weights)
 dev = ["pytest==9.2.0"]
 uitest = ["playwright==1.66.0"]   # optional: tests/test_phase1_ui.py (then: playwright install chromium)
 

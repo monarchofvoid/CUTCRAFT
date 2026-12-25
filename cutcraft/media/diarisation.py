@@ -160,6 +160,61 @@ def diarise(wav: Path, transcript: Transcript) -> Diarisation:
                        confidence=round(ratio / (1 + ratio), 3), speakers=names, turns=_turns(words, word_labels))
 
 
+def _pyannote_turns(wav: Path, token: str) -> tuple[list[SpeakerTurn], list[str]] | None:
+    """pyannote speaker-diarization turns, or None when unavailable (caller falls back).
+
+    Optional extra (`pip install -e .[diarise]`) + a Hugging Face token with the
+    model's terms accepted. Any failure (missing package, gated model, no token
+    acceptance) returns None so analysis never breaks because of an optional dep.
+    """
+    try:
+        from pyannote.audio import Pipeline
+    except Exception:
+        return None
+    try:
+        try:
+            pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1", token=token)
+        except TypeError:  # older pyannote used use_auth_token=
+            pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1", use_auth_token=token)
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                pipeline = pipeline.to(torch.device("cuda"))
+        except Exception:
+            pass  # CPU is fine for 16 kHz mono derivatives
+        out = pipeline(str(wav))
+        ann = getattr(out, "speaker_diarization", out)  # pyannote >=3.2 wraps the annotation
+        raw: list[tuple[int, int, str]] = []
+        names: list[str] = []
+        for segment, _track, label in ann.itertracks(yield_label=True):
+            if label not in names:
+                names.append(label)
+            raw.append((int(segment.start * 1000), int(segment.end * 1000), label))
+        if not raw:
+            return None
+        rename = {label: f"S{i + 1}" for i, label in enumerate(names)}
+        turns: list[SpeakerTurn] = []
+        for start_ms, end_ms, label in sorted(raw):
+            spk = rename[label]
+            if turns and turns[-1].speaker == spk and start_ms <= turns[-1].end_ms:
+                turns[-1].end_ms = max(turns[-1].end_ms, end_ms)
+            else:
+                turns.append(SpeakerTurn(speaker=spk, start_ms=start_ms, end_ms=end_ms))
+        return turns, [f"S{i + 1}" for i in range(len(names))]
+    except Exception:
+        return None
+
+
+def diarise_pyannote(wav: Path, transcript: Transcript, token: str) -> Diarisation | None:
+    """pyannote diarisation mapped onto the shared Diarisation contract; None = fall back."""
+    got = _pyannote_turns(Path(wav), token)
+    if got is None:
+        return None
+    turns, speakers = got
+    return Diarisation(asset_id=transcript.asset_id, provider="pyannote", speakers=speakers, turns=turns)
+
+
 def label_words(transcript: Transcript, d: Diarisation) -> Transcript:
     """Copy of the transcript whose words carry the measured speaker label."""
     if not d.turns:
