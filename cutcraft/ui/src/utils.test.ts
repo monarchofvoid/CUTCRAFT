@@ -1,6 +1,6 @@
 /* Tests for shared UI utilities. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fmtT, snapMs, layoutPlan, clipLen, xOf, msOf, esc, clamp, dbToLin } from './utils';
+import { fmtT, snapMs, layoutPlan, clipLen, xOf, msOf, esc, clamp, dbToLin, frameTiles } from './utils';
 import { useStore } from './store';
 import { Player } from './player';
 
@@ -180,6 +180,24 @@ describe('captionGroupsFor', () => {
     // 'four' is 400ms after 'three' on the timeline (<=450ms), so it joins group 2
     expect(groups[1].words.map((w: any) => w.text)).toEqual(['three', 'four']);
     expect(groups[1].e).toBe(1200); // (3400-1000)/2
+  });
+});
+
+describe('frameTiles', () => {
+  it('tiles a short clip every second from src_in', () => {
+    const { stepSec, timesMs } = frameTiles({ src_in_ms: 2000, src_out_ms: 6500 });
+    expect(stepSec).toBe(1);
+    expect(timesMs).toEqual([2000, 3000, 4000, 5000, 6000]);
+  });
+  it('widens the step on long clips and caps the tile count', () => {
+    const { stepSec, timesMs } = frameTiles({ src_in_ms: 0, src_out_ms: 600_000 });
+    expect(stepSec).toBe(15);
+    expect(timesMs.length).toBe(40);
+    expect(timesMs[timesMs.length - 1]).toBe(585_000);
+  });
+  it('handles empty/invalid ranges', () => {
+    expect(frameTiles({ src_in_ms: 5000, src_out_ms: 5000 }).timesMs).toEqual([]);
+    expect(frameTiles(null).timesMs).toEqual([]);
   });
 });
 

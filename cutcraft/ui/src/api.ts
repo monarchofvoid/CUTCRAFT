@@ -309,6 +309,11 @@ export async function apiUploadSfx(pid: string, name: string) {
   });
 }
 
+/** Filmstrip tile URL: one cached JPEG frame at source time tMs (server caches per second/width). */
+export function apiFrameUrl(pid: string, aid: string, tMs: number, w = 160) {
+  return `${API_BASE}/projects/${pid}/assets/${aid}/frame?t_ms=${Math.max(0, Math.round(tMs))}&w=${w}`;
+}
+
 export async function apiGetWaveform(pid: string, aid: string) {
   return apiRequest<{ step_ms: number; peaks: number[] }>(`/projects/${pid}/waveform/${aid}`);
 }

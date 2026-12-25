@@ -35,6 +35,9 @@
               :style="{ left: xOf(it.start) + 'px', width: xOf(it.end - it.start) + 'px' }"
               :title="it.clip.role + (it.clip.provenance?.actor === 'ai' ? ' · AI: ' + (it.clip.provenance.agent || 'agent') + (it.clip.provenance.rationale ? ' — ' + it.clip.provenance.rationale : '') : '')">
               <i class="edge l" data-side="l"></i><i class="edge r" data-side="r"></i>
+              <div class="filmstrip" aria-hidden="true">
+                <img v-for="(ft, fi) in tilesFor(it.clip)" :key="fi" :src="frameUrl(it.clip.asset_id, ft)" :style="{ width: tileW(it.clip) + 'px' }" loading="lazy" decoding="async" alt="">
+              </div>
               <canvas class="wave" :data-aid="it.clip.asset_id" :data-in="it.clip.src_in_ms" :data-out="it.clip.src_out_ms"></canvas>
               <span class="txt">{{ it.i + 1 }} · {{ it.clip.role }}</span>
             </div>
@@ -99,7 +102,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
 import { useStore } from '../store';
-import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced, captionGroupsFor, timeAtPointer, placedAt, tlToSrc } from '../utils';
+import { layoutPlan, xOf, msOf, fmtT, TL, op, toast, snapMs, setTlPlaced, captionGroupsFor, timeAtPointer, placedAt, tlToSrc, frameTiles } from '../utils';
+import { apiFrameUrl } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
 
@@ -119,6 +123,25 @@ const placed = computed(() => {
 });
 
 watch(placed, (v) => setTlPlaced(v), { immediate: true });
+
+/* Filmstrip tiles (Motion Lab 05): cached per clip source range; tile width follows zoom/speed. */
+const tileCache = new Map<string, { stepSec: number; timesMs: number[] }>();
+function tilesFor(clip: any) {
+  const key = `${clip.id}:${clip.src_in_ms}:${clip.src_out_ms}`;
+  let hit = tileCache.get(key);
+  if (!hit) {
+    hit = frameTiles(clip);
+    tileCache.set(key, hit);
+  }
+  return hit.timesMs;
+}
+function tileW(clip: any) {
+  const hit = tileCache.get(`${clip.id}:${clip.src_in_ms}:${clip.src_out_ms}`) || frameTiles(clip);
+  return Math.max(10, (hit.stepSec * S.pps) / (clip.speed || 1));
+}
+function frameUrl(aid: string, tMs: number) {
+  return S.pid ? apiFrameUrl(S.pid, aid, tMs) : "";
+}
 
 const assetById = computed(() => Object.fromEntries((S.project?.assets || []).map((a: any) => [a.asset_id, a])));
 const hasFootage = computed(() => (S.project?.assets || []).some((a: any) => a.role === 'footage'));
@@ -615,7 +638,10 @@ bus.on('plan', () => {
 .it.sel { outline: 2px solid var(--you); }
 .it .txt { display: block; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .it.ai { box-shadow: inset 0 2px 0 var(--agent); }
-.wave { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 45%; opacity: 0.5; pointer-events: none; }
+.wave { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 33%; opacity: 0.55; pointer-events: none; }
+.filmstrip { position: absolute; left: 0; right: 0; top: 0; height: 56%; display: flex; overflow: hidden; pointer-events: none; }
+.filmstrip img { height: 100%; object-fit: cover; flex: none; }
+.it.clip .txt { position: relative; z-index: 2; text-shadow: 0 1px 4px rgba(0,0,0,0.85); }
 .it.cp { background: rgba(217, 168, 26, 0.35); color: var(--text); }
 .it.snd { background: var(--clip-sound); }
 .it.ov { background: var(--clip-title); }

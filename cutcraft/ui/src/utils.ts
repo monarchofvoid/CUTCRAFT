@@ -115,7 +115,7 @@ export let tlPlaced: any[] = [];
 export function setTlPlaced(v: any[]) {
   tlPlaced = v;
 }
-const TL = { LABEL: 98, H: { ruler: 28, conf: 24, titles: 28, video: 60, dialog: 46, caps: 26, lane: 30 }, lanes: 1 };
+const TL = { LABEL: 98, H: { ruler: 28, conf: 24, titles: 28, video: 78, dialog: 46, caps: 26, lane: 30 }, lanes: 1 };
 
 export { TL };
 
@@ -125,6 +125,18 @@ export function xOf(ms: number): number {
 
 export function msOf(px: number): number {
   return (px * 1000) / getS().pps;
+}
+
+/** Filmstrip tile times for a clip: one frame every `stepSec` of source (≥1s, capped ~40 tiles).
+ * Tile i shows source time src_in + i*step — the endpoint buckets by whole seconds. */
+export function frameTiles(clip: any): { stepSec: number; timesMs: number[] } {
+  const srcIn = clip?.src_in_ms ?? 0;
+  const srcOut = clip?.src_out_ms ?? srcIn;
+  const durSec = Math.max(0, (srcOut - srcIn) / 1000);
+  const stepSec = Math.max(1, Math.ceil(durSec / 40));
+  const timesMs: number[] = [];
+  for (let t = srcIn; t < srcOut; t += stepSec * 1000) timesMs.push(Math.round(t));
+  return { stepSec, timesMs };
 }
 
 export function layoutPlan(p: any) {
