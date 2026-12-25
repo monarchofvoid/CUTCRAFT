@@ -23,6 +23,10 @@ for (const d of DEVICES) {
       labelW: document.querySelector('.tlabel')?.getBoundingClientRect().width ?? -1,
     }));
     expect(overflow.docScrollW).toBeLessThanOrEqual(overflow.innerW + 1); // no horizontal page overflow
+    if (d.name !== 'phone-390') {
+      const headerH = await page.locator('header').evaluate((el) => el.getBoundingClientRect().height);
+      expect(headerH).toBeLessThan(60); // desktop/tablet header stays one compact row
+    }
     if (d.name === 'phone-390') expect(overflow.labelW).toBeLessThan(98); // narrow gutter on phones
     await expect(page.locator('#tPlay')).toBeVisible(); // transport reachable at every size
 

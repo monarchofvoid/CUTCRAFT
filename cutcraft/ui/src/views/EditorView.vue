@@ -2,7 +2,7 @@
   <div class="editor-shell h-full flex flex-col">
     <a href="#timeline" class="skip">Skip to timeline</a>
     <!-- Top bar -->
-    <header class="glass-bar border-b border-line flex-shrink-0 z-40">
+    <header class="glass-bar h-11 flex flex-nowrap items-center gap-3 px-3 border-b border-line flex-shrink-0 relative z-40">
       <!-- Mobile top bar (<720px): back, name, undo/redo, export -->
       <div class="tb-mobile">
         <button class="ghost sm iconbtn" aria-label="Back to projects" @click="goHome"><ChevronLeft :size="20" /></button>

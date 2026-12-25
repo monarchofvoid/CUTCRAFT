@@ -447,12 +447,18 @@
    Compact top bar, stage-first, bottom tab bar, panels as bottom sheets.
    Desktop/tablet (>=720px) are untouched by everything in this block. */
 .tb-mobile { display: none; }
+/* desktop/tablet: wrapper is transparent — header children lay out exactly as before */
+.tb-desktop { display: contents; }
 .mobile-close { display: none !important; }
 .mobile-tabbar { display: none; }
 .sheet-scrim { display: none; }
 
 @media (max-width: 719px) {
+  header { height: auto; min-height: 48px; }
   .tb-desktop { display: none !important; }
+  #viewNote { display: none; }
+  #tBack, #tFwd { display: none; }
+  .seg button { white-space: nowrap; }
   .tb-mobile {
     display: flex; align-items: center; gap: 6px; width: 100%;
     padding: 6px 8px; min-height: 48px;
