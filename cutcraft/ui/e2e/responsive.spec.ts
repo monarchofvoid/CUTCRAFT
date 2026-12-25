@@ -11,8 +11,10 @@ for (const d of DEVICES) {
     await page.setViewportSize({ width: d.width, height: d.height });
     await page.goto('/');
     await page.locator('.project-card').first().waitFor({ timeout: 15000 }).catch(() => {});
+    await page.evaluate(() => sessionStorage.setItem('cc-booted', '1')); // dismiss boot splash for layout shots
+    await page.reload();
+    await page.locator('.project-card').first().waitFor({ timeout: 15000 }).catch(() => {});
     await page.screenshot({ path: `test-results/responsive-${d.name}-projects.png` });
-    await page.evaluate(() => sessionStorage.setItem('cc-booted', '1'));
     await page.goto('/projects/proj_bc719e89');
     await page.locator('#timeline').waitFor({ timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(1800);
