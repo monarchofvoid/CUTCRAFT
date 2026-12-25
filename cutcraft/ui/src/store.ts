@@ -37,6 +37,7 @@ export const useStore = defineStore('cutcraft', {
 
     // Job / repair
     job: null as any,
+    loadingProject: false as boolean,
     log: [] as any[],
     tab: 'media' as 'media' | 'transcript' | 'story' | 'sounds',
     pps: 36,        // pixels per second for timeline
@@ -122,20 +123,26 @@ export const useStore = defineStore('cutcraft', {
       return apiAnalyze(this.pid, force);
     },
     async loadProject(pid?: string) {
+      const switching = !!pid && pid !== this.pid;
       if (pid) this.pid = pid;
       if (!this.pid) return;
-
-      const [proj, analysis, plan] = await Promise.all([
-        apiGetProject(this.pid!),
-        apiGetAnalysis(this.pid!),
-        apiGetPlan(this.pid!),
-      ]);
-
-      this.project = proj;
-      this.analysis = analysis;
-      this.plan = plan.plan || plan;
-      this.pd = { project: proj, plan: this.plan, history: plan.history || [], checkpoints: plan.checkpoints || [] };
-      return { project: proj, analysis: this.analysis, plan: this.plan };
+      const forPid = this.pid;
+      if (switching || !this.pd) this.loadingProject = true;
+      try {
+        const [proj, analysis, plan] = await Promise.all([
+          apiGetProject(this.pid!),
+          apiGetAnalysis(this.pid!),
+          apiGetPlan(this.pid!),
+        ]);
+        if (this.pid !== forPid) return; // navigated away mid-load
+        this.project = proj;
+        this.analysis = analysis;
+        this.plan = plan.plan || plan;
+        this.pd = { project: proj, plan: this.plan, history: plan.history || [], checkpoints: plan.checkpoints || [] };
+        return { project: proj, analysis: this.analysis, plan: this.plan };
+      } finally {
+        if (this.pid === forPid) this.loadingProject = false;
+      }
     },
 
     // Components read the plan through `pd` (plan-data bundle); keep it in sync

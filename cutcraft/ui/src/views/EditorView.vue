@@ -79,7 +79,10 @@
           </div>
           <span id="viewNote" class="small muted ml-2">{{ viewNote }}</span>
         </div>
-        <div id="stageWrap" class="flex-1 flex items-center justify-center bg-black p-2">
+        <div id="stageWrap" class="relative flex-1 flex items-center justify-center bg-black p-2">
+          <div v-if="S.loadingProject" class="absolute inset-0 z-30 flex items-center justify-center" style="background: rgba(5,5,8,0.72); backdrop-filter: blur(3px)" role="status" aria-label="Loading project">
+            <LoadingRibbon label="Loading project…" :stages="['Open', 'Timeline', 'Preview']" />
+          </div>
           <div id="stage" class="relative bg-black overflow-hidden mx-auto" :style="stageStyle">
             <video id="vA" class="on absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
             <video id="vB" class="absolute inset-0 w-full h-full object-cover" playsinline preload="auto"></video>
@@ -97,7 +100,7 @@
                 <span style="position: absolute; top: 2px; left: 4px; font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.75); text-shadow: 0 1px 3px rgba(0,0,0,0.8)">ACTION SAFE</span>
               </div>
             </div>
-            <div v-if="!S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute px-6 text-center">
+            <div v-if="!S.loadingProject && !S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute px-6 text-center">
               <span class="text-lg font-medium">The timeline is empty</span>
               <span v-if="hasFootage" class="small mt-2">Your footage is ready — generate a first draft on Story, drag a moment here, or drop footage onto the timeline. Output is {{ stageAspectLabel }} unless you change it in Style.</span>
               <span v-else class="small mt-2">Add footage on the Media tab, then generate a first draft on the Story tab. Output is {{ stageAspectLabel }} unless you change it in Style.</span>
@@ -296,6 +299,7 @@ import InspectorProject from '../components/InspectorProject.vue';
 import TreatmentPanel from '../components/TreatmentPanel.vue';
 import VersionsPanel from '../components/VersionsPanel.vue';
 import TimelineCanvas from '../components/TimelineCanvas.vue';
+import LoadingRibbon from '../components/LoadingRibbon.vue';
 import DirectView from './DirectView.vue';
 import QueueView from './QueueView.vue';
 
