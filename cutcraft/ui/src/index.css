@@ -337,16 +337,17 @@
     height: 100%;
     transition: width var(--dur-med) var(--ease-out);
   }
-  .topjob { align-items: center; display: flex; flex: 0 1 260px; gap: 8px; min-width: 140px; position: relative; }
-  .topjob .bar { flex: 1; min-width: 90px; }
-  /* stage chips float below the header (no layout shift while a job runs) */
-  .topjob .jobchips {
-    position: absolute; top: calc(100% + 8px); right: 0; z-index: 30;
-    background: var(--glass-2); border: 1px solid var(--line); border-radius: 9px; padding: 5px 7px;
+  /* job strip: full-width status row under the header (desktop/tablet);
+     phones use the floating .mobile-jobpill instead */
+  .jobstrip {
+    display: flex; align-items: center; gap: 10px; padding: 5px 12px; flex-shrink: 0;
+    background: rgba(20,20,27,0.88); border-bottom: 1px solid rgba(98,199,217,0.35);
     -webkit-backdrop-filter: var(--blur-panel); backdrop-filter: var(--blur-panel);
-    box-shadow: var(--glass-highlight), var(--shadow-pop);
+    font-size: 12.5px; animation: stripIn 240ms var(--ease-decelerate);
   }
-  @media (max-width: 900px) { .topjob .jobchips { display: none; } }
+  @keyframes stripIn { from { opacity: 0; transform: translateY(-6px); } }
+  .jobstrip .jp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--agent); flex: none; animation: jpPulse 1s ease-in-out infinite; }
+  @media (max-width: 719px) { .jobstrip { display: none; } }
 
   /* generic helpers */
   .muted { color: var(--text-mute); }

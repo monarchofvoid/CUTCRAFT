@@ -47,16 +47,17 @@
       <button id="rPrev" class="ghost sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy || !placedClips.length" title="Render needs a timeline with clips" @click="startRender('preview')"><span class="sizer" aria-hidden="true">Render preview</span><span class="half top">Render preview</span><span class="half bot" aria-hidden="true">Render preview</span><span class="seamline"></span></button>
       <button id="rFinal" class="mark sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy || !placedClips.length" title="Export needs a timeline with clips" @click="showExport = true"><span class="sizer" aria-hidden="true">Export final MP4</span><span class="half top">Export final MP4</span><span class="half bot" aria-hidden="true">Export final MP4</span><span class="seamline"></span></button>
       <a v-if="renderUrl" id="dl" class="ghostbtn" :href="renderUrl" download>Download MP4</a>
-      <div id="topjob" class="topjob" :hidden="!jobActive">
-        <span id="topjobTxt">{{ jobStage }}{{ jobElapsedLabel }}</span>
-        <div class="bar"><i id="topjobBar" :style="{ width: jobProgress + '%' }"></i></div>
-        <button v-if="S.job?.id" class="ghost sm danger flex-shrink-0" title="Cancel the running job" @click="cancelCurrentJob">Cancel</button>
-        <div v-if="jobSteps.length" class="jobchips" aria-hidden="true">
-          <span v-for="s in jobSteps" :key="s.label" class="jobchip" :class="s.state">{{ s.label }}</span>
-        </div>
-      </div>
       </div>
     </header>
+    <div v-if="jobActive" id="jobstrip" class="jobstrip" role="status" aria-label="Job progress">
+      <span class="jp-dot" aria-hidden="true"></span>
+      <span id="jobStripTxt" class="mono">{{ jobPillText }}</span>
+      <div class="bar" style="flex:1"><i id="topjobBar" :style="{ width: jobProgress + '%' }"></i></div>
+      <span v-if="jobSteps.length" class="jobchips" aria-hidden="true">
+        <span v-for="s in jobSteps" :key="s.label" class="jobchip" :class="s.state">{{ s.label }}</span>
+      </span>
+      <button v-if="S.job?.id" class="ghost sm danger flex-shrink-0" title="Cancel the running job" @click="cancelCurrentJob">Cancel</button>
+    </div>
 
     <div id="shell" class="flex-1 flex flex-col min-h-0 overflow-hidden" :style="{ '--left-w': leftW + 'px', '--right-w': rightW + 'px' }">
      <div class="flex flex-1 min-h-0 overflow-hidden">
