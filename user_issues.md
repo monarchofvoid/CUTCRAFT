@@ -251,6 +251,29 @@ timeline sizes, overflow). Previous pass had only sampled phone/tablet/TV editor
 - Laptop/TV: Direct tab + Export dialog open correctly; job chips float without layout shift.
 - Projects: 1-col phone (real thumbnails, Exported chip), 2-col tablet, 4-col laptop, 5-col TV.
 
+## Follow-up sweep (2026-12-25, same-class hunt: crowding/overlap/clipping)
+
+Brief: after the job-strip fix, sweep every screen class again specifically for
+crowding, overlap and clipping (the class of bug behind the desktop job readout).
+7 device profiles × (idle, job-running, panel-open) states, DOM overflow metrics +
+screenshots. Found and fixed in the same pass:
+
+### U28. Job pill/strip early label read "Working…" instead of the actual stage — Fixed
+- `jobPillText` fell back to a literal "Working" before the first backend stage tick.
+  Now falls back by job kind (Rendering…/Analyzing…/Generating…/Revising…/Interpreting…).
+
+### U29. Phone job pill overlapped the Live/Rendered segment — Fixed
+- Pill anchored at top:54px sat on the viewbar segment buttons. Moved to 94px
+  (below the viewbar), still floating over the stage top.
+
+### Verified clean this sweep (no issue)
+- Desktop 1280/1440 + TV: single-row header, job strip full-width with inline chips
+  (Render→QC progression measured), no off-screen offenders at any width.
+- Tablet 768/1024: drawers + strip coexist; scrollWidth == innerWidth everywhere
+  (1024 fixed per U25).
+- Phone 390/320: pill shows during render, tab bar switches to "Rendering",
+  cancel via pill X works, stage/transport/timeline all reachable, no overflow.
+
 ## Suggested fix order for the next pass
 
 1. U1 (empty-project dead controls) — highest first-impression value, small precise fix.

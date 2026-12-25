@@ -513,7 +513,7 @@
 
   /* floating job status pill (jobActive) — explains grayed buttons while work runs */
   .mobile-jobpill {
-    display: flex; position: fixed; top: calc(54px + env(safe-area-inset-top)); left: 50%;
+    display: flex; position: fixed; top: calc(94px + env(safe-area-inset-top)); left: 50%;
     transform: translateX(-50%); z-index: 45; align-items: center; gap: 8px;
     background: rgba(24,24,32,0.82); border: 1px solid rgba(98,199,217,0.45); border-radius: 999px;
     padding: 7px 8px 7px 14px; font-size: 12.5px; font-weight: 600; white-space: nowrap;

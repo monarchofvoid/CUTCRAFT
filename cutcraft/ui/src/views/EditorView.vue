@@ -401,7 +401,8 @@ const jobProgress = computed(() => S.job ? Math.round((S.job.progress || 0) * 10
 const jobSteps = computed(() => (S.job ? jobStageSteps(S.job.kind || '', S.job.stage || '') : []));
 const jobPillText = computed(() => {
   const cur = jobSteps.value.find((s) => s.state === 'on');
-  const label = cur ? cur.label : (S.job?.stage || 'Working');
+  const byKind: Record<string, string> = { render: 'Rendering', analyze: 'Analyzing', generate: 'Generating', revise: 'Revising', instruct: 'Interpreting' };
+  const label = cur ? cur.label : byKind[S.job?.kind || ''] || 'Working';
   return `${label}…${jobElapsedLabel.value}`;
 });
 async function cancelCurrentJob() {
