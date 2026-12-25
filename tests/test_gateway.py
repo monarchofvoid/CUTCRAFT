@@ -101,6 +101,28 @@ def test_ledger_persisted_and_key_not_leaked(tmp_path, monkeypatch):
     assert "super-secret-key" not in json.dumps(p.calls)
 
 
+def test_poisoned_cache_entry_is_a_miss_not_a_failure(tmp_path, monkeypatch):
+    """Regression: content cached before validation (older builds) must not
+    propagate as a hard failure on later runs — it is treated as a cache miss."""
+    import hashlib
+
+    calls = {"n": 0}
+
+    def counting(url, **kw):
+        calls["n"] += 1
+        return OK
+
+    monkeypatch.setattr(compat.httpx, "post", counting)
+    s = _settings(tmp_path, llm_provider="openai_compat", llm_cache=True)
+    p = get_provider(s)
+    key = hashlib.sha256(f"{p.model}\nsys\nuser".encode()).hexdigest()
+    cache_file = tmp_path / "ws" / "cache" / "llm" / f"{key}.json"
+    cache_file.parent.mkdir(parents=True)
+    cache_file.write_text(json.dumps({"content": "not json at all"}), encoding="utf-8")
+    assert p.chat_json("sys", "user") == {"ok": True}
+    assert calls["n"] == 1  # fell through to HTTP exactly once
+
+
 def test_response_cache_avoids_second_http_call(tmp_path, monkeypatch):
     calls = {"n": 0}
 

@@ -122,6 +122,14 @@ class OpenAICompatProvider:
         except Exception:  # noqa: BLE001 - a corrupt cache entry is a miss, not an error
             return None
 
+    def _cache_delete(self, key_material: str) -> None:
+        p = self._cache_path(key_material)
+        if p is not None:
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:  # noqa: BLE001
+                pass
+
     def _cache_put(self, key_material: str, content: str) -> None:
         p = self._cache_path(key_material)
         if p is None:
@@ -144,8 +152,13 @@ class OpenAICompatProvider:
         cache_key = f"{self.model}\n{system}\n{user}"
         cached = self._cache_get(cache_key)
         if cached is not None:
-            self._log_call("chat", time.perf_counter(), None, prompt_chars=len(system) + len(user), completion_chars=len(cached))
-            return extract_json(cached)
+            try:
+                parsed = extract_json(cached)
+            except Exception:  # a poisoned entry (cached before validation in older builds) is a miss
+                self._cache_delete(cache_key)
+            else:
+                self._log_call("chat", time.perf_counter(), None, prompt_chars=len(system) + len(user), completion_chars=len(cached))
+                return parsed
         last = ""
         for attempt in range(retries + 1):
             msg = user if attempt == 0 else f"{user}\n\nYour previous reply was invalid ({last}). Reply with valid JSON only."
@@ -158,9 +171,10 @@ class OpenAICompatProvider:
                 j = r.json()
                 content = j["choices"][0]["message"]["content"]
                 self._log_call("chat", t0, r, prompt_chars=len(system) + len(msg), completion_chars=len(content or ""))
+                parsed = extract_json(content)  # validate first: never cache unvalidated output
                 if attempt == 0 and content:
                     self._cache_put(cache_key, content)
-                return extract_json(content)
+                return parsed
             except Exception as e:  # noqa: BLE001
                 self._log_call("chat", t0, r if r.status_code < 400 else None, prompt_chars=len(system) + len(msg))
                 if r.status_code >= 400:
@@ -229,8 +243,13 @@ class OpenAICompatProvider:
         cache_key = f"{self.model}\nstructured\n{system}\n{user}\n{getattr(schema, '__name__', 'Answer')}"
         cached = self._cache_get(cache_key)
         if cached is not None:
-            self._log_call("structured", time.perf_counter(), None, prompt_chars=len(system) + len(user), completion_chars=len(cached))
-            return schema.model_validate(extract_json(cached))
+            try:
+                validated = schema.model_validate(extract_json(cached))
+            except Exception:  # poisoned entry: miss, don't propagate
+                self._cache_delete(cache_key)
+            else:
+                self._log_call("structured", time.perf_counter(), None, prompt_chars=len(system) + len(user), completion_chars=len(cached))
+                return validated
         last = ""
         for attempt in range(3):
             msg = user if attempt == 0 else f"{user}\n\nYour previous reply was invalid ({last}). Reply with valid JSON only."
@@ -245,12 +264,14 @@ class OpenAICompatProvider:
             r.raise_for_status()
             content = r.json()["choices"][0]["message"]["content"]
             self._log_call("structured", t0, r, prompt_chars=p_chars, completion_chars=len(content or ""))
-            if attempt == 0 and content:
-                self._cache_put(cache_key, content)
             try:
-                return schema.model_validate(extract_json(content))
+                validated = schema.model_validate(extract_json(content))
             except Exception as e:  # noqa: BLE001
                 last = str(e)[:120]
+                continue
+            if attempt == 0 and content:
+                self._cache_put(cache_key, content)
+            return validated
         raise ValueError(f"model returned no valid {getattr(schema, '__name__', 'answer')} after 3 attempts: {last}")
 
     def chat_tools(self, system: str, user: str, tools: list[dict]) -> ToolTurn:
