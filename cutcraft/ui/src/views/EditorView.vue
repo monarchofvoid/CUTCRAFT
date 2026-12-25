@@ -50,6 +50,7 @@
       <div id="topjob" class="topjob" :hidden="!jobActive">
         <span id="topjobTxt">{{ jobStage }}{{ jobElapsedLabel }}</span>
         <div class="bar"><i id="topjobBar" :style="{ width: jobProgress + '%' }"></i></div>
+        <button v-if="S.job?.id" class="ghost sm danger flex-shrink-0" title="Cancel the running job" @click="cancelCurrentJob">Cancel</button>
         <div v-if="jobSteps.length" class="jobchips" aria-hidden="true">
           <span v-for="s in jobSteps" :key="s.label" class="jobchip" :class="s.state">{{ s.label }}</span>
         </div>
@@ -390,6 +391,16 @@ const jobActive = computed(() => !!S.job && ['render', 'analyze', 'generate', 'r
 const jobStage = computed(() => S.job ? `${S.job.kind}: ${S.job.stage || 'queued'}` : '');
 const jobProgress = computed(() => S.job ? Math.round((S.job.progress || 0) * 100) : 0);
 const jobSteps = computed(() => (S.job ? jobStageSteps(S.job.kind || '', S.job.stage || '') : []));
+async function cancelCurrentJob() {
+  const jid = (S.job as any)?.id;
+  if (!jid) return;
+  try {
+    await store.cancelJob(jid);
+    toast('Cancelling job…');
+  } catch (e: any) {
+    toast(e?.message || 'Cancel failed', true);
+  }
+}
 
 /* sliding pill for the Live/Rendered segment (Motion Lab 04) */
 const segPill = ref({ left: 0, width: 0, opacity: 0 });
@@ -1097,6 +1108,8 @@ onMounted(async () => {
       // system chips stay hidden if the endpoint is unavailable
     }
   }
+  // Phones start fitted to the whole timeline (U6: 36px/s default shows ~11s on a phone).
+  if (window.innerWidth < 720) fitZoom();
   refreshRelay();
   relayTimer = setInterval(refreshRelay, 2000);
   placeSegPill();
