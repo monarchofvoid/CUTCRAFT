@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CutCraft — Startup Splice (Motion Lab 01)</title>
+<title>CutCraft — Startup Assembly (Motion Lab 01 v2)</title>
 <link rel="stylesheet" href="shared.css">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -27,7 +27,7 @@
 <body>
 <div class="stage" id="stage">
   <div class="topbar">
-    <button class="btn" id="soundBtn" aria-pressed="false" title="Synthesized splice sound (off by default)">Sound off</button>
+    <button class="btn" id="soundBtn" aria-pressed="false" title="Synthesized assembly sounds (off by default)">Sound off</button>
     <button class="btn" id="skipBtn">Skip</button>
   </div>
   <div class="hud" aria-hidden="true">
@@ -41,16 +41,17 @@
 <script type="module">
 import * as THREE from "three";
 
-/* ---------- timeline helpers (single master clock, phases in seconds) ---------- */
-const DUR = 2.8;
+/* Concept (v2): stop-motion assembly on an editor's bench. The three mark pieces
+   arrive one at a time along their natural slide directions — tape first (it is the
+   splice), then each blade — landing with a ripple. A playhead then scrubs across the
+   assembled mark. Orthographic camera: flat, precise, print-like. No imagery. */
+const DUR = 2.6;
 const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
 const easeOutExpo = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
-const easeOutBack = (x, s = 1.5) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2);
 const seg = (t, a, b) => THREE.MathUtils.clamp((t - a) / (b - a), 0, 1);
 const lerp = THREE.MathUtils.lerp;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/* ---------- renderer / scene ---------- */
 const stage = document.getElementById("stage");
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -60,69 +61,54 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.domElement.className = "webgl";
 stage.prepend(renderer.domElement);
 
+const aspect = () => innerWidth / innerHeight;
+const VIEW_H = 11;
+const camera = new THREE.OrthographicCamera(-VIEW_H * aspect() / 2, VIEW_H * aspect() / 2, VIEW_H / 2, -VIEW_H / 2, 0.1, 100);
+camera.position.set(0, 0, 20);
+camera.lookAt(0, 0, 0);
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0b0e);
-scene.fog = new THREE.Fog(0x0b0b0e, 16, 34);
-const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-const key = new THREE.DirectionalLight(0xfff2dd, 2.4);
-key.position.set(4, 6, 7);
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const key = new THREE.DirectionalLight(0xfff2dd, 2.0);
+key.position.set(3.5, 5, 8);
 scene.add(key);
-const rim = new THREE.PointLight(0x62c7d9, 18, 30);
-rim.position.set(-6, 2, -2);
+const rim = new THREE.PointLight(0x62c7d9, 10, 30);
+rim.position.set(-6, 2, 4);
 scene.add(rim);
-const snapLight = new THREE.PointLight(0xf5c542, 0, 12);
-snapLight.position.set(0, 0.9, 2.2);
-scene.add(snapLight);
 
-/* ---------- bench rail + ticks ---------- */
-const bench = new THREE.Group();
-const rail = new THREE.Mesh(
-  new THREE.BoxGeometry(13, 0.16, 0.6),
-  new THREE.MeshStandardMaterial({ color: 0x17181d, metalness: 0.7, roughness: 0.35 })
-);
-rail.position.y = -2.35;
-bench.add(rail);
-const tickGeo = new THREE.BoxGeometry(0.035, 0.22, 0.08);
-const tickMat = new THREE.MeshStandardMaterial({ color: 0x5c6068, metalness: 0.4, roughness: 0.5 });
+/* bench: faint grid + ruler ticks along the bottom (the timeline motif, abstracted) */
+const grid = new THREE.GridHelper(26, 26, 0x23242c, 0x17181e);
+grid.rotation.x = Math.PI / 2; // backdrop graph wall, not a floor
+grid.position.set(0, 0, -1.2);
+grid.material.transparent = true;
+grid.material.opacity = 0.5;
+scene.add(grid);
+
+const tickGroup = new THREE.Group();
+const tickGeo = new THREE.BoxGeometry(0.05, 0.3, 0.05);
+const tickMat = new THREE.MeshBasicMaterial({ color: 0x4a4d57, transparent: true, opacity: 0 });
 const ticks = [];
-for (let i = 0; i < 25; i++) {
-  const m = new THREE.Mesh(tickGeo, tickMat);
-  m.position.set(-6 + i * 0.5, -2.35, 0.36);
+for (let i = 0; i < 41; i++) {
+  const m = new THREE.Mesh(tickGeo, tickMat.clone());
+  const major = i % 5 === 0;
+  m.scale.y = major ? 1.7 : 1;
+  m.position.set(-10 + i * 0.5, -3.55, -0.4);
   m.userData.i = i;
   ticks.push(m);
-  bench.add(m);
+  tickGroup.add(m);
 }
-scene.add(bench);
+scene.add(tickGroup);
+const rail = new THREE.Mesh(
+  new THREE.BoxGeometry(21, 0.05, 0.05),
+  new THREE.MeshBasicMaterial({ color: 0x2c2e36, transparent: true, opacity: 0 })
+);
+rail.position.set(0, -3.55, -0.45);
+scene.add(rail);
 
-/* ---------- film slabs (real frames on the faces) ---------- */
-function makeSlab(frameFile, side) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(3.5, 2.1, 0.32),
-    new THREE.MeshStandardMaterial({ color: 0x141519, metalness: 0.55, roughness: 0.32 })
-  );
-  g.add(body);
-  new THREE.TextureLoader().load(frameFile, (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.3, 1.85),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85 })
-    );
-    face.position.z = 0.17;
-    g.add(face);
-  });
-  g.position.y = 0.55;
-  g.userData.side = side;
-  return g;
-}
-const slabL = makeSlab("assets/frames/f_006.jpg", -1);
-const slabR = makeSlab("assets/frames/f_028.jpg", 1);
-scene.add(slabL, slabR);
-
-/* ---------- the mark: three extruded polygons from the brand SVG ---------- */
-const S = 0.055; // 64-unit SVG space -> world units
+/* ---------- the mark pieces (orthographic, in-plane assembly) ---------- */
+const S = 0.062;
 function shapeFrom(points) {
   const sh = new THREE.Shape();
   points.forEach(([x, y], i) => {
@@ -132,46 +118,60 @@ function shapeFrom(points) {
   sh.closePath();
   return sh;
 }
-function blade(points, color, extra = {}) {
+function piece(points, mat) {
   const geo = new THREE.ExtrudeGeometry(shapeFrom(points), {
-    depth: 1.3, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.07, bevelSegments: 2, steps: 1,
+    depth: 0.5, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, steps: 1,
   });
-  geo.translate(0, 0, -0.65); // centre depth only — XY layout must stay as authored in the SVG
-  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    color, metalness: 0.25, roughness: 0.32, ...extra,
-  }));
+  geo.translate(0, 0, -0.25);
+  const mesh = new THREE.Mesh(geo, mat);
+  // paper-craft drop shadow: flat dark copy behind, offset down-right
+  const shadow = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }));
+  shadow.position.set(0.1, -0.14, -0.3);
+  shadow.scale.setScalar(1.015);
+  const holder = new THREE.Group();
+  holder.add(shadow, mesh);
+  holder.userData.mesh = mesh;
+  return holder;
 }
+const bladeMat = new THREE.MeshStandardMaterial({ color: 0xededed, metalness: 0.15, roughness: 0.42 });
+const tapeMat = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.1, roughness: 0.38, emissive: 0xf5c542, emissiveIntensity: 0.1 });
+const topBlade = piece([[56,8],[20,8],[8,20],[8,44],[22,30],[22,26],[26,22],[56,22]], bladeMat);
+const tape = piece([[8,44],[22,30],[22,36],[11,47]], tapeMat);
+const botBlade = piece([[11,47],[20,56],[56,56],[56,42],[26,42],[22,38],[22,36]], bladeMat);
 const mark = new THREE.Group();
-const topBlade = blade([[56,8],[20,8],[8,20],[8,44],[22,30],[22,26],[26,22],[56,22]], 0xededed);
-const tape = blade([[8,44],[22,30],[22,36],[11,47]], 0xf5c542, { emissive: 0xf5c542, emissiveIntensity: 0.12 });
-const botBlade = blade([[11,47],[20,56],[56,56],[56,42],[26,42],[22,38],[22,36]], 0xededed);
 mark.add(topBlade, tape, botBlade);
-mark.position.y = 0.95;
+mark.position.y = 1.15;
 scene.add(mark);
 
-/* ---------- snap flash + splice sparks ---------- */
-const flash = new THREE.Mesh(
-  new THREE.PlaneGeometry(0.08, 2.7),
+/* landing ripples: thin rings expanding at each piece's arrival point */
+function makeRipple() {
+  const m = new THREE.Mesh(
+    new THREE.RingGeometry(0.9, 1.0, 48),
+    new THREE.MeshBasicMaterial({ color: 0xf5c542, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+  );
+  m.position.z = 0.6;
+  scene.add(m);
+  return m;
+}
+const ripples = [
+  { mesh: makeRipple(), at: 0.85, pos: [-1.15, 0.55] },  // tape lands (mark-local approx, world below)
+  { mesh: makeRipple(), at: 1.25, pos: [0.4, 1.9] },
+  { mesh: makeRipple(), at: 1.55, pos: [0.4, 0.45] },
+];
+ripples.forEach((r) => r.mesh.position.set(r.pos[0], r.pos[1] + 1.15 - 0.95, 0.6));
+
+/* playhead sweep line across the assembled mark */
+const sweep = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.05, 4.6),
   new THREE.MeshBasicMaterial({ color: 0xf5c542, transparent: true, opacity: 0, depthWrite: false })
 );
-flash.position.set(0, 0.95, 1.1);
-scene.add(flash);
+sweep.position.set(-4, 1.15, 0.9);
+scene.add(sweep);
+const seamGlow = new THREE.PointLight(0xf5c542, 0, 9);
+seamGlow.position.set(0, 1.15, 2);
+scene.add(seamGlow);
 
-const SPARKS = 70;
-const sparkPos = new Float32Array(SPARKS * 3);
-const sparkVel = [];
-for (let i = 0; i < SPARKS; i++) {
-  sparkPos.set([0, 0.95, 1.2], i * 3);
-  const a = Math.random() * Math.PI * 2, sp = 0.6 + Math.random() * 2.2;
-  sparkVel.push([Math.cos(a) * sp, Math.sin(a) * sp * 0.7 + 0.6, (Math.random() - 0.5) * 1.2]);
-}
-const sparkGeo = new THREE.BufferGeometry();
-sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
-const sparkMat = new THREE.PointsMaterial({ color: 0xf5c542, size: 0.09, transparent: true, opacity: 0, depthWrite: false });
-const sparks = new THREE.Points(sparkGeo, sparkMat);
-scene.add(sparks);
-
-/* ---------- wordmark (HTML, synced to the same clock) ---------- */
+/* ---------- wordmark ---------- */
 const wm = document.getElementById("wordmark");
 const letters = "CUTCRAFT".split("").map((ch) => {
   const s = document.createElement("span");
@@ -182,36 +182,25 @@ const letters = "CUTCRAFT".split("").map((ch) => {
 const tagline = document.getElementById("tagline");
 const hint = document.getElementById("hint");
 
-/* ---------- optional synthesized splice sound (off by default) ---------- */
-let audioCtx = null, soundOn = false, snapped = false;
-function spliceSound() {
+/* ---------- optional synthesized clicks (off by default) ---------- */
+let audioCtx = null, soundOn = false;
+const landed = new Set();
+function tickSound(kind) {
   if (!soundOn || !audioCtx) return;
   const t = audioCtx.currentTime;
-  const dur = 0.09;
-  const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
-  const src = audioCtx.createBufferSource();
-  src.buffer = buf;
-  const f = audioCtx.createBiquadFilter();
-  f.type = "bandpass"; f.frequency.value = 2600; f.Q.value = 0.9;
-  const g = audioCtx.createGain();
-  g.gain.setValueAtTime(0.5, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  src.connect(f).connect(g).connect(audioCtx.destination);
-  src.start(t);
   const osc = audioCtx.createOscillator();
-  osc.frequency.setValueAtTime(180, t);
-  osc.frequency.exponentialRampToValueAtTime(60, t + 0.12);
-  const og = audioCtx.createGain();
-  og.gain.setValueAtTime(0.22, t);
-  og.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-  osc.connect(og).connect(audioCtx.destination);
-  osc.start(t); osc.stop(t + 0.16);
+  osc.type = kind === "tape" ? "triangle" : "sine";
+  osc.frequency.setValueAtTime(kind === "tape" ? 420 : 180, t);
+  osc.frequency.exponentialRampToValueAtTime(kind === "tape" ? 200 : 70, t + 0.09);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.28, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  osc.connect(g).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + 0.14);
 }
 document.getElementById("soundBtn").addEventListener("click", (e) => {
   soundOn = !soundOn;
-  if (soundOn && !audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (soundOn && !audioCtx) audioCtx = new (window.AudioCtx || window.webkitAudioContext)();
   if (audioCtx?.state === "suspended") audioCtx.resume();
   e.currentTarget.textContent = soundOn ? "Sound on" : "Sound off";
   e.currentTarget.setAttribute("aria-pressed", String(soundOn));
@@ -219,78 +208,49 @@ document.getElementById("soundBtn").addEventListener("click", (e) => {
 
 /* ---------- master timeline ---------- */
 let startAt = performance.now();
-const SNAP_T = 1.55;
+const ARRIVALS = [
+  { piece: tape, from: [-3.4, -2.4], rot: -0.28, t0: 0.25, t1: 0.85, name: "tape" },
+  { piece: topBlade, from: [-2.8, 2.6], rot: 0.1, t0: 0.55, t1: 1.25, name: "top" },
+  { piece: botBlade, from: [2.8, -2.6], rot: -0.08, t0: 0.85, t1: 1.55, name: "bot" },
+];
 function applyTime(t) {
-  const entry = easeOutCubic(seg(t, 0.0, 0.45));
-  const glide = easeOutExpo(seg(t, 0.4, 1.15));
-  const converge = easeOutExpo(seg(t, 1.12, SNAP_T));
-  const tapeIn = easeOutBack(seg(t, 1.28, SNAP_T), 1.3);
-  const settle = easeOutBack(seg(t, SNAP_T, 2.15), 1.1);
-
-  // slabs glide together along the rail, leaving the splice gap
-  slabL.position.x = lerp(-6.6, -1.95, glide);
-  slabR.position.x = lerp(6.6, 1.95, glide);
-  slabL.position.y = slabR.position.y = 0.55;
-  bench.position.y = lerp(-0.5, 0, entry);
-  bench.traverse((o) => { if (o.material) o.material.transparent = true; });
   ticks.forEach((m) => {
-    const local = easeOutCubic(seg(t, 0.05 + m.userData.i * 0.012, 0.4 + m.userData.i * 0.012));
-    m.scale.y = Math.max(0.01, local);
-    m.material.opacity = 0.25 + 0.75 * local;
+    const p = easeOutCubic(seg(t, 0.05 + m.userData.i * 0.008, 0.35 + m.userData.i * 0.008));
+    m.material.opacity = 0.85 * p;
+  });
+  rail.material.opacity = 0.9 * seg(t, 0, 0.4);
+
+  ARRIVALS.forEach((a) => {
+    const p = easeOutExpo(seg(t, a.t0, a.t1));
+    a.piece.position.set(lerp(a.from[0], 0, p), lerp(a.from[1], 0, p), 0);
+    a.piece.rotation.z = lerp(a.rot, 0, p);
+    a.piece.traverse((o) => { if (o.material) o.material.transparent = true; });
+    if (t >= a.t1 && !landed.has(a.name)) { landed.add(a.name); tickSound(a.name); }
   });
 
-  // mark blades apart -> converge -> snapped
-  const apart = 1 - converge;
-  topBlade.position.set(-0.55 * apart, 0.4 * apart, 0);
-  topBlade.rotation.z = 0.06 * apart;
-  botBlade.position.set(0.55 * apart, -0.4 * apart, 0);
-  botBlade.rotation.z = -0.06 * apart;
-  const tapeApart = 1 - tapeIn;
-  tape.position.set(-1.7 * tapeApart, -1.25 * tapeApart, 0.5 * tapeApart);
-  tape.rotation.z = 0.35 * tapeApart;
-  mark.rotation.y = lerp(0.85, 0, settle) + Math.sin(Math.min(t, DUR) * 0.7) * 0.02 * (1 - seg(t, 2.2, 2.8));
-  mark.position.y = 0.95 + Math.sin(Math.min(t, DUR) * 1.1) * 0.05 * (1 - seg(t, 2.0, 2.8));
-  mark.scale.setScalar(0.8 * lerp(0.92, 1, settle));
+  ripples.forEach((r) => {
+    const p = seg(t, r.at, r.at + 0.55);
+    const s = 0.4 + p * 1.5;
+    r.mesh.scale.setScalar(s);
+    r.mesh.material.opacity = p > 0 && p < 1 ? (1 - p) * 0.55 : 0;
+  });
 
-  // snap flash + sparks + light spike
-  const sinceSnap = t - SNAP_T;
-  const flashAmt = sinceSnap >= 0 ? Math.max(0, 1 - sinceSnap / 0.45) : 0;
-  flash.material.opacity = flashAmt * 0.8;
-  flash.scale.y = 1 + flashAmt * 0.25;
-  snapLight.intensity = flashAmt * 60;
-  if (sinceSnap >= 0 && sinceSnap < 0.7) {
-    sparkMat.opacity = Math.max(0, 1 - sinceSnap / 0.7);
-    const arr = sparkGeo.attributes.position.array;
-    for (let i = 0; i < SPARKS; i++) {
-      const [vx, vy, vz] = sparkVel[i];
-      arr[i * 3] = vx * sinceSnap;
-      arr[i * 3 + 1] = 0.95 + vy * sinceSnap - 2.2 * sinceSnap * sinceSnap;
-      arr[i * 3 + 2] = 1.2 + vz * sinceSnap;
-    }
-    sparkGeo.attributes.position.needsUpdate = true;
-  } else {
-    sparkMat.opacity = 0;
-  }
-  if (sinceSnap >= 0 && !snapped) { snapped = true; spliceSound(); }
+  // playhead sweep across the assembled mark + tape seam glow
+  const sweepP = seg(t, 1.7, 2.25);
+  sweep.position.x = lerp(-3.4, 3.4, sweepP);
+  sweep.material.opacity = sweepP > 0 && sweepP < 1 ? 0.85 : 0;
+  seamGlow.intensity = (t > 1.55 && t < 2.3 ? Math.sin(((t - 1.55) / 0.75) * Math.PI) * 14 : 0);
 
-  // camera: slow dolly-in with a slight arc, tiny kick at the snap
-  const push = easeOutCubic(seg(t, 0.2, 2.4));
-  const kick = flashAmt * 0.06;
-  camera.position.set(
-    lerp(2.6, 0.7, push) + Math.sin(Math.min(t, DUR) * 0.5) * 0.15,
-    lerp(1.7, 1.0, push),
-    lerp(16, 12.5, push) - kick
-  );
-  camera.lookAt(0, 0.75, 0);
+  // micro settle: whole mark breathes 1px, then still
+  mark.position.y = 1.15 + Math.sin(Math.min(t, DUR) * 1.4) * 0.03 * (1 - seg(t, 2.0, 2.6));
 
-  // wordmark + tagline (HTML)
   letters.forEach((el, i) => {
-    const p = easeOutBack(seg(t, 1.68 + i * 0.045, 2.05 + i * 0.045), 1.4);
-    el.style.opacity = String(Math.min(1, p * 1.6));
-    el.style.transform = `translateY(${(1 - p) * 26}px)`;
+    const p = easeOutCubic(seg(t, 1.62 + i * 0.042, 1.98 + i * 0.042));
+    el.style.opacity = String(Math.min(1, p * 1.8));
+    el.style.transform = `translateY(${(1 - p) * 22}px)`;
   });
-  tagline.style.opacity = String(seg(t, 2.2, 2.65));
-  hint.classList.toggle("show", t > 0.6 && t < DUR);
+  tagline.style.opacity = String(seg(t, 2.15, 2.5));
+  hint.classList.toggle("show", t > 0.7 && t < DUR);
 }
 
 function frame(now) {
@@ -299,23 +259,20 @@ function frame(now) {
   renderer.render(scene, camera);
   if (!reduced && t < DUR) requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
-
 function restart() {
   startAt = performance.now();
-  snapped = false;
-  sparkGeo.attributes.position.array.fill(0);
-  const arr = sparkGeo.attributes.position.array;
-  for (let i = 0; i < SPARKS; i++) arr.set([0, 0.95, 1.2], i * 3);
+  landed.clear();
   if (reduced) { applyTime(DUR); renderer.render(scene, camera); return; }
   requestAnimationFrame(frame);
 }
+requestAnimationFrame(frame);
 document.getElementById("replayBtn").addEventListener("click", (e) => { e.stopPropagation(); restart(); });
 document.getElementById("skipBtn").addEventListener("click", (e) => { e.stopPropagation(); applyTime(DUR); renderer.render(scene, camera); });
 stage.addEventListener("click", () => { if ((performance.now() - startAt) / 1000 < DUR) { applyTime(DUR); renderer.render(scene, camera); } });
 addEventListener("keydown", (e) => { if (e.key === "Escape") { applyTime(DUR); renderer.render(scene, camera); } });
 addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight;
+  camera.left = -VIEW_H * aspect() / 2;
+  camera.right = VIEW_H * aspect() / 2;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });

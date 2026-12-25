@@ -13,7 +13,8 @@ cd animations && python -m http.server 8099
 ```
 
 Three.js loads from CDN (`three@0.170.0`); frames in `assets/frames/` are real stills
-extracted from the QA project footage (192×108, every 4s) with FFmpeg.
+extracted from the QA project footage (192×108, every 4s) with FFmpeg — used only by
+demo 05 (the approved filmstrip timeline). Demos 01–04 use no imagery at all (v2).
 
 ## The pieces
 

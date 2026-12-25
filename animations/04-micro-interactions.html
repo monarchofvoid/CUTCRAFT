@@ -3,39 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CutCraft — Micro-Interactions (Motion Lab 04)</title>
+<title>CutCraft — Micro-Interactions (Motion Lab 04 v2)</title>
 <link rel="stylesheet" href="shared.css">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
   body { padding: 28px clamp(16px, 4vw, 56px) 64px; }
   h1 { font-size: 26px; margin: 4px 0 4px; letter-spacing: 0.02em; }
   .sub { color: var(--text-mute); font-size: 14px; margin-bottom: 26px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; max-width: 1180px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; max-width: 1180px; }
   .card {
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px;
     -webkit-backdrop-filter: blur(16px) saturate(1.35); backdrop-filter: blur(16px) saturate(1.35);
   }
   .card h2 { font-size: 15px; margin: 0 0 4px; }
-  .card .spec { font-family: var(--font-mono); font-size: 11px; color: var(--text-mute); margin-bottom: 16px; }
+  .card .spec { font-family: var(--font-mono); font-size: 11px; color: var(--text-mute); margin-bottom: 16px; line-height: 1.6; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .burst-wrap { position: relative; display: inline-block; }
-  .burst-ring, .burst-chev {
-    position: absolute; left: 50%; top: 50%; pointer-events: none; opacity: 0;
-  }
-  .burst-ring {
-    width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
-    border: 2px solid var(--you);
-    animation: ring 480ms var(--ease-decelerate) forwards;
-  }
-  .burst-chev { width: 0; height: 0; border-top: 7px solid transparent; border-bottom: 7px solid transparent; }
-  .burst-chev.l { border-right: 11px solid var(--you); animation: chevL 380ms var(--ease-decelerate) forwards; }
-  .burst-chev.r { border-left: 11px solid var(--you); animation: chevR 380ms var(--ease-decelerate) forwards; }
-  @keyframes ring { 0% { transform: scale(0.6); opacity: 0.9; } 100% { transform: scale(3.4); opacity: 0; } }
-  @keyframes chevL { 0% { transform: translate(-4px, -50%) rotate(0deg); opacity: 1; } 100% { transform: translate(-26px, -50%) rotate(-24deg); opacity: 0; } }
-  @keyframes chevR { 0% { transform: translate(4px, -50%) rotate(0deg); opacity: 1; } 100% { transform: translate(26px, -50%) rotate(24deg); opacity: 0; } }
 
-  .iconbtn { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; }
-  .iconbtn svg { transition: transform var(--dur-fast) var(--ease-spring), opacity var(--dur-fast); }
+  /* seam-split button: two clipped halves part along the tape diagonal on press */
+  .seam-btn { position: relative; padding: 0; overflow: hidden; border-radius: 9px; min-width: 150px; height: 40px; }
+  .seam-btn .half { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: transform 90ms var(--ease-standard); }
+  .seam-btn .half.top { clip-path: polygon(0 0, 100% 0, 100% 34%, 0 66%); }
+  .seam-btn .half.bot { clip-path: polygon(0 66%, 100% 34%, 100% 100%, 0 100%); }
+  .seam-btn.primary .half { background: color-mix(in srgb, var(--you) 92%, transparent); color: #191204; }
+  .seam-btn.ghostbtn .half { background: rgba(255,255,255,0.07); color: var(--text); }
+  .seam-btn .seamline {
+    position: absolute; left: -4%; right: -4%; top: 50%; height: 2px; pointer-events: none;
+    background: var(--you); opacity: 0; transform: rotate(-9deg) scaleX(0.4);
+    transition: opacity 90ms var(--ease-standard), transform 90ms var(--ease-standard);
+    box-shadow: 0 0 10px rgba(245,197,66,0.8);
+  }
+  .seam-btn.pressed .half.top { transform: translate(-2.5px, -2.5px); }
+  .seam-btn.pressed .half.bot { transform: translate(2.5px, 2.5px); }
+  .seam-btn.pressed .seamline { opacity: 1; transform: rotate(-9deg) scaleX(1); }
+  .seam-btn .lbl { font-weight: 700; font-size: 13px; }
+
+  .iconbtn { width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; }
+  .iconbtn svg { transition: transform var(--dur-fast) var(--ease-spring); }
   .iconbtn:active svg { transform: scale(0.82); }
 
   .seg { position: relative; display: inline-flex; border: 1px solid var(--line-strong); border-radius: 10px; padding: 3px; background: rgba(255,255,255,0.04); }
@@ -43,12 +46,25 @@
   .seg button.on { color: #191204; }
   .seg .pill { position: absolute; top: 3px; bottom: 3px; border-radius: 7px; background: var(--you); transition: left var(--dur-normal) var(--ease-spring), width var(--dur-normal) var(--ease-spring); z-index: 0; }
 
-  /* render simulation */
-  .render-track { position: relative; display: flex; gap: 5px; margin: 6px 0 12px; }
-  .render-track .blk { flex: 1; height: 26px; border-radius: 6px; background: rgba(255,255,255,0.08); position: relative; overflow: hidden; }
-  .render-track .blk i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, var(--agent), var(--you)); }
-  .render-track .playhead { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--danger); left: 0; }
-  .render-meta { display: flex; justify-content: space-between; align-items: baseline; }
+  /* staged render pipeline */
+  .pipe { position: relative; margin: 4px 0 6px; }
+  .pipe .track { display: flex; gap: 5px; }
+  .pipe .stage { flex: 1; }
+  .pipe .stage .bar { height: 14px; border-radius: 5px; background: rgba(255,255,255,0.08); position: relative; overflow: hidden; transition: box-shadow var(--dur-fast); }
+  .pipe .stage .bar i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, var(--agent), var(--you)); }
+  .pipe .stage.active .bar { box-shadow: 0 0 0 1.5px var(--agent), 0 0 12px rgba(98,199,217,0.45); }
+  .pipe .stage .nm { font-family: var(--font-mono); font-size: 10px; color: var(--text-mute); text-align: center; margin-top: 6px; letter-spacing: 0.04em; }
+  .pipe .stage.active .nm { color: var(--agent); }
+  .pipe .stage.done .nm { color: var(--you); }
+  .stamp {
+    position: absolute; right: 6px; top: -14px; font-family: var(--font-mono); font-weight: 700; font-size: 12px;
+    padding: 4px 10px; border-radius: 6px; letter-spacing: 0.12em; opacity: 0; pointer-events: none;
+  }
+  .stamp.show { animation: stampIn 300ms var(--ease-spring) forwards; }
+  .stamp.ok { color: var(--you); border: 2px solid var(--you); transform: rotate(-6deg); }
+  .stamp.err { color: var(--danger); border: 2px solid var(--danger); transform: rotate(-6deg); }
+  @keyframes stampIn { 0% { opacity: 0; transform: rotate(-6deg) scale(1.6); } 100% { opacity: 1; transform: rotate(-6deg) scale(1); } }
+  .render-meta { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; }
   .pct { font-family: var(--font-mono); font-size: 22px; font-weight: 700; }
   .rstatus { font-size: 12px; color: var(--text-mute); }
   .rstatus.err { color: var(--danger); }
@@ -68,16 +84,24 @@
 </style>
 </head>
 <body>
-<h1>Micro-Interactions</h1>
-<p class="sub">Trigger → feedback → settle, in the product's motion tokens. Reduced-motion is respected globally.</p>
+<h1>Micro-Interactions v2</h1>
+<p class="sub">Feedback you can read at a glance: the button <em>splits along the splice seam</em>, the render shows <em>which stage is working</em>. Same motion tokens, reduced-motion respected.</p>
 
 <div class="grid">
   <section class="card">
-    <h2>Splice-burst buttons</h2>
-    <div class="spec">trigger: press · ring + chevrons split outward · 380–480ms decelerate · press depth 0.96</div>
+    <h2>Seam-split press</h2>
+    <div class="spec">trigger: pointerdown · halves part along the tape diagonal, seam flashes · release springs shut (90ms)</div>
     <div class="row">
-      <span class="burst-wrap"><button class="btn primary" data-burst>Render preview</button></span>
-      <span class="burst-wrap"><button class="btn" data-burst>Export final MP4</button></span>
+      <button class="btn seam-btn primary" data-seam aria-label="Render preview">
+        <span class="half top"><span class="lbl">Render preview</span></span>
+        <span class="half bot"><span class="lbl">Render preview</span></span>
+        <span class="seamline"></span>
+      </button>
+      <button class="btn seam-btn ghostbtn" data-seam aria-label="Export final MP4">
+        <span class="half top"><span class="lbl">Export final MP4</span></span>
+        <span class="half bot"><span class="lbl">Export final MP4</span></span>
+        <span class="seamline"></span>
+      </button>
       <button class="btn iconbtn" id="playToggle" aria-label="Play" aria-pressed="false" title="Play / pause">
         <svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>
         <svg id="pauseIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
@@ -98,11 +122,12 @@
   </section>
 
   <section class="card">
-    <h2>Rendering (simulated)</h2>
-    <div class="spec">trigger: Render · blocks fill agent→you, playhead sweeps · complete: check draws, toast</div>
-    <div class="render-track" id="renderTrack">
-      <div class="blk"><i></i></div><div class="blk"><i></i></div><div class="blk"><i></i></div><div class="blk"><i></i></div><div class="blk"><i></i></div>
-      <div class="playhead" id="renderPlayhead"></div>
+    <h2>Rendering — stage pipeline (simulated)</h2>
+    <div class="spec">trigger: Render · each named stage fills in turn (cyan working → yellow done) · cancel stamps honestly, completion stamps QC PASSED</div>
+    <div class="pipe" id="pipe">
+      <div class="track" id="pipeTrack"></div>
+      <span class="stamp ok" id="stampOk">QC PASSED</span>
+      <span class="stamp err" id="stampErr">CANCELLED</span>
     </div>
     <div class="render-meta">
       <span class="pct" id="renderPct">0%</span>
@@ -124,17 +149,15 @@
 <div id="toast" role="status" aria-live="polite">Preview rendered — QC passed 10/10</div>
 
 <script>
-/* splice burst: ring + two chevrons splitting apart from the press point */
-document.querySelectorAll("[data-burst]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const wrap = btn.parentElement;
-    for (const cls of ["burst-ring", "burst-chev l", "burst-chev r"]) {
-      const el = document.createElement("span");
-      el.className = cls;
-      wrap.appendChild(el);
-      el.addEventListener("animationend", () => el.remove());
-    }
-  });
+/* seam-split press: pointerdown parts the halves, release springs shut */
+document.querySelectorAll("[data-seam]").forEach((btn) => {
+  const press = () => btn.classList.add("pressed");
+  const release = () => btn.classList.remove("pressed");
+  btn.addEventListener("pointerdown", press);
+  btn.addEventListener("pointerup", release);
+  btn.addEventListener("pointerleave", release);
+  btn.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") press(); });
+  btn.addEventListener("keyup", release);
 });
 
 /* play/pause icon morph */
@@ -165,22 +188,41 @@ seg.querySelectorAll("button").forEach((btn) => {
 requestAnimationFrame(() => placePill(seg.querySelector("button.on")));
 addEventListener("resize", () => placePill(seg.querySelector("button.on")));
 
-/* render simulation */
-const fills = [...document.querySelectorAll("#renderTrack .blk i")];
-const playhead = document.getElementById("renderPlayhead");
+/* staged render simulation */
+const STAGES = [
+  { name: "Intake", ms: 500 },
+  { name: "Story", ms: 900 },
+  { name: "Cut", ms: 1200 },
+  { name: "Sound", ms: 700 },
+  { name: "Graphics", ms: 600 },
+  { name: "QA", ms: 500 },
+];
+const TOTAL = STAGES.reduce((a, s) => a + s.ms, 0);
+const track = document.getElementById("pipeTrack");
+const stageEls = STAGES.map((s) => {
+  const wrap = document.createElement("div");
+  wrap.className = "stage";
+  wrap.innerHTML = `<div class="bar"><i></i></div><div class="nm">${s.name}</div>`;
+  track.appendChild(wrap);
+  return { wrap, fill: wrap.querySelector("i") };
+});
 const pctEl = document.getElementById("renderPct");
 const statusEl = document.getElementById("renderStatus");
 const renderBtn = document.getElementById("renderBtn");
 const cancelBtn = document.getElementById("renderCancel");
+const stampOk = document.getElementById("stampOk");
+const stampErr = document.getElementById("stampErr");
 let rafId = 0, startAt = 0, rendering = false;
-const RENDER_MS = 4200;
-function setProgress(p) {
-  fills.forEach((f, i) => {
-    const local = Math.min(1, Math.max(0, p * fills.length - i));
-    f.style.transform = `scaleX(${local})`;
+
+function setProgress(elapsed) {
+  let acc = 0;
+  STAGES.forEach((s, i) => {
+    const local = Math.min(1, Math.max(0, (elapsed - acc) / s.ms));
+    stageEls[i].fill.style.transform = `scaleX(${local})`;
+    stageEls[i].wrap.className = "stage" + (local >= 1 ? " done" : local > 0 ? " active" : "");
+    acc += s.ms;
   });
-  playhead.style.left = `calc(${(p * 100).toFixed(2)}% - 1px)`;
-  pctEl.textContent = `${Math.round(p * 100)}%`;
+  pctEl.textContent = `${Math.round(Math.min(1, elapsed / TOTAL) * 100)}%`;
 }
 function stopRender(done) {
   cancelAnimationFrame(rafId);
@@ -188,13 +230,19 @@ function stopRender(done) {
   renderBtn.disabled = false;
   cancelBtn.disabled = true;
   renderBtn.textContent = "Render preview";
+  stampOk.classList.remove("show");
+  stampErr.classList.remove("show");
   if (done) {
     statusEl.className = "rstatus ok";
     statusEl.innerHTML = `<svg class="checkdraw play" viewBox="0 0 24 24" fill="none"><path d="M4 12.5l5 5L20 6.5" stroke="var(--you)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Render complete — QC passed`;
+    void stampOk.offsetWidth;
+    stampOk.classList.add("show");
     showToast();
   } else {
     statusEl.className = "rstatus err";
-    statusEl.textContent = "Render cancelled";
+    statusEl.textContent = "Render cancelled — nothing saved";
+    void stampErr.offsetWidth;
+    stampErr.classList.add("show");
   }
 }
 renderBtn.addEventListener("click", () => {
@@ -205,15 +253,19 @@ renderBtn.addEventListener("click", () => {
   cancelBtn.disabled = false;
   renderBtn.textContent = "Rendering…";
   statusEl.className = "rstatus";
-  statusEl.textContent = "Encoding final render";
+  statusEl.textContent = "Working through the pipeline";
+  setProgress(0);
   const tick = (now) => {
-    const p = Math.min(1, (now - startAt) / RENDER_MS);
-    const eased = p * p * (3 - 2 * p); // smoothstep: ease in-out like the real render curve feel
-    setProgress(eased);
-    if (p < 1) rafId = requestAnimationFrame(tick);
+    const elapsed = now - startAt;
+    setProgress(elapsed);
+    const current = STAGES.findIndex((s, i) => {
+      const before = STAGES.slice(0, i).reduce((a, x) => a + x.ms, 0);
+      return elapsed >= before && elapsed < before + s.ms;
+    });
+    if (current >= 0) statusEl.textContent = `Stage: ${STAGES[current].name}`;
+    if (elapsed < TOTAL) rafId = requestAnimationFrame(tick);
     else stopRender(true);
   };
-  setProgress(0);
   rafId = requestAnimationFrame(tick);
 });
 cancelBtn.addEventListener("click", () => { if (rendering) stopRender(false); });
