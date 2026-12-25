@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutCraft — Filmstrip Timeline (Motion Lab 05)</title>
+<link rel="stylesheet" href="shared.css">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  body { padding: 22px clamp(12px, 3vw, 40px) 40px; }
+  h1 { font-size: 24px; margin: 2px 0 2px; }
+  .sub { color: var(--text-mute); font-size: 13px; margin-bottom: 18px; }
+  .sub code { font-family: var(--font-mono); color: var(--you); font-style: normal; }
+  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tc { font-family: var(--font-mono); font-size: 13px; }
+  .tc b { color: var(--you); }
+  #zoom { width: 150px; accent-color: var(--you); }
+
+  .tl {
+    --pps: 14;
+    --labelw: 92px;
+    background: rgba(16,16,20,0.85); border: 1px solid var(--line); border-radius: 12px;
+    overflow: hidden; position: relative;
+    -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3);
+  }
+  .tl-scroll { overflow-x: auto; overflow-y: hidden; }
+  .tl-inner { position: relative; min-width: 100%; }
+  .track { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+  .tlabel {
+    flex: 0 0 var(--labelw); display: flex; align-items: center; padding: 0 10px;
+    font-size: 11px; color: var(--text-mute); background: rgba(13,13,16,0.9);
+    border-right: 1px solid var(--line-strong); position: sticky; left: 0; z-index: 5;
+  }
+  .lane { position: relative; flex: none; }
+  .ruler .lane { height: 26px; cursor: ew-resize; }
+  .tick { position: absolute; bottom: 0; width: 1px; height: 7px; background: var(--line-strong); }
+  .tick.major { height: 12px; }
+  .tick em { position: absolute; bottom: 12px; left: -14px; font-style: normal; font-family: var(--font-mono); font-size: 9px; color: var(--text-faint, #777); }
+
+  .clip {
+    position: absolute; top: 3px; bottom: 3px; border-radius: 6px; overflow: hidden;
+    background: #1c1d24; border: 1px solid rgba(255,255,255,0.14); cursor: pointer;
+    transition: transform var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast);
+  }
+  .clip:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0,0,0,0.45); }
+  .clip.sel { outline: 2px solid var(--you); outline-offset: -2px; }
+  .clip .strip { position: absolute; inset: 0; display: flex; }
+  .clip .strip img { height: 100%; width: calc(var(--pps) * 4px); object-fit: cover; flex: none; }
+  .clip .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,10,14,0.32), transparent 38%, transparent 62%, rgba(10,10,14,0.3)); pointer-events: none; }
+  .clip .clabel {
+    position: absolute; top: 4px; left: 6px; z-index: 2; font-size: 10.5px; font-weight: 700;
+    background: rgba(10,10,14,0.72); padding: 2px 7px; border-radius: 5px; white-space: nowrap;
+  }
+  .clip .dur { position: absolute; right: 6px; bottom: 4px; z-index: 2; font-family: var(--font-mono); font-size: 9.5px; background: rgba(10,10,14,0.72); padding: 1px 5px; border-radius: 4px; color: var(--text-mute); }
+  .clip.ai::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--agent); z-index: 3; }
+
+  #wave { display: block; }
+  .capchip {
+    position: absolute; top: 4px; bottom: 4px; border-radius: 5px; overflow: hidden;
+    background: rgba(245,197,66,0.22); border: 1px solid rgba(245,197,66,0.35);
+    font-size: 10px; padding: 2px 6px; white-space: nowrap; text-overflow: ellipsis;
+  }
+  #playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--danger); z-index: 8; pointer-events: none; }
+  #playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 8px solid var(--danger); }
+  .notes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+</style>
+</head>
+<body>
+<h1>Filmstrip timeline</h1>
+<p class="sub">Premiere-style thumbnails from <code>your actual footage</code> — consecutive frames tiled across each clip, scaling with zoom. Click a clip, scrub the ruler, press play.</p>
+
+<div class="toolbar">
+  <button class="btn primary" id="playBtn" aria-label="Play">▶ Play</button>
+  <span class="tc"><b id="tcNow">0:00.0</b> / 2:02.0</span>
+  <span style="flex:1"></span>
+  <label class="hint" for="zoom">Zoom</label>
+  <input type="range" id="zoom" min="5" max="42" step="1" value="14" aria-label="Timeline zoom (pixels per second)">
+  <span class="tag mono" id="zoomVal">14 px/s</span>
+</div>
+
+<div class="tl" id="tl">
+  <div class="tl-scroll" id="tlScroll">
+    <div class="tl-inner" id="tlInner">
+      <div class="track ruler" style="height:26px">
+        <div class="tlabel"></div>
+        <div class="lane" id="ruler"></div>
+      </div>
+      <div class="track" style="height:74px">
+        <div class="tlabel">Video</div>
+        <div class="lane" id="videoLane"></div>
+      </div>
+      <div class="track" style="height:44px">
+        <div class="tlabel">Audio</div>
+        <div class="lane" id="audioLane"><canvas id="wave" height="44"></canvas></div>
+      </div>
+      <div class="track" style="height:30px; border-bottom:none">
+        <div class="tlabel">Captions</div>
+        <div class="lane" id="capLane"></div>
+      </div>
+      <div id="playhead"></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <span class="tag">Frames every 4s of source, tiled at zoom</span>
+  <span class="tag agent">Cyan edge = AI-made clip</span>
+  <span class="tag you">Yellow outline = selected</span>
+</div>
+
+<script>
+/* Demo data: 4 clips over a 122s timeline; source frames f_001.. at 4s intervals (192x108). */
+const CLIPS = [
+  { i: 1, role: "hook",  start: 0,   srcStart: 24,  ai: true },
+  { i: 2, role: "setup", start: 24,  srcStart: 4,   ai: false },
+  { i: 3, role: "body",  start: 52,  srcStart: 56,  ai: true },
+  { i: 4, role: "close", start: 88,  srcStart: 100, ai: true },
+];
+const DUR = 122;
+const CAPTIONS = [
+  [1, 6, "Most founders make the same mistake"],
+  [8, 14, "they price from cost, not from value"],
+  [26, 31, "here is what actually happens"],
+  [54, 60, "the market does not care about your costs"],
+  [90, 97, "so start from the outcome"],
+  [100, 108, "and work backwards from there"],
+];
+const LABEL_W = 92;
+let pps = 14;
+let tNow = 8;
+let playing = false;
+let sel = 2;
+
+const $ = (id) => document.getElementById(id);
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`;
+const frameFile = (srcSec) => `assets/frames/f_${String(Math.floor(srcSec / 4) + 1).padStart(3, "0")}.jpg`;
+
+function laneWidth() { return DUR * pps; }
+
+function buildRuler() {
+  const ruler = $("ruler");
+  ruler.style.width = laneWidth() + "px";
+  ruler.innerHTML = "";
+  for (let s = 0; s <= DUR; s += 1) {
+    const major = s % 5 === 0;
+    const tick = document.createElement("i");
+    tick.className = "tick" + (major ? " major" : "");
+    tick.style.left = s * pps + "px";
+    if (major) tick.innerHTML = `<em>${fmt(s).slice(0, -2)}</em>`;
+    ruler.appendChild(tick);
+  }
+}
+
+function buildClips() {
+  const lane = $("videoLane");
+  lane.style.width = laneWidth() + "px";
+  lane.innerHTML = "";
+  CLIPS.forEach((c, idx) => {
+    const end = idx + 1 < CLIPS.length ? CLIPS[idx + 1].start : DUR;
+    const dur = end - c.start;
+    const el = document.createElement("div");
+    el.className = "clip" + (c.ai ? " ai" : "") + (c.i === sel ? " sel" : "");
+    el.style.left = c.start * pps + "px";
+    el.style.width = Math.max(24, dur * pps - 3) + "px";
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", `Clip ${c.i}, ${c.role}, ${dur} seconds`);
+    let frames = "";
+    for (let s = c.srcStart; s < c.srcStart + dur; s += 4) frames += `<img src="${frameFile(s)}" alt="" loading="lazy">`;
+    el.innerHTML = `<div class="strip">${frames}</div><div class="shade"></div>
+      <span class="clabel">${c.i} · ${c.role}</span><span class="dur">${dur}s</span>`;
+    el.addEventListener("click", () => { sel = c.i; buildClips(); });
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sel = c.i; buildClips(); } });
+    lane.appendChild(el);
+  });
+}
+
+function drawWave() {
+  const cv = $("wave");
+  const w = laneWidth();
+  cv.width = w; cv.height = 44;
+  cv.style.width = w + "px"; cv.style.height = "44px";
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, w, 44);
+  ctx.fillStyle = "rgba(98,199,217,0.75)";
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let x = 0; x < w; x += 2) {
+    const env = 0.35 + 0.4 * Math.abs(Math.sin(x * 0.011)) + rnd() * 0.25;
+    const h = Math.max(2, env * 38);
+    ctx.fillRect(x, (44 - h) / 2, 1.4, h);
+  }
+}
+
+function buildCaps() {
+  const lane = $("capLane");
+  lane.style.width = laneWidth() + "px";
+  lane.innerHTML = "";
+  CAPTIONS.forEach(([s, e, text]) => {
+    const el = document.createElement("div");
+    el.className = "capchip";
+    el.style.left = s * pps + "px";
+    el.style.width = Math.max(30, (e - s) * pps - 3) + "px";
+    el.textContent = text;
+    lane.appendChild(el);
+  });
+}
+
+function layout() {
+  document.documentElement.style.setProperty("--pps", pps);
+  $("tlInner").style.width = LABEL_W + laneWidth() + 40 + "px";
+  buildRuler(); buildClips(); drawWave(); buildCaps();
+  positionPlayhead();
+}
+
+function positionPlayhead() {
+  $("playhead").style.left = LABEL_W + tNow * pps + "px";
+  $("tcNow").textContent = fmt(tNow);
+  // follow: keep the playhead visible
+  const sc = $("tlScroll");
+  const x = LABEL_W + tNow * pps;
+  if (playing && (x > sc.scrollLeft + sc.clientWidth - 80 || x < sc.scrollLeft + LABEL_W)) {
+    sc.scrollLeft = Math.max(0, x - LABEL_W - sc.clientWidth * 0.3);
+  }
+}
+
+let lastTs = 0;
+function tick(ts) {
+  if (!playing) return;
+  const dt = lastTs ? (ts - lastTs) / 1000 : 0;
+  lastTs = ts;
+  tNow += dt;
+  if (tNow >= DUR) { tNow = 0; }
+  positionPlayhead();
+  requestAnimationFrame(tick);
+}
+$("playBtn").addEventListener("click", () => {
+  playing = !playing;
+  $("playBtn").textContent = playing ? "❚❚ Pause" : "▶ Play";
+  $("playBtn").setAttribute("aria-label", playing ? "Pause" : "Play");
+  if (playing) { lastTs = 0; requestAnimationFrame(tick); }
+});
+
+$("ruler").addEventListener("pointerdown", (e) => {
+  const lane = e.currentTarget.getBoundingClientRect();
+  const seek = (ev) => { tNow = Math.min(DUR, Math.max(0, (ev.clientX - lane.left) / pps)); positionPlayhead(); };
+  seek(e);
+  const move = (ev) => seek(ev);
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+});
+
+$("zoom").addEventListener("input", (e) => {
+  pps = Number(e.target.value);
+  $("zoomVal").textContent = `${pps} px/s`;
+  layout();
+});
+
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  // static frame at a representative moment
+  tNow = 8;
+}
+layout();
+</script>
+</body>
+</html>

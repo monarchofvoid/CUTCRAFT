@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutCraft Motion Lab — Animation Demos</title>
+<link rel="stylesheet" href="shared.css">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  body { padding: 34px clamp(16px, 4vw, 56px) 64px; }
+  header { display: flex; align-items: center; gap: 16px; max-width: 1180px; margin: 0 auto 8px; }
+  header svg { flex: none; }
+  h1 { font-size: clamp(26px, 4vw, 40px); margin: 0; letter-spacing: 0.04em; }
+  h1 .you { color: var(--you); }
+  .sub { color: var(--text-mute); max-width: 1180px; margin: 6px auto 28px; font-size: 15px; line-height: 1.6; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; max-width: 1180px; margin: 0 auto; }
+  .card {
+    display: flex; flex-direction: column; gap: 10px; text-decoration: none; color: var(--text);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px;
+    -webkit-backdrop-filter: blur(16px) saturate(1.35); backdrop-filter: blur(16px) saturate(1.35);
+    transition: transform var(--dur-normal) var(--ease-decelerate), border-color var(--dur-normal);
+  }
+  .card:hover { transform: translateY(-3px); border-color: var(--line-strong); }
+  .card:focus-visible { outline: 2px solid var(--you); outline-offset: 3px; }
+  .card .num { font-family: var(--font-mono); font-size: 12px; color: var(--you); }
+  .card h2 { margin: 0; font-size: 19px; }
+  .card p { margin: 0; color: var(--text-mute); font-size: 13.5px; line-height: 1.55; flex: 1; }
+  .card .meta { display: flex; gap: 8px; flex-wrap: wrap; }
+  footer { max-width: 1180px; margin: 34px auto 0; color: var(--text-mute); font-size: 12.5px; line-height: 1.7; }
+  footer code { font-family: var(--font-mono); color: var(--you); }
+</style>
+</head>
+<body>
+<header>
+  <svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="CutCraft mark">
+    <path fill="#EDEDED" d="M56 8H20L8 20V44L22 30V26L26 22H56Z"/>
+    <path fill="#F5C542" d="M8 44L22 30V36L11 47Z"/>
+    <path fill="#EDEDED" d="M11 47L20 56H56V42H26L22 38V36Z"/>
+  </svg>
+  <div>
+    <h1>CUT<span class="you">CRAFT</span> Motion Lab</h1>
+    <div class="sub" style="margin:0">Brand motion, tested standalone before it touches the product.</div>
+  </div>
+</header>
+<p class="sub">Five pieces built around the splice: two film slabs that snap together, a ribbon streaming through rollers, the mark as a physical object, product micro-interactions, and a Premiere-style filmstrip timeline using real frames from your footage. Open each demo, then tell me which to keep, tune, or drop.</p>
+
+<main class="grid">
+  <a class="card" href="01-startup-splice.html">
+    <span class="num">01 · THREE.JS · STARTUP</span>
+    <h2>The Splice</h2>
+    <p>Two film slabs glide along the bench rail; the mark's blades converge and the yellow tape snaps the seam shut. Wordmark staggers in. ~2.8s, skippable, optional synthesized click.</p>
+    <span class="meta"><span class="tag you">Boot splash</span><span class="tag">2.8s</span><span class="tag">Replay + skip</span></span>
+  </a>
+
+  <a class="card" href="02-loading-loop.html">
+    <span class="num">02 · THREE.JS · LOADING</span>
+    <h2>The Ribbon</h2>
+    <p>A filmstrip of your real frames streams through splice-gate rollers while the mark turns above. Honest indeterminate loading — segment blocks sweep cyan→yellow, no fake percentages.</p>
+    <span class="meta"><span class="tag you">App loading</span><span class="tag">Loop 2.4s</span><span class="tag agent">Agent cyan sweep</span></span>
+  </a>
+
+  <a class="card" href="03-mark-hero.html">
+    <span class="num">03 · THREE.JS · HERO MARK</span>
+    <h2>The Bench</h2>
+    <p>The extruded splice mark as a physical object: slow turn, warm light sweep across the bevels, film dust, contact shadow — and it leans toward your pointer. For empty states and the about screen.</p>
+    <span class="meta"><span class="tag you">Hero / empty state</span><span class="tag">Pointer parallax</span></span>
+  </a>
+
+  <a class="card" href="04-micro-interactions.html">
+    <span class="num">04 · DOM · MICRO</span>
+    <h2>Press &amp; Render</h2>
+    <p>Splice-burst buttons, a spring segmented control, and a simulated render: blocks fill, the playhead sweeps, cancel reverts honestly, completion draws the check and toasts.</p>
+    <span class="meta"><span class="tag you">Buttons</span><span class="tag">Render progress</span><span class="tag">Toast</span></span>
+  </a>
+
+  <a class="card" href="05-timeline-filmstrip.html">
+    <span class="num">05 · DOM · TIMELINE</span>
+    <h2>Filmstrip Timeline</h2>
+    <p>Premiere-style clips tiled with consecutive real frames from your footage, scaling with zoom — plus waveform, caption chips, a scrubbing ruler and a playing playhead.</p>
+    <span class="meta"><span class="tag you">Timeline thumbnails</span><span class="tag">Real frames</span><span class="tag">Zoom 5–42 px/s</span></span>
+  </a>
+</main>
+
+<footer>
+  Motion tokens used across the lab: durations <code>50 / 120 / 220 / 320 / 480ms</code>, easings
+  <code>standard · decelerate · accelerate · spring</code>. Every piece respects
+  <code>prefers-reduced-motion</code> (Three.js pieces jump to their end/held state; loops freeze).
+  Nothing here is wired into the product yet — approve a piece and it gets integrated properly.
+</footer>
+</body>
+</html>

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutCraft — Loading Loop (Motion Lab 02)</title>
+<link rel="stylesheet" href="shared.css">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  #status { font-weight: 700; font-size: clamp(18px, 2.6vw, 26px); letter-spacing: 0.06em; min-height: 1.4em; }
+  #status span { display: inline-block; }
+  #segs { display: flex; gap: 6px; margin-top: 16px; }
+  #segs i { width: 34px; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.12); transition: background var(--dur-fast) var(--ease-standard); }
+  #segs i.on { background: var(--agent); }
+  #segs i.done { background: var(--you); }
+  #hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="hud" aria-hidden="true">
+    <div id="status"><span>Loading studio</span></div>
+    <div id="segs" aria-hidden="true"></div>
+  </div>
+  <div class="hint" id="hint">Indeterminate by design — no fake percentages</div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+
+/* Concept: a filmstrip ribbon streams through a splice gate (two rollers + the mark).
+   A yellow playhead sweeps a row of segment blocks below (agents cyan -> done yellow).
+   Deliberately NOT a progress bar with a fake %: the loop is honest while work runs. */
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.domElement.className = "webgl";
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b0e);
+scene.fog = new THREE.Fog(0x0b0b0e, 15, 32);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.15, 11.5);
+camera.lookAt(0, 0.4, 0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const key = new THREE.DirectionalLight(0xfff2dd, 2.2);
+key.position.set(4, 6, 7);
+scene.add(key);
+const rim = new THREE.PointLight(0x62c7d9, 14, 26);
+rim.position.set(-5, 1.5, 2.5);
+scene.add(rim);
+
+/* filmstrip ribbon texture: collage of the real extracted frames */
+const collage = document.createElement("canvas");
+collage.width = 2048; collage.height = 192;
+const cctx = collage.getContext("2d");
+cctx.fillStyle = "#101114";
+cctx.fillRect(0, 0, collage.width, collage.height);
+const ribbonTex = new THREE.CanvasTexture(collage);
+ribbonTex.wrapS = THREE.RepeatWrapping;
+ribbonTex.colorSpace = THREE.SRGBColorSpace;
+let framesLoaded = 0;
+for (let i = 1; i <= 24; i++) {
+  const img = new Image();
+  img.onload = () => {
+    const x = ((i - 1) % 12) * 170 + 6, y = (i > 12 ? 96 : 6);
+    cctx.drawImage(img, x + 2, y + 2, 162, 88);
+    framesLoaded++;
+    if (framesLoaded === 24) ribbonTex.needsUpdate = true;
+  };
+  img.src = `assets/frames/f_${String(i * 1).padStart(3, "0")}.jpg`;
+}
+
+const ribbonGeo = new THREE.PlaneGeometry(15, 1.7, 72, 1);
+{
+  const pos = ribbonGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    pos.setZ(i, Math.sin(x * 0.35) * 0.55);
+    pos.setY(i, pos.getY(i) + Math.sin(x * 0.35) * 0.18);
+  }
+  ribbonGeo.computeVertexNormals();
+}
+const ribbon = new THREE.Mesh(ribbonGeo, new THREE.MeshStandardMaterial({
+  map: ribbonTex, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide,
+}));
+ribbon.position.y = 0.55;
+scene.add(ribbon);
+
+/* splice gate: two rollers the ribbon passes between */
+function roller(x, y) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.34, 0.34, 1.5, 28),
+    new THREE.MeshStandardMaterial({ color: 0x2a2c33, metalness: 0.75, roughness: 0.3 })
+  );
+  body.rotation.x = Math.PI / 2;
+  g.add(body);
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.1, 0.1, 1.7, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.4, roughness: 0.35 })
+  );
+  hub.rotation.x = Math.PI / 2;
+  g.add(hub);
+  g.position.set(x, y, 0);
+  return { group: g, body, hub };
+}
+const rollerTop = roller(0, 1.72);
+const rollerBot = roller(0, -0.62);
+scene.add(rollerTop.group, rollerBot.group);
+
+/* the mark, hovering above the gate, slowly turning */
+const S = 0.045;
+function shapeFrom(points) {
+  const sh = new THREE.Shape();
+  points.forEach(([x, y], i) => {
+    const px = (x - 32) * S, py = (32 - y) * S;
+    if (i === 0) sh.moveTo(px, py); else sh.lineTo(px, py);
+  });
+  sh.closePath();
+  return sh;
+}
+function blade(points, color, extra = {}) {
+  const geo = new THREE.ExtrudeGeometry(shapeFrom(points), {
+    depth: 0.9, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2,
+  });
+  geo.translate(0, 0, -0.45);
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, metalness: 0.25, roughness: 0.35, ...extra }));
+}
+const mark = new THREE.Group();
+mark.add(
+  blade([[56,8],[20,8],[8,20],[8,44],[22,30],[22,26],[26,22],[56,22]], 0xededed),
+  blade([[8,44],[22,30],[22,36],[11,47]], 0xf5c542, { emissive: 0xf5c542, emissiveIntensity: 0.15 }),
+  blade([[11,47],[20,56],[56,56],[56,42],[26,42],[22,38],[22,36]], 0xededed)
+);
+mark.position.y = 3.15;
+scene.add(mark);
+
+/* HTML status + segment blocks, synced to a 2.4s loop phase */
+const statusEl = document.querySelector("#status span");
+const phrases = ["Loading studio", "Reading your timeline", "Warming the render engine", "Almost there"];
+const segsEl = document.getElementById("segs");
+const segEls = [];
+for (let i = 0; i < 10; i++) {
+  const el = document.createElement("i");
+  segsEl.appendChild(el);
+  segEls.push(el);
+}
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const LOOP = 2.4;
+let lastPhrase = -1;
+function applyLoop(t) {
+  const phase = (t % LOOP) / LOOP;
+  // ribbon streams + rollers spin (linear: continuous motion only)
+  ribbonTex.offset.x = -(t * 0.22) % 1;
+  const spin = t * 2.4;
+  rollerTop.body.rotation.z = spin;
+  rollerTop.hub.rotation.z = spin;
+  rollerBot.body.rotation.z = -spin;
+  rollerBot.hub.rotation.z = -spin;
+  mark.rotation.y = t * 0.55;
+  mark.position.y = 3.15 + Math.sin(t * 1.3) * 0.08;
+  camera.position.x = Math.sin(t * 0.45) * 0.5;
+  camera.lookAt(0, 0.55, 0);
+  // segments: cyan while the sweep passes, yellow once passed
+  const lit = Math.floor(phase * segEls.length);
+  segEls.forEach((el, i) => {
+    el.className = i < lit ? "done" : i === lit ? "on" : "";
+  });
+  const pi = Math.min(phrases.length - 1, Math.floor(phase * phrases.length));
+  if (pi !== lastPhrase) {
+    lastPhrase = pi;
+    statusEl.style.transition = "none";
+    statusEl.style.opacity = "0";
+    statusEl.style.transform = "translateY(8px)";
+    requestAnimationFrame(() => {
+      statusEl.textContent = phrases[pi];
+      statusEl.style.transition = "opacity 260ms cubic-bezier(0,0,0.2,1), transform 260ms cubic-bezier(0,0,0.2,1)";
+      statusEl.style.opacity = "1";
+      statusEl.style.transform = "translateY(0)";
+    });
+  }
+}
+function frame(now) {
+  applyLoop(now / 1000);
+  renderer.render(scene, camera);
+  if (!reduced) requestAnimationFrame(frame);
+}
+if (reduced) { applyLoop(0.8); renderer.render(scene, camera); }
+else requestAnimationFrame(frame);
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

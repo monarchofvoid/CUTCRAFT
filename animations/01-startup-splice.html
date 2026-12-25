@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutCraft — Startup Splice (Motion Lab 01)</title>
+<link rel="stylesheet" href="shared.css">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  #wordmark {
+    font-weight: 800; font-size: clamp(34px, 6vw, 64px); letter-spacing: 0.14em;
+    display: flex; gap: 0.02em; line-height: 1;
+  }
+  #wordmark span { display: inline-block; opacity: 0; transform: translateY(26px); }
+  #tagline { margin-top: 12px; font-size: clamp(12px, 1.6vw, 16px); letter-spacing: 0.32em; text-transform: uppercase; color: var(--text-mute); opacity: 0; }
+  #hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity var(--dur-slow) var(--ease-standard); }
+  #hint.show { opacity: 1; }
+  .topbar { position: absolute; top: 16px; right: 16px; display: flex; gap: 8px; pointer-events: auto; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="topbar">
+    <button class="btn" id="soundBtn" aria-pressed="false" title="Synthesized splice sound (off by default)">Sound off</button>
+    <button class="btn" id="skipBtn">Skip</button>
+  </div>
+  <div class="hud" aria-hidden="true">
+    <div id="wordmark"></div>
+    <div id="tagline">The AI editing studio</div>
+    <div class="controls"><button class="btn primary" id="replayBtn">Replay</button></div>
+  </div>
+  <div class="hint" id="hint">Click anywhere or press Esc to skip</div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+
+/* ---------- timeline helpers (single master clock, phases in seconds) ---------- */
+const DUR = 2.8;
+const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+const easeOutExpo = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+const easeOutBack = (x, s = 1.5) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2);
+const seg = (t, a, b) => THREE.MathUtils.clamp((t - a) / (b - a), 0, 1);
+const lerp = THREE.MathUtils.lerp;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- renderer / scene ---------- */
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.domElement.className = "webgl";
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b0e);
+scene.fog = new THREE.Fog(0x0b0b0e, 16, 34);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const key = new THREE.DirectionalLight(0xfff2dd, 2.4);
+key.position.set(4, 6, 7);
+scene.add(key);
+const rim = new THREE.PointLight(0x62c7d9, 18, 30);
+rim.position.set(-6, 2, -2);
+scene.add(rim);
+const snapLight = new THREE.PointLight(0xf5c542, 0, 12);
+snapLight.position.set(0, 0.9, 2.2);
+scene.add(snapLight);
+
+/* ---------- bench rail + ticks ---------- */
+const bench = new THREE.Group();
+const rail = new THREE.Mesh(
+  new THREE.BoxGeometry(13, 0.16, 0.6),
+  new THREE.MeshStandardMaterial({ color: 0x17181d, metalness: 0.7, roughness: 0.35 })
+);
+rail.position.y = -2.35;
+bench.add(rail);
+const tickGeo = new THREE.BoxGeometry(0.035, 0.22, 0.08);
+const tickMat = new THREE.MeshStandardMaterial({ color: 0x5c6068, metalness: 0.4, roughness: 0.5 });
+const ticks = [];
+for (let i = 0; i < 25; i++) {
+  const m = new THREE.Mesh(tickGeo, tickMat);
+  m.position.set(-6 + i * 0.5, -2.35, 0.36);
+  m.userData.i = i;
+  ticks.push(m);
+  bench.add(m);
+}
+scene.add(bench);
+
+/* ---------- film slabs (real frames on the faces) ---------- */
+function makeSlab(frameFile, side) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(3.5, 2.1, 0.32),
+    new THREE.MeshStandardMaterial({ color: 0x141519, metalness: 0.55, roughness: 0.32 })
+  );
+  g.add(body);
+  new THREE.TextureLoader().load(frameFile, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.3, 1.85),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85 })
+    );
+    face.position.z = 0.17;
+    g.add(face);
+  });
+  g.position.y = 0.55;
+  g.userData.side = side;
+  return g;
+}
+const slabL = makeSlab("assets/frames/f_006.jpg", -1);
+const slabR = makeSlab("assets/frames/f_028.jpg", 1);
+scene.add(slabL, slabR);
+
+/* ---------- the mark: three extruded polygons from the brand SVG ---------- */
+const S = 0.055; // 64-unit SVG space -> world units
+function shapeFrom(points) {
+  const sh = new THREE.Shape();
+  points.forEach(([x, y], i) => {
+    const px = (x - 32) * S, py = (32 - y) * S;
+    if (i === 0) sh.moveTo(px, py); else sh.lineTo(px, py);
+  });
+  sh.closePath();
+  return sh;
+}
+function blade(points, color, extra = {}) {
+  const geo = new THREE.ExtrudeGeometry(shapeFrom(points), {
+    depth: 1.3, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.07, bevelSegments: 2, steps: 1,
+  });
+  geo.translate(0, 0, -0.65); // centre depth only — XY layout must stay as authored in the SVG
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color, metalness: 0.25, roughness: 0.32, ...extra,
+  }));
+}
+const mark = new THREE.Group();
+const topBlade = blade([[56,8],[20,8],[8,20],[8,44],[22,30],[22,26],[26,22],[56,22]], 0xededed);
+const tape = blade([[8,44],[22,30],[22,36],[11,47]], 0xf5c542, { emissive: 0xf5c542, emissiveIntensity: 0.12 });
+const botBlade = blade([[11,47],[20,56],[56,56],[56,42],[26,42],[22,38],[22,36]], 0xededed);
+mark.add(topBlade, tape, botBlade);
+mark.position.y = 0.95;
+scene.add(mark);
+
+/* ---------- snap flash + splice sparks ---------- */
+const flash = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.08, 2.7),
+  new THREE.MeshBasicMaterial({ color: 0xf5c542, transparent: true, opacity: 0, depthWrite: false })
+);
+flash.position.set(0, 0.95, 1.1);
+scene.add(flash);
+
+const SPARKS = 70;
+const sparkPos = new Float32Array(SPARKS * 3);
+const sparkVel = [];
+for (let i = 0; i < SPARKS; i++) {
+  sparkPos.set([0, 0.95, 1.2], i * 3);
+  const a = Math.random() * Math.PI * 2, sp = 0.6 + Math.random() * 2.2;
+  sparkVel.push([Math.cos(a) * sp, Math.sin(a) * sp * 0.7 + 0.6, (Math.random() - 0.5) * 1.2]);
+}
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+const sparkMat = new THREE.PointsMaterial({ color: 0xf5c542, size: 0.09, transparent: true, opacity: 0, depthWrite: false });
+const sparks = new THREE.Points(sparkGeo, sparkMat);
+scene.add(sparks);
+
+/* ---------- wordmark (HTML, synced to the same clock) ---------- */
+const wm = document.getElementById("wordmark");
+const letters = "CUTCRAFT".split("").map((ch) => {
+  const s = document.createElement("span");
+  s.textContent = ch;
+  wm.appendChild(s);
+  return s;
+});
+const tagline = document.getElementById("tagline");
+const hint = document.getElementById("hint");
+
+/* ---------- optional synthesized splice sound (off by default) ---------- */
+let audioCtx = null, soundOn = false, snapped = false;
+function spliceSound() {
+  if (!soundOn || !audioCtx) return;
+  const t = audioCtx.currentTime;
+  const dur = 0.09;
+  const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const f = audioCtx.createBiquadFilter();
+  f.type = "bandpass"; f.frequency.value = 2600; f.Q.value = 0.9;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.5, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f).connect(g).connect(audioCtx.destination);
+  src.start(t);
+  const osc = audioCtx.createOscillator();
+  osc.frequency.setValueAtTime(180, t);
+  osc.frequency.exponentialRampToValueAtTime(60, t + 0.12);
+  const og = audioCtx.createGain();
+  og.gain.setValueAtTime(0.22, t);
+  og.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+  osc.connect(og).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + 0.16);
+}
+document.getElementById("soundBtn").addEventListener("click", (e) => {
+  soundOn = !soundOn;
+  if (soundOn && !audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx?.state === "suspended") audioCtx.resume();
+  e.currentTarget.textContent = soundOn ? "Sound on" : "Sound off";
+  e.currentTarget.setAttribute("aria-pressed", String(soundOn));
+});
+
+/* ---------- master timeline ---------- */
+let startAt = performance.now();
+const SNAP_T = 1.55;
+function applyTime(t) {
+  const entry = easeOutCubic(seg(t, 0.0, 0.45));
+  const glide = easeOutExpo(seg(t, 0.4, 1.15));
+  const converge = easeOutExpo(seg(t, 1.12, SNAP_T));
+  const tapeIn = easeOutBack(seg(t, 1.28, SNAP_T), 1.3);
+  const settle = easeOutBack(seg(t, SNAP_T, 2.15), 1.1);
+
+  // slabs glide together along the rail, leaving the splice gap
+  slabL.position.x = lerp(-6.6, -1.95, glide);
+  slabR.position.x = lerp(6.6, 1.95, glide);
+  slabL.position.y = slabR.position.y = 0.55;
+  bench.position.y = lerp(-0.5, 0, entry);
+  bench.traverse((o) => { if (o.material) o.material.transparent = true; });
+  ticks.forEach((m) => {
+    const local = easeOutCubic(seg(t, 0.05 + m.userData.i * 0.012, 0.4 + m.userData.i * 0.012));
+    m.scale.y = Math.max(0.01, local);
+    m.material.opacity = 0.25 + 0.75 * local;
+  });
+
+  // mark blades apart -> converge -> snapped
+  const apart = 1 - converge;
+  topBlade.position.set(-0.55 * apart, 0.4 * apart, 0);
+  topBlade.rotation.z = 0.06 * apart;
+  botBlade.position.set(0.55 * apart, -0.4 * apart, 0);
+  botBlade.rotation.z = -0.06 * apart;
+  const tapeApart = 1 - tapeIn;
+  tape.position.set(-1.7 * tapeApart, -1.25 * tapeApart, 0.5 * tapeApart);
+  tape.rotation.z = 0.35 * tapeApart;
+  mark.rotation.y = lerp(0.85, 0, settle) + Math.sin(Math.min(t, DUR) * 0.7) * 0.02 * (1 - seg(t, 2.2, 2.8));
+  mark.position.y = 0.95 + Math.sin(Math.min(t, DUR) * 1.1) * 0.05 * (1 - seg(t, 2.0, 2.8));
+  mark.scale.setScalar(0.8 * lerp(0.92, 1, settle));
+
+  // snap flash + sparks + light spike
+  const sinceSnap = t - SNAP_T;
+  const flashAmt = sinceSnap >= 0 ? Math.max(0, 1 - sinceSnap / 0.45) : 0;
+  flash.material.opacity = flashAmt * 0.8;
+  flash.scale.y = 1 + flashAmt * 0.25;
+  snapLight.intensity = flashAmt * 60;
+  if (sinceSnap >= 0 && sinceSnap < 0.7) {
+    sparkMat.opacity = Math.max(0, 1 - sinceSnap / 0.7);
+    const arr = sparkGeo.attributes.position.array;
+    for (let i = 0; i < SPARKS; i++) {
+      const [vx, vy, vz] = sparkVel[i];
+      arr[i * 3] = vx * sinceSnap;
+      arr[i * 3 + 1] = 0.95 + vy * sinceSnap - 2.2 * sinceSnap * sinceSnap;
+      arr[i * 3 + 2] = 1.2 + vz * sinceSnap;
+    }
+    sparkGeo.attributes.position.needsUpdate = true;
+  } else {
+    sparkMat.opacity = 0;
+  }
+  if (sinceSnap >= 0 && !snapped) { snapped = true; spliceSound(); }
+
+  // camera: slow dolly-in with a slight arc, tiny kick at the snap
+  const push = easeOutCubic(seg(t, 0.2, 2.4));
+  const kick = flashAmt * 0.06;
+  camera.position.set(
+    lerp(2.6, 0.7, push) + Math.sin(Math.min(t, DUR) * 0.5) * 0.15,
+    lerp(1.7, 1.0, push),
+    lerp(16, 12.5, push) - kick
+  );
+  camera.lookAt(0, 0.75, 0);
+
+  // wordmark + tagline (HTML)
+  letters.forEach((el, i) => {
+    const p = easeOutBack(seg(t, 1.68 + i * 0.045, 2.05 + i * 0.045), 1.4);
+    el.style.opacity = String(Math.min(1, p * 1.6));
+    el.style.transform = `translateY(${(1 - p) * 26}px)`;
+  });
+  tagline.style.opacity = String(seg(t, 2.2, 2.65));
+  hint.classList.toggle("show", t > 0.6 && t < DUR);
+}
+
+function frame(now) {
+  const t = reduced ? DUR : Math.min((now - startAt) / 1000, DUR);
+  applyTime(t);
+  renderer.render(scene, camera);
+  if (!reduced && t < DUR) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function restart() {
+  startAt = performance.now();
+  snapped = false;
+  sparkGeo.attributes.position.array.fill(0);
+  const arr = sparkGeo.attributes.position.array;
+  for (let i = 0; i < SPARKS; i++) arr.set([0, 0.95, 1.2], i * 3);
+  if (reduced) { applyTime(DUR); renderer.render(scene, camera); return; }
+  requestAnimationFrame(frame);
+}
+document.getElementById("replayBtn").addEventListener("click", (e) => { e.stopPropagation(); restart(); });
+document.getElementById("skipBtn").addEventListener("click", (e) => { e.stopPropagation(); applyTime(DUR); renderer.render(scene, camera); });
+stage.addEventListener("click", () => { if ((performance.now() - startAt) / 1000 < DUR) { applyTime(DUR); renderer.render(scene, camera); } });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { applyTime(DUR); renderer.render(scene, camera); } });
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
