@@ -1,6 +1,6 @@
 /* Tests for shared UI utilities. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fmtT, snapMs, layoutPlan, clipLen, xOf, msOf, esc, clamp, dbToLin, frameTiles } from './utils';
+import { fmtT, snapMs, layoutPlan, clipLen, xOf, msOf, esc, clamp, dbToLin, frameTiles, jobStageSteps } from './utils';
 import { useStore } from './store';
 import { Player } from './player';
 
@@ -198,6 +198,21 @@ describe('frameTiles', () => {
   it('handles empty/invalid ranges', () => {
     expect(frameTiles({ src_in_ms: 5000, src_out_ms: 5000 }).timesMs).toEqual([]);
     expect(frameTiles(null).timesMs).toEqual([]);
+  });
+});
+
+describe('jobStageSteps', () => {
+  it('maps analyze stages to friendly steps with done/current', () => {
+    const steps = jobStageSteps('analyze', 'colour');
+    expect(steps.map((s) => s.label)).toEqual(['Intake', 'Transcript', 'Scenes', 'Colour & speakers', 'Candidates']);
+    expect(steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'on', 'todo']);
+  });
+  it('maps render qc stage', () => {
+    expect(jobStageSteps('render', 'qc').map((s) => s.state)).toEqual(['done', 'on']);
+  });
+  it('unknown kind or unrecognised stage yields no false progress', () => {
+    expect(jobStageSteps('mystery', 'whatever')).toEqual([]);
+    expect(jobStageSteps('analyze', 'zzz').every((s) => s.state === 'todo')).toBe(true);
   });
 });
 

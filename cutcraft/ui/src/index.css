@@ -92,6 +92,45 @@
   button.danger { color: var(--bad); }
   button.danger:hover:not(:disabled) { border-color: var(--bad); }
 
+  /* seam-split press (Motion Lab 04): halves part along the tape diagonal on press */
+  button.seam-btn { position: relative; overflow: hidden; padding: 0; }
+  button.seam-btn .sizer { visibility: hidden; display: inline-block; padding: 6px 12px; }
+  button.seam-btn.sm .sizer { padding: 4px 9px; }
+  button.seam-btn .half {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    min-height: 32px; padding: 6px 12px; white-space: nowrap;
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  button.seam-btn.sm .half { min-height: 26px; padding: 4px 9px; }
+  button.seam-btn .half.top { clip-path: polygon(0 0, 100% 0, 100% 34%, 0 66%); }
+  button.seam-btn .half.bot { clip-path: polygon(0 66%, 100% 34%, 100% 100%, 0 100%); }
+  button.seam-btn.mark .half {
+    background:
+      repeating-linear-gradient(93deg, rgba(255,255,255,0.05) 0 1px, transparent 1px 3px),
+      linear-gradient(180deg, color-mix(in srgb, var(--accent) 96%, white), color-mix(in srgb, var(--accent) 88%, black));
+    color: var(--on-you);
+  }
+  button.seam-btn:active:not(:disabled) .half.top { transform: translate(-2.5px, -2.5px); }
+  button.seam-btn:active:not(:disabled) .half.bot { transform: translate(2.5px, 2.5px); }
+  button.seam-btn .seamline {
+    position: absolute; left: -4%; right: -4%; top: 50%; height: 2px; pointer-events: none;
+    background: var(--accent); opacity: 0; transform: rotate(-9deg) scaleX(0.4);
+    transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  button.seam-btn:active:not(:disabled) .seamline { opacity: 1; transform: rotate(-9deg) scaleX(1); }
+
+  /* staged job chips (Motion Lab 04, bound to real backend stages) */
+  .jobchips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .jobchip {
+    font-family: var(--font-mono); font-size: 10px; padding: 2px 7px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--text-mute); white-space: nowrap;
+    transition: color var(--dur-fast), border-color var(--dur-fast), background var(--dur-fast);
+  }
+  .jobchip.done { color: var(--accent); border-color: rgba(245,197,66,0.5); background: rgba(245,197,66,0.08); }
+  .jobchip.on { color: var(--agent); border-color: rgba(98,199,217,0.55); background: rgba(98,199,217,0.1); animation: jobpulse 1.1s ease-in-out infinite; }
+  @keyframes jobpulse { 50% { background: rgba(98,199,217,0.22); } }
+
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
@@ -267,6 +306,13 @@
     color: var(--text);
   }
   .seg button.on { background: rgba(255, 255, 255, 0.07); }
+  .seg { position: relative; }
+  .seg button { position: relative; z-index: 1; }
+  .seg .seg-pill {
+    position: absolute; top: 2px; bottom: 2px; border-radius: 7px; background: rgba(255, 255, 255, 0.1);
+    border-bottom: 2px solid var(--accent); z-index: 0;
+    transition: left var(--dur-normal) var(--ease-spring), width var(--dur-normal) var(--ease-spring), opacity var(--dur-fast);
+  }
 
   button.play {
     background: var(--accent);
@@ -291,8 +337,16 @@
     height: 100%;
     transition: width var(--dur-med) var(--ease-out);
   }
-  .topjob { align-items: center; display: flex; flex: 0 1 220px; gap: 8px; min-width: 140px; }
-  .topjob .bar { flex: 1; }
+  .topjob { align-items: center; display: flex; flex: 0 1 260px; gap: 8px; min-width: 140px; position: relative; }
+  .topjob .bar { flex: 1; min-width: 90px; }
+  /* stage chips float below the header (no layout shift while a job runs) */
+  .topjob .jobchips {
+    position: absolute; top: calc(100% + 8px); right: 0; z-index: 30;
+    background: var(--glass-2); border: 1px solid var(--line); border-radius: 9px; padding: 5px 7px;
+    -webkit-backdrop-filter: var(--blur-panel); backdrop-filter: var(--blur-panel);
+    box-shadow: var(--glass-highlight), var(--shadow-pop);
+  }
+  @media (max-width: 900px) { .topjob .jobchips { display: none; } }
 
   /* generic helpers */
   .muted { color: var(--text-mute); }

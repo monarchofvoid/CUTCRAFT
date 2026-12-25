@@ -127,6 +127,45 @@ export function msOf(px: number): number {
   return (px * 1000) / getS().pps;
 }
 
+/** Friendly stage pipeline for the job bar: backend stage string -> named steps with done/current state. */
+export function jobStageSteps(kind: string, stage: string): { label: string; state: "done" | "on" | "todo" }[] {
+  const has = (...names: string[]) => names.some((n) => (stage || "").toLowerCase().includes(n));
+  let defs: { label: string; match: string[] }[] = [];
+  if (kind === "analyze") {
+    defs = [
+      { label: "Intake", match: ["derive", "audio extraction", "starting"] },
+      { label: "Transcript", match: ["asr", "transcrib", "audio", "silence"] },
+      { label: "Scenes", match: ["scenes", "faces", "shots"] },
+      { label: "Colour & speakers", match: ["colour", "diar", "langid", "vlm", "ocr", "active_speaker", "language", "speaker", "shot captions", "text spotting"] },
+      { label: "Candidates", match: ["candidates", "sync"] },
+    ];
+  } else if (kind === "generate") {
+    defs = [
+      { label: "Candidates", match: ["candidates"] },
+      { label: "Story", match: ["story"] },
+      { label: "Assemble", match: ["assemble", "done"] },
+    ];
+  } else if (kind === "render") {
+    defs = [
+      { label: "Render", match: ["render", "encoding", "starting"] },
+      { label: "QC", match: ["qc", "done"] },
+    ];
+  } else if (kind === "revise") {
+    defs = [
+      { label: "Edit", match: ["revise", "starting"] },
+      { label: "QA", match: ["done"] },
+    ];
+  } else if (kind === "instruct") {
+    defs = [{ label: "Intent", match: ["interpret", "starting", "done"] }];
+  }
+  if (!defs.length) return [];
+  const idx = defs.findIndex((d) => has(...d.match));
+  return defs.map((d, i) => ({
+    label: d.label,
+    state: idx === -1 ? "todo" : i < idx ? "done" : i === idx ? "on" : "todo",
+  }));
+}
+
 /** Filmstrip tile times for a clip: one frame every `stepSec` of source (≥1s, capped ~40 tiles).
  * Tile i shows source time src_in + i*step — the endpoint buckets by whole seconds. */
 export function frameTiles(clip: any): { stepSec: number; timesMs: number[] } {

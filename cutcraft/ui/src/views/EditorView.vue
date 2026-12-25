@@ -2,7 +2,7 @@
   <div class="editor-shell h-full flex flex-col">
     <a href="#timeline" class="skip">Skip to timeline</a>
     <!-- Top bar -->
-    <header class="glass-bar h-11 flex flex-nowrap items-center gap-3 px-3 border-b border-line flex-shrink-0 z-10 overflow-hidden">
+    <header class="glass-bar h-11 flex flex-nowrap items-center gap-3 px-3 border-b border-line flex-shrink-0 z-40">
       <button class="brandbtn flex items-center gap-2 flex-shrink-0" @click="goHome" title="All projects">
         <CutCraftMark :size="22" />
         <span class="wordmark">CutCraft</span>
@@ -35,12 +35,15 @@
       </div>
       <button class="ghost sm px-2 drawer-toggle" title="Toggle library panel" aria-label="Toggle library panel" @click="toggleDrawer('left')"><PanelLeft :size="16" /></button>
       <button class="ghost sm px-2 drawer-toggle" title="Toggle inspector panel" aria-label="Toggle inspector panel" @click="toggleDrawer('right')"><PanelRight :size="16" /></button>
-      <button id="rPrev" class="ghost sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('preview')">Render preview</button>
-      <button id="rFinal" class="mark sm whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true">Export final MP4</button>
+      <button id="rPrev" class="ghost sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('preview')"><span class="sizer" aria-hidden="true">Render preview</span><span class="half top">Render preview</span><span class="half bot" aria-hidden="true">Render preview</span><span class="seamline"></span></button>
+      <button id="rFinal" class="mark sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true"><span class="sizer" aria-hidden="true">Export final MP4</span><span class="half top">Export final MP4</span><span class="half bot" aria-hidden="true">Export final MP4</span><span class="seamline"></span></button>
       <a v-if="renderUrl" id="dl" class="ghostbtn" :href="renderUrl" download>Download MP4</a>
       <div id="topjob" class="topjob" :hidden="!jobActive">
         <span id="topjobTxt">{{ jobStage }}{{ jobElapsedLabel }}</span>
         <div class="bar"><i id="topjobBar" :style="{ width: jobProgress + '%' }"></i></div>
+        <div v-if="jobSteps.length" class="jobchips" aria-hidden="true">
+          <span v-for="s in jobSteps" :key="s.label" class="jobchip" :class="s.state">{{ s.label }}</span>
+        </div>
       </div>
     </header>
 
@@ -70,6 +73,7 @@
       <section id="center" aria-label="Monitor" class="flex-1 flex flex-col min-w-0 min-h-0 bg-dark-0 text-dktx">
         <div id="viewbar" class="flex items-center gap-2 px-2 py-1.5 bg-dark-1 border-b border-dark-3 flex-shrink-0">
           <div class="seg flex" role="group" aria-label="Preview type">
+            <span class="seg-pill" aria-hidden="true" :style="{ left: segPill.left + 'px', width: segPill.width + 'px', opacity: segPill.opacity }"></span>
             <button id="vLive" class="ghost sm px-3" :class="{ 'on': S.view === 'live' }" @click="S.view = 'live'">Live preview</button>
             <button id="vRend" class="ghost sm px-3" :class="{ 'on': S.view === 'rendered' }" :disabled="!latestRender" @click="S.view = 'rendered'">Rendered preview</button>
           </div>
@@ -274,7 +278,7 @@ import { useStore } from '../store';
 import { apiSystem } from '../api';
 import { Player } from '../player';
 import { bus } from '../bus';
-import { fmtT as formatTime, toast, layoutPlan, placedAt, captionGroupsFor } from '../utils';
+import { fmtT as formatTime, toast, layoutPlan, placedAt, captionGroupsFor, jobStageSteps } from '../utils';
 import { Play, Pause, SkipBack, SkipForward, ChevronLeft, ChevronRight, Undo2, Redo2, PanelLeft, PanelRight, PanelLeftOpen, PanelRightOpen, Pencil, Volume2, Maximize, Frame } from '@lucide/vue';
 import { previewAudioUnlock, previewAudioSchedule, previewAudioStopAll, previewAudioSetVolume } from '../previewAudio';
 
@@ -356,6 +360,16 @@ const renderUrl = computed(() => {
 const jobActive = computed(() => !!S.job && ['render', 'analyze', 'generate', 'revise', 'instruct'].includes(S.job.kind));
 const jobStage = computed(() => S.job ? `${S.job.kind}: ${S.job.stage || 'queued'}` : '');
 const jobProgress = computed(() => S.job ? Math.round((S.job.progress || 0) * 100) : 0);
+const jobSteps = computed(() => (S.job ? jobStageSteps(S.job.kind || '', S.job.stage || '') : []));
+
+/* sliding pill for the Live/Rendered segment (Motion Lab 04) */
+const segPill = ref({ left: 0, width: 0, opacity: 0 });
+function placeSegPill() {
+  const btn = document.getElementById(S.view === 'live' ? 'vLive' : 'vRend') as HTMLElement | null;
+  if (!btn || !btn.offsetWidth) return;
+  segPill.value = { left: btn.offsetLeft, width: btn.offsetWidth, opacity: 1 };
+}
+watch(() => S.view, () => nextTick(placeSegPill));
 
 // Elapsed time on the current job (#12): long stages (ASR, colour, the LLM
 // story call) legitimately hold one fraction for minutes — say so instead of
@@ -1024,6 +1038,8 @@ onMounted(async () => {
   }
   refreshRelay();
   relayTimer = setInterval(refreshRelay, 2000);
+  placeSegPill();
+  addEventListener('resize', placeSegPill);
   // Resume tracking an unfinished job from before a refresh/navigation.
   try {
     const jobs: any[] = await S.getProjectJobs();
@@ -1034,6 +1050,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown);
+  removeEventListener('resize', placeSegPill);
   if (relayTimer) clearInterval(relayTimer);
   unsubTreatment?.();
   cancelAnimationFrame(rafId);
