@@ -23,9 +23,9 @@ Accept (plan): hand-written timeline renders correctly — covered by render/QC 
 | Task | Status | Evidence | Notes |
 |---|---|---|---|
 | P2.1 Provider interface + mock | done | `brain/providers/base.py`, `mock.py`; conformance tests | |
-| P2.2 Gemini/OpenRouter/Ollama adapters | in progress | this pass: presets over OpenAI-compat (both vendors expose it) | Key env: `GEMINI_API_KEY`/`OPENROUTER_API_KEY`, never logged |
+| P2.2 Gemini/OpenRouter/Ollama adapters | done | `test_gateway.py` preset tests; presets over OpenAI-compat (both vendors expose it) | Key env: `GEMINI_API_KEY`/`OPENROUTER_API_KEY`, never logged (asserted in tests) |
 | P2.3 Structured output validation + repair | done | `_chat` retries, `chat_structured` schema validation, intent-layer sanitising | ≤2–3 attempts then visible failure |
-| P2.4 Routing, usage ledger, fallback, cache | in progress | this pass: persisted daily ledger, fallback chain, hash cache | In-memory call log existed; persistence+fallback+cache added now |
+| P2.4 Routing, usage ledger, fallback, cache | done | `test_gateway.py`: quota + bad-JSON fallback, persisted ledger (`llm_usage.json`), hash cache (`CUTCRAFT_LLM_FALLBACK`/`CUTCRAFT_LLM_CACHE`) | Role routing existed (`model_for`); ledger/cache/fallback added |
 
 ## Phase 3 — footage understanding
 

@@ -66,7 +66,13 @@ class Settings:
     whisper_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_WHISPER_MODEL", ""))
     whisper_device: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_WHISPER_DEVICE", "auto"))
     whisper_gpu_index: int = field(default_factory=lambda: int(os.environ.get("CUTCRAFT_WHISPER_GPU", "0")))
-    llm_provider: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM", "auto"))  # auto|mock|openai_compat
+    llm_provider: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM", "auto"))  # auto|mock|openai_compat|ollama|gemini|openrouter
+    llm_fallback: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_FALLBACK", ""))  # comma list of provider names tried in order on failure
+    llm_cache: bool = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_CACHE", "1").strip().lower() in ("1", "true", "yes", "on"))  # input-hash response cache
+    gemini_api_key: str = field(default_factory=lambda: os.environ.get("GEMINI_API_KEY", ""))
+    gemini_model: str = field(default_factory=lambda: os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"))
+    openrouter_api_key: str = field(default_factory=lambda: os.environ.get("OPENROUTER_API_KEY", ""))
+    openrouter_model: str = field(default_factory=lambda: os.environ.get("OPENROUTER_MODEL", "openrouter/auto"))
     llm_base_url: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_URL", "http://127.0.0.1:11434/v1"))
     llm_model: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_MODEL", "qwen3:8b"))
     llm_director: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_LLM_DIRECTOR", ""))  # empty = use llm_model

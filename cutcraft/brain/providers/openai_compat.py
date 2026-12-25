@@ -3,8 +3,11 @@ The backend owns prompts, schema validation and retries (the browser never talks
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import threading
 import time
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -43,8 +46,12 @@ def image_url(ref: str | Path) -> str:
     return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 
 
+_ledger_lock = threading.Lock()
+
+
 class OpenAICompatProvider:
     def __init__(self, s: Settings, role: str = "director"):
+        self._settings = s
         self.base = (s.embed_base_url if role == "embed" and s.embed_base_url else s.llm_base_url).rstrip("/")
         self.role = role
         self.model = s.model_for(role)
@@ -71,11 +78,61 @@ class OpenAICompatProvider:
         else:  # servers that omit `usage`: record that tokens are a chars/4 estimate
             pt, ct, tt = max(0, prompt_chars // 4), max(0, completion_chars // 4), 0
             tt = pt + ct
-        self.calls.append({
+        rec = {
             "role": role, "model": self.model, "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
             "prompt_tokens": pt, "completion_tokens": ct, "total_tokens": tt, "estimated_tokens": not measured,
             "cost_usd": round(pt / 1e6 * self.price_in + ct / 1e6 * self.price_out, 6),
-        })
+        }
+        self.calls.append(rec)
+        self._ledger(rec)
+
+    def _ledger(self, rec: dict) -> None:
+        """Persist per-day/per-model aggregates (plan P2.4). Best-effort: a ledger
+        write must never break the model call it records. Keys/tokens only — never prompts."""
+        try:
+            path = self._settings.home / "llm_usage.json"
+            day = date.today().isoformat()
+            with _ledger_lock:
+                data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+                bucket = data.setdefault(day, {}).setdefault(rec["model"], {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0})
+                bucket["calls"] += 1
+                bucket["prompt_tokens"] += rec["prompt_tokens"]
+                bucket["completion_tokens"] += rec["completion_tokens"]
+                bucket["cost_usd"] = round(bucket["cost_usd"] + rec["cost_usd"], 6)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data), encoding="utf-8")
+                tmp.replace(path)
+        except Exception:  # noqa: BLE001 - ledger is bookkeeping, not correctness
+            pass
+
+    # ---------------------------------------------------------- response cache (input-hash)
+    def _cache_path(self, key_material: str) -> Path | None:
+        if not self._settings.llm_cache:
+            return None
+        digest = hashlib.sha256(key_material.encode("utf-8")).hexdigest()
+        return self._settings.home / "cache" / "llm" / f"{digest}.json"
+
+    def _cache_get(self, key_material: str) -> str | None:
+        p = self._cache_path(key_material)
+        if p is None or not p.exists():
+            return None
+        try:
+            return json.loads(p.read_text(encoding="utf-8")).get("content")
+        except Exception:  # noqa: BLE001 - a corrupt cache entry is a miss, not an error
+            return None
+
+    def _cache_put(self, key_material: str, content: str) -> None:
+        p = self._cache_path(key_material)
+        if p is None:
+            return
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"content": content}), encoding="utf-8")
+            tmp.replace(p)
+        except Exception:  # noqa: BLE001 - cache writes are best-effort
+            pass
 
     def reachable(self) -> bool:
         try:
@@ -84,6 +141,11 @@ class OpenAICompatProvider:
             return False
 
     def _chat(self, user: str, retries: int = 2, system: str = SYSTEM) -> dict:
+        cache_key = f"{self.model}\n{system}\n{user}"
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            self._log_call("chat", time.perf_counter(), None, prompt_chars=len(system) + len(user), completion_chars=len(cached))
+            return extract_json(cached)
         last = ""
         for attempt in range(retries + 1):
             msg = user if attempt == 0 else f"{user}\n\nYour previous reply was invalid ({last}). Reply with valid JSON only."
@@ -96,6 +158,8 @@ class OpenAICompatProvider:
                 j = r.json()
                 content = j["choices"][0]["message"]["content"]
                 self._log_call("chat", t0, r, prompt_chars=len(system) + len(msg), completion_chars=len(content or ""))
+                if attempt == 0 and content:
+                    self._cache_put(cache_key, content)
                 return extract_json(content)
             except Exception as e:  # noqa: BLE001
                 self._log_call("chat", t0, r if r.status_code < 400 else None, prompt_chars=len(system) + len(msg))
@@ -162,6 +226,11 @@ class OpenAICompatProvider:
         """Schema-constrained answer validated into `schema`. Asks for a strict json_schema response first and
         falls back to JSON mode when the server rejects that field."""
         rf: dict = {"type": "json_schema", "json_schema": {"name": getattr(schema, "__name__", "Answer"), "schema": schema.model_json_schema(), "strict": True}}
+        cache_key = f"{self.model}\nstructured\n{system}\n{user}\n{getattr(schema, '__name__', 'Answer')}"
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            self._log_call("structured", time.perf_counter(), None, prompt_chars=len(system) + len(user), completion_chars=len(cached))
+            return schema.model_validate(extract_json(cached))
         last = ""
         for attempt in range(3):
             msg = user if attempt == 0 else f"{user}\n\nYour previous reply was invalid ({last}). Reply with valid JSON only."
@@ -176,6 +245,8 @@ class OpenAICompatProvider:
             r.raise_for_status()
             content = r.json()["choices"][0]["message"]["content"]
             self._log_call("structured", t0, r, prompt_chars=p_chars, completion_chars=len(content or ""))
+            if attempt == 0 and content:
+                self._cache_put(cache_key, content)
             try:
                 return schema.model_validate(extract_json(content))
             except Exception as e:  # noqa: BLE001
