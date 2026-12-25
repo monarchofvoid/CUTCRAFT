@@ -40,16 +40,22 @@ def _is_kaggle() -> bool:
     return bool(os.environ.get("KAGGLE_KERNEL_RUN_TYPE")) or Path("/kaggle/working").exists()
 
 
+def _is_colab() -> bool:
+    return bool(os.environ.get("COLAB_RELEASE_TAG")) or Path("/content").exists()
+
+
 def _default_home() -> Path:
     if _is_kaggle():
         return Path("/kaggle/working/cutcraft_workspace")
+    if _is_colab():
+        return Path("/content/cutcraft_workspace")
     return Path(os.environ.get("CUTCRAFT_HOME", Path.cwd() / "workspace")).expanduser()
 
 
 @dataclass
 class Settings:
     home: Path = field(default_factory=_default_home)
-    runtime: str = field(default_factory=lambda: "kaggle" if _is_kaggle() else "local")
+    runtime: str = field(default_factory=lambda: "kaggle" if _is_kaggle() else "colab" if _is_colab() else "local")
     host: str = "127.0.0.1"  # local-only bind by default (plan section 14)
     port: int = 8787
     token: str = field(default_factory=lambda: os.environ.get("CUTCRAFT_TOKEN", ""))
@@ -98,6 +104,8 @@ def _import_dirs() -> list[Path]:
     dirs = [Path(p) for p in os.environ.get("CUTCRAFT_IMPORT_DIRS", "").split(os.pathsep) if p]
     if _is_kaggle():
         dirs.append(Path("/kaggle/input"))
+    elif _is_colab():
+        dirs.append(Path("/content"))
     else:
         dirs += [d for d in (Path.home() / "Videos", Path.home() / "Downloads") if d.exists()]
     return dirs

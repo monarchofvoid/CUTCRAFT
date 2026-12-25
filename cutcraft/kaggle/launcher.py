@@ -1,5 +1,8 @@
-"""Launch the whole studio from a Kaggle notebook cell. GPU 0 -> faster-whisper, GPU 1 -> local LLM (two T4s are NOT one 32 GB card).
-Kaggle is a notebook, not a host: the tunnel is for a working session, protected by a random token, and dies with the session."""
+"""Launch the whole studio from a Kaggle or Colab notebook cell.
+GPU 0 -> faster-whisper; the last GPU -> local LLM (Kaggle T4 x2 keeps them apart;
+Colab's single T4 shares one card — the job runner serialises heavy stages, so the
+models time-slice instead of co-residing). A notebook is not a host: the tunnel is
+for a working session, protected by a random token, and dies with the session."""
 from __future__ import annotations
 
 import os
@@ -12,6 +15,22 @@ import time
 from pathlib import Path
 
 import httpx
+
+
+def detect_gpus() -> int:
+    """GPU count via nvidia-smi (present on Kaggle and Colab); 0 when unavailable."""
+    try:
+        r = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=15)
+        n = sum(1 for line in r.stdout.splitlines() if line.strip().startswith("GPU "))
+        return n or 0
+    except Exception:
+        return 0
+
+
+def assign_gpus(count: int) -> tuple[int, int]:
+    """(whisper_gpu, ollama_gpu): whisper on 0, ollama on the last GPU (same card when only one)."""
+    count = max(1, count)
+    return 0, count - 1
 
 
 def start_ollama(model: str = "qwen3:8b", gpu: int = 1, timeout: int = 600) -> bool:
@@ -58,14 +77,31 @@ def start_tunnel(port: int) -> str | None:
 
 
 def launch(port: int = 8787, llm_model: str | None = "qwen3:8b", tunnel: bool = True, whisper_model: str = "large-v3") -> dict:
+    gpus = detect_gpus()
+    whisper_gpu, ollama_gpu = assign_gpus(gpus)
+    print(f"[cutcraft] GPUs detected: {gpus} (whisper on GPU {whisper_gpu}, ollama on GPU {ollama_gpu})")
     os.environ.setdefault("CUTCRAFT_WHISPER_MODEL", whisper_model)
-    os.environ["CUTCRAFT_WHISPER_GPU"] = "0"
+    os.environ["CUTCRAFT_WHISPER_GPU"] = str(whisper_gpu)
+    if gpus:
+        os.environ.setdefault("CUTCRAFT_WHISPER_DEVICE", "cuda")
     token = os.environ.get("CUTCRAFT_TOKEN") or secrets.token_urlsafe(18)
     os.environ["CUTCRAFT_TOKEN"] = token
+    llm_ready = False
     if llm_model:
         os.environ["CUTCRAFT_LLM_MODEL"] = llm_model
-        if start_ollama(llm_model):
+        llm_ready = start_ollama(llm_model, gpu=ollama_gpu)
+        if llm_ready:
             os.environ["CUTCRAFT_LLM"] = "openai_compat"
+    if not llm_ready and (os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENROUTER_API_KEY")):
+        # Cloud preset (Phase 2 gateway): the notebook may set CUTCRAFT_LLM=
+        # gemini|openrouter itself; only fill the gap when it did not choose.
+        os.environ.setdefault("CUTCRAFT_LLM", "gemini" if os.environ.get("GEMINI_API_KEY") else "openrouter")
+        print("[cutcraft] using cloud LLM provider from environment keys")
+    # The studio needs the built UI (ui/dist); the source entry cannot run as-is.
+    ui_dir = Path(__file__).resolve().parent.parent / "ui"
+    if not (ui_dir / "dist" / "index.html").exists():
+        print("[cutcraft] WARNING: ui/dist is missing — build the UI first "
+              "(cd cutcraft/ui && npm ci && npm run build), or the studio page will not load.")
     from ..api.app import create_app
     from ..config import Settings, set_settings
 
