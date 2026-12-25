@@ -20,10 +20,10 @@ demo 05 (the approved filmstrip timeline). Demos 01–04 use no imagery at all (
 
 | # | Piece | Tech | Intended home | Notes |
 |---|---|---|---|---|
-| 01 | **The Splice** (startup) | Three.js | App boot splash | 2.8s cinematic: slabs glide in along the bench rail, blades converge, yellow tape snaps the seam (flash + sparks + light spike), wordmark staggers. Click/Esc/Skip to finish instantly; Replay restarts. Optional synthesized splice click/swoosh (Sound toggle, off by default, WebAudio). |
-| 02 | **The Ribbon** (loading) | Three.js | App/job loading | Filmstrip of real frames streams through splice-gate rollers; mark turns above; segment blocks sweep cyan→yellow. Deliberately indeterminate — no fake percentages. |
-| 03 | **The Bench** (hero mark) | Three.js | Empty states / about | Extruded mark on a dark disc: slow turn, warm light sweep, film dust, contact shadow, pointer parallax. |
-| 04 | **Press & Render** (micro) | DOM/CSS/JS | Buttons, segmented controls, render progress, toasts | Splice-burst press feedback (ring + splitting chevrons), spring pill, simulated render with honest cancel, check-draw completion. |
+| 01 | **Assembly** (startup, v2) | Three.js (orthographic) | App boot splash | Stop-motion assembly: tape slides in first, each blade lands with a ripple + tick, a playhead scrubs across the finished mark, wordmark staggers. 2.6s; click/Esc/Skip; optional synthesized ticks (Sound toggle, off by default). No imagery. |
+| 02 | **The Gate** (loading, v2) | Three.js | App/job loading | Geometric sprocket ribbon (generated texture, zero photos) through splice-gate rollers; mini timeline scrubs ping-pong while named stages (Intake→Cut→Sound→Graphics→QA) light cyan→yellow. Indeterminate by design. |
+| 03 | **Technical Drawing** (hero, v2) | Three.js | Empty states / about | Exploded view breathing along real assembly axes with dashed guide lines, on a rotary turntable with engraved ticks; light sweep, dust, contact shadow, pointer parallax, parts legend. |
+| 04 | **Seam Press & Pipeline** (micro, v2) | DOM/CSS/JS | Buttons, segmented controls, render progress, toasts | Button halves part along the tape diagonal on press (seam flashes, springs shut); spring pill; staged render simulation with named stages, honest cancel stamp, QC PASSED stamp + check-draw + toast. |
 | 05 | **Filmstrip Timeline** | DOM | Timeline clip thumbnails | Premiere-style: consecutive real frames tiled per clip, scaling with zoom (5–42 px/s), waveform + caption tracks, scrubbing ruler, playing playhead with follow-scroll. |
 
 ## Brand & motion rules applied
