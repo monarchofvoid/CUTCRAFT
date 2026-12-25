@@ -641,7 +641,8 @@ bus.on('plan', () => {
 .track { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
 .tlabel { flex-shrink: 0; display: flex; align-items: center; padding: 0 8px; font-size: 11px; color: var(--text-mute); background: var(--bg-1); border-right: 1px solid var(--line); overflow: hidden; white-space: nowrap; }
 .lane { position: relative; flex-shrink: 0; }
-.tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line-strong); font-size: 10px; color: var(--text-mute); padding-left: 4px; font-style: normal; }
+.tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line-strong); font-size: 11px; color: var(--text-mute); padding-left: 4px; font-style: normal; }
+.tick:first-child b { margin-left: 3px; }
 .it { position: absolute; top: 2px; bottom: 2px; border-radius: var(--r-clip); background: var(--clip-video); color: var(--text); font-size: 11px; overflow: hidden; cursor: pointer; }
 .it.sel { outline: 2px solid var(--you); }
 .it .txt { display: block; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -655,7 +656,7 @@ bus.on('plan', () => {
 .it.ov { background: var(--clip-title); }
 .tl-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 120px; color: var(--text-mute); font-size: 13px; }
 .markbracket { position: absolute; bottom: 2px; height: 12px; border: 2px solid var(--you); border-bottom: none; border-radius: 6px 6px 0 0; pointer-events: none; }
-.markbracket > span { position: absolute; top: -15px; left: -2px; font-size: 9px; font-weight: 700; color: var(--you); line-height: 1; }
+.markbracket > span { position: absolute; top: -15px; left: -2px; font-size: 10px; font-weight: 700; color: var(--you); line-height: 1; }
 .markbracket.draft { border-style: dashed; opacity: 0.85; }
 .markbracket.stale { border-color: var(--danger); border-style: dashed; opacity: 0.75; }
 .markbracket.stale > span { color: var(--danger); }

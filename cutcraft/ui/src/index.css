@@ -123,7 +123,7 @@
   /* staged job chips (Motion Lab 04, bound to real backend stages) */
   .jobchips { display: flex; gap: 4px; flex-wrap: wrap; }
   .jobchip {
-    font-family: var(--font-mono); font-size: 10px; padding: 2px 7px; border-radius: 999px;
+    font-family: var(--font-mono); font-size: 11px; padding: 2px 7px; border-radius: 999px;
     border: 1px solid var(--line); color: var(--text-mute); white-space: nowrap;
     transition: color var(--dur-fast), border-color var(--dur-fast), background var(--dur-fast);
   }
@@ -453,6 +453,7 @@
    Compact top bar, stage-first, bottom tab bar, panels as bottom sheets.
    Desktop/tablet (>=720px) are untouched by everything in this block. */
 .tb-mobile { display: none; }
+.mplabel { display: none; }
 /* desktop/tablet: wrapper is transparent — header children lay out exactly as before */
 .tb-desktop { display: contents; }
 .mobile-close { display: none !important; }
@@ -502,6 +503,8 @@
   #timeline { height: min(262px, 34dvh) !important; }
   #timeline .track.video { height: 66px !important; }
   #transport { flex-wrap: nowrap; }
+  .ticon-lbl { flex-direction: column; gap: 1px; padding-top: 4px; padding-bottom: 4px; }
+  .mplabel { display: block; font-size: 10px; line-height: 1; font-weight: 600; }
 
   .mobile-tabbar {
     display: flex; flex-shrink: 0; align-items: stretch;

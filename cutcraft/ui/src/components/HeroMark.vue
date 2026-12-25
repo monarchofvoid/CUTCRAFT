@@ -37,9 +37,9 @@ withDefaults(defineProps<{ size?: number }>(), { size: 88 });
 .hero-mark .p-tape { animation: explodeTape 7s ease-in-out infinite alternate; }
 .hero-mark .p-bot { animation: explodeBot 7s ease-in-out infinite alternate; }
 .hero-mark .guide { animation: guidePulse 7s ease-in-out infinite alternate; }
-@keyframes explodeTop { from { transform: translate(1.2px, -1.2px); } to { transform: translate(-3.4px, -5px); } }
-@keyframes explodeTape { from { transform: translate(1.6px, 1.6px); } to { transform: translate(-5px, 5px); } }
-@keyframes explodeBot { from { transform: translate(-1.2px, 1.2px); } to { transform: translate(3.4px, 5px); } }
+@keyframes explodeTop { from { transform: translate(2.6px, -2.6px); } to { transform: translate(-7px, -10px); } }
+@keyframes explodeTape { from { transform: translate(3.4px, 3.4px); } to { transform: translate(-10px, 10px); } }
+@keyframes explodeBot { from { transform: translate(-2.6px, 2.6px); } to { transform: translate(7px, 10px); } }
 @keyframes guidePulse { from { opacity: 0.12; } to { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) {
   .hero-mark .p-top, .hero-mark .p-tape, .hero-mark .p-bot, .hero-mark .guide, .hero-shadow { animation: none; }

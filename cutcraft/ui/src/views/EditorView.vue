@@ -9,7 +9,7 @@
         <span class="tb-name">{{ S.project?.name || 'Project' }}</span>
         <button class="ghost sm iconbtn" :disabled="!canUndo || S.isBusy" aria-label="Undo" @click="store.undo()"><Undo2 :size="16" /></button>
         <button class="ghost sm iconbtn" :disabled="!canRedo || S.isBusy" aria-label="Redo" @click="store.redo()"><Redo2 :size="16" /></button>
-        <button class="mark sm seam-btn flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true"><span class="sizer" aria-hidden="true">Export</span><span class="half top">Export</span><span class="half bot" aria-hidden="true">Export</span><span class="seamline"></span></button>
+        <button class="mark sm seam-btn flex-shrink-0" :disabled="!S.project || S.isBusy || !placedClips.length" title="Export needs a timeline with clips" @click="showExport = true"><span class="sizer" aria-hidden="true">Export</span><span class="half top">Export</span><span class="half bot" aria-hidden="true">Export</span><span class="seamline"></span></button>
       </div>
       <div class="tb-desktop">
       <button class="brandbtn flex items-center gap-2 flex-shrink-0" @click="goHome" title="All projects">
@@ -24,7 +24,7 @@
         </button>
         <input v-else id="projNameEdit" v-model="renameDraft" type="text" maxlength="80" class="input text-sm w-56" aria-label="Project name"
           @keydown.enter="saveRename" @keydown.esc="editingName = false" @blur="saveRename" />
-        <span id="saved" class="small muted whitespace-nowrap hidden xl:block" aria-live="polite">{{ savedStatus }}</span>
+        <span id="saved" class="small muted whitespace-nowrap hidden min-[1440px]:block" aria-live="polite">{{ savedStatus }}</span>
         <div class="flex items-center gap-1 flex-shrink-0">
           <button id="undoBtn" class="ghost sm px-2" title="Undo (Ctrl+Z)" aria-label="Undo" :disabled="!canUndo || S.isBusy" @click="store.undo()"><Undo2 :size="15" /></button>
           <button id="redoBtn" class="ghost sm px-2" title="Redo (Ctrl+Y)" aria-label="Redo" :disabled="!canRedo || S.isBusy" @click="store.redo()"><Redo2 :size="15" /></button>
@@ -44,8 +44,8 @@
       </div>
       <button class="ghost sm px-2 drawer-toggle" title="Toggle library panel" aria-label="Toggle library panel" @click="toggleDrawer('left')"><PanelLeft :size="16" /></button>
       <button class="ghost sm px-2 drawer-toggle" title="Toggle inspector panel" aria-label="Toggle inspector panel" @click="toggleDrawer('right')"><PanelRight :size="16" /></button>
-      <button id="rPrev" class="ghost sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="startRender('preview')"><span class="sizer" aria-hidden="true">Render preview</span><span class="half top">Render preview</span><span class="half bot" aria-hidden="true">Render preview</span><span class="seamline"></span></button>
-      <button id="rFinal" class="mark sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy" @click="showExport = true"><span class="sizer" aria-hidden="true">Export final MP4</span><span class="half top">Export final MP4</span><span class="half bot" aria-hidden="true">Export final MP4</span><span class="seamline"></span></button>
+      <button id="rPrev" class="ghost sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy || !placedClips.length" title="Render needs a timeline with clips" @click="startRender('preview')"><span class="sizer" aria-hidden="true">Render preview</span><span class="half top">Render preview</span><span class="half bot" aria-hidden="true">Render preview</span><span class="seamline"></span></button>
+      <button id="rFinal" class="mark sm seam-btn whitespace-nowrap flex-shrink-0" :disabled="!S.project || S.isBusy || !placedClips.length" title="Export needs a timeline with clips" @click="showExport = true"><span class="sizer" aria-hidden="true">Export final MP4</span><span class="half top">Export final MP4</span><span class="half bot" aria-hidden="true">Export final MP4</span><span class="seamline"></span></button>
       <a v-if="renderUrl" id="dl" class="ghostbtn" :href="renderUrl" download>Download MP4</a>
       <div id="topjob" class="topjob" :hidden="!jobActive">
         <span id="topjobTxt">{{ jobStage }}{{ jobElapsedLabel }}</span>
@@ -105,10 +105,10 @@
             <div id="ovLayer" class="absolute inset-0 z-10" aria-hidden="true"></div>
             <div v-if="showSafe" class="absolute inset-0 z-20 pointer-events-none" aria-hidden="true">
               <div class="absolute rounded-sm" style="inset: 5%; border: 1px dashed rgba(245,197,66,0.85)">
-                <span style="position: absolute; top: 2px; left: 4px; font-size: 9px; font-weight: 700; color: #f5c542; text-shadow: 0 1px 3px rgba(0,0,0,0.8)">TITLE SAFE</span>
+                <span style="position: absolute; top: 2px; left: 4px; font-size: 10px; font-weight: 700; color: #f5c542; text-shadow: 0 1px 3px rgba(0,0,0,0.8)">TITLE SAFE</span>
               </div>
               <div class="absolute rounded-sm" style="inset: 10%; border: 1px solid rgba(255,255,255,0.4)">
-                <span style="position: absolute; top: 2px; left: 4px; font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.75); text-shadow: 0 1px 3px rgba(0,0,0,0.8)">ACTION SAFE</span>
+                <span style="position: absolute; top: 2px; left: 4px; font-size: 10px; font-weight: 700; color: rgba(255,255,255,0.75); text-shadow: 0 1px 3px rgba(0,0,0,0.8)">ACTION SAFE</span>
               </div>
             </div>
             <div v-if="!S.loadingProject && !S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute px-6 text-center">
@@ -120,19 +120,19 @@
           </div>
         </div>
         <div id="transport" class="flex flex-wrap items-center gap-2 px-2 py-1.5 bg-dark-1 flex-shrink-0">
-          <button id="tStart" class="ghost sm px-2" title="Go to start (Home)" aria-label="Go to start" @click="Player.seek(0)"><SkipBack :size="16" /></button>
-          <button id="tBack" class="ghost sm px-2" title="Back one frame" aria-label="Back one frame" @click="Player.seek(Player.t - 1000 / 30)"><ChevronLeft :size="16" /></button>
-          <button id="tPlay" class="play px-4 flex items-center gap-1.5" title="Play / pause (Space)" :aria-label="Player.playing ? 'Pause' : 'Play'" @click="togglePlay()"><component :is="Player.playing ? Pause : Play" :size="16" />{{ Player.playing ? 'Pause' : 'Play' }}</button>
-          <button id="tFwd" class="ghost sm px-2" title="Forward one frame" aria-label="Forward one frame" @click="Player.seek(Player.t + 1000 / 30)"><ChevronRight :size="16" /></button>
-          <button id="tEnd" class="ghost sm px-2" title="Go to end" aria-label="Go to end" @click="Player.seek(Player.total)"><SkipForward :size="16" /></button>
+          <button id="tStart" class="ghost sm px-2" title="Go to start (Home)" aria-label="Go to start" :disabled="Player.total <= 0" @click="Player.seek(0)"><SkipBack :size="16" /></button>
+          <button id="tBack" class="ghost sm px-2" title="Back one frame" aria-label="Back one frame" :disabled="Player.total <= 0" @click="Player.seek(Player.t - 1000 / 30)"><ChevronLeft :size="16" /></button>
+          <button id="tPlay" class="play px-4 flex items-center gap-1.5" title="Play / pause (Space)" :disabled="Player.total <= 0" :aria-label="Player.playing ? 'Pause' : 'Play'" @click="togglePlay()"><component :is="Player.playing ? Pause : Play" :size="16" />{{ Player.playing ? 'Pause' : 'Play' }}</button>
+          <button id="tFwd" class="ghost sm px-2" title="Forward one frame" aria-label="Forward one frame" :disabled="Player.total <= 0" @click="Player.seek(Player.t + 1000 / 30)"><ChevronRight :size="16" /></button>
+          <button id="tEnd" class="ghost sm px-2" title="Go to end" aria-label="Go to end" :disabled="Player.total <= 0" @click="Player.seek(Player.total)"><SkipForward :size="16" /></button>
           <span class="tc mono text-xs whitespace-nowrap"><b id="tcNow" class="text-ink">{{ formatTime(Player.t) }}</b> / <span id="tcTotal">{{ formatTime(Player.total) }}</span></span>
           <span class="flex items-center gap-1 ml-auto">
             <span class="volwrap flex items-center gap-1">
               <Volume2 :size="15" aria-hidden="true" />
               <input id="tVol" type="range" min="0" max="1" step="0.05" :value="Player.volume" aria-label="Preview volume" title="Preview volume" class="w-20" @input="onVolumeInput" />
             </span>
-            <button id="tSafe" class="ghost sm px-2" :class="{ on: showSafe }" title="Safe-area guides" aria-label="Toggle safe-area guides" :aria-pressed="showSafe" @click="showSafe = !showSafe"><Frame :size="15" /></button>
-            <button id="tFull" class="ghost sm px-2" title="Fullscreen stage" aria-label="Fullscreen stage" @click="toggleFullscreen"><Maximize :size="15" /></button>
+            <button id="tSafe" class="ghost sm px-2 ticon-lbl" :class="{ on: showSafe }" title="Safe-area guides" aria-label="Toggle safe-area guides" :aria-pressed="showSafe" @click="showSafe = !showSafe"><Frame :size="15" /><span class="mplabel">Safe</span></button>
+            <button id="tFull" class="ghost sm px-2 ticon-lbl" title="Fullscreen stage" aria-label="Fullscreen stage" @click="toggleFullscreen"><Maximize :size="15" /><span class="mplabel">Full</span></button>
           </span>
         </div>
       </section>

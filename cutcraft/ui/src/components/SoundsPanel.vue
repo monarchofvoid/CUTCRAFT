@@ -4,6 +4,7 @@
 
     <div class="mb-4">
       <label class="text-xs block mb-1">Music bed</label>
+      <div v-if="!musicAssets.length" class="text-xs mb-1" style="color: var(--text-mute)">Upload audio below first — then set it as the bed.</div>
       <div class="flex gap-2">
         <select v-model="musicId" class="input text-xs flex-1" aria-label="Music asset">
           <option value="">No music</option>

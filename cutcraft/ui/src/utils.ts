@@ -89,10 +89,14 @@ export function toast(msg: string, err = false) {
   t.className = err ? 'err' : '';
   t.style.display = 'block';
   clearTimeout((t as any).timer);
-  (t as any).timer = setTimeout(() => (t.style.display = 'none'), err ? 7000 : 2400);
+  (t as any).timer = setTimeout(() => { t.style.display = 'none'; t.textContent = ''; }, err ? 7000 : 2400);
 }
 
 export function timeAtPointer(e: { clientX: number }): number {
+  // Measure from the ruler lane itself so the responsive label gutter (60px on
+  // phones, 98px otherwise) can never skew seeks — a hard-coded 98 was wrong <720px.
+  const lane = document.querySelector('.track.ruler .lane');
+  if (lane) return msOf(e.clientX - lane.getBoundingClientRect().left);
   const r = document.getElementById('tlInner')!.getBoundingClientRect();
   return msOf(e.clientX - r.left - 98);
 }
