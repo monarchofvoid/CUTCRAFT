@@ -50,6 +50,7 @@
             v-for="project in visibleProjects"
             :key="project.id"
             :project="project"
+            :dup-name="dupNames.has(project.name)"
             @open="openProject"
             @duplicate="duplicateProject"
             @rename="renameProjectAction"
@@ -108,6 +109,13 @@ const importing = ref(false);
 const showCreate = ref(false);
 const newName = ref('Untitled project');
 const creating = ref(false);
+
+/* Names shared by >1 project get a time-stamped meta line on their cards (U7). */
+const dupNames = computed(() => {
+  const counts = new Map<string, number>();
+  for (const p of S.projects as any[]) counts.set(p.name, (counts.get(p.name) || 0) + 1);
+  return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([name]) => name));
+});
 
 const filtered = computed(() => {
   let list = [...S.projects];

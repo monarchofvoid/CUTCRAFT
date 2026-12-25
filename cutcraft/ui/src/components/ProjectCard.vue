@@ -2,8 +2,9 @@
   <article class="glass-card project-card rounded-[10px] border border-line overflow-hidden flex flex-col cursor-pointer" @click="onCardClick">
     <div class="poster relative aspect-video overflow-hidden" style="background: var(--glass-inset)">
       <img v-if="thumbSrc" :src="thumbSrc" :alt="project.name" class="absolute inset-0 w-full h-full object-cover poster-img" loading="lazy" />
-      <div v-else class="absolute inset-0 flex items-center justify-center poster-fallback">
-        <CutCraftMark :size="34" mono />
+      <div v-else class="absolute inset-0 flex flex-col items-center justify-center gap-2 poster-fallback">
+        <CutCraftMark :size="36" mono />
+        <span class="text-[11px]" style="color: var(--text-mute)">No preview yet</span>
       </div>
       <div class="poster-scrim"></div>
       <span v-if="project.status === 'exported'" class="chip ok absolute top-2 left-2 z-10">Exported</span>
@@ -30,16 +31,14 @@
       <template v-else>
         <div class="font-medium text-sm truncate" :title="project.name">{{ project.name }}</div>
         <div class="text-xs flex justify-between gap-2" style="color: var(--text-mute)">
-          <span>{{ fmtDate(project.updated || project.created) }}</span>
+          <span>{{ dupName ? fmtDateTime(project.updated || project.created) : fmtDate(project.updated || project.created) }}</span>
           <span>{{ project.footage || 0 }} footage · {{ project.clips || 0 }} clip{{ project.clips !== 1 ? 's' : '' }}</span>
         </div>
-        <div class="flex gap-2 mt-auto pt-1">
+        <div class="flex gap-2 mt-auto pt-1 items-center">
           <button class="mark sm flex-1" @click.stop="emit('open', project)">Open</button>
           <button class="ghost sm flex-1" @click.stop="emit('duplicate', project)">Duplicate</button>
-        </div>
-        <div class="flex gap-2">
-          <button class="ghost sm flex-1" @click.stop="startRename">Rename</button>
-          <button class="ghost sm danger flex-1" @click.stop="armed = true">Delete</button>
+          <button class="ghost sm iconact" title="Rename" aria-label="Rename project" @click.stop="startRename"><Pencil :size="14" /></button>
+          <button class="ghost sm danger iconact" title="Delete" aria-label="Delete project" @click.stop="armed = true"><Trash2 :size="14" /></button>
         </div>
       </template>
     </div>
@@ -48,9 +47,10 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { Pencil, Trash2 } from '@lucide/vue';
 import CutCraftMark from './brand/CutCraftMark.vue';
 
-const props = defineProps<{ project: any }>();
+const props = withDefaults(defineProps<{ project: any; dupName?: boolean }>(), { dupName: false });
 const emit = defineEmits<{
   open: [project: any];
   duplicate: [project: any];
@@ -95,6 +95,11 @@ function fmtDate(ts: number | null | undefined) {
   if (!ts) return '';
   return new Date(ts * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', year: '2-digit' });
 }
+function fmtDateTime(ts: number | null | undefined) {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
 </script>
 
 <style scoped>
@@ -104,4 +109,6 @@ function fmtDate(ts: number | null | undefined) {
 .project-card:hover .poster-img { transform: scale(1.04); }
 .poster-fallback { background: linear-gradient(135deg, var(--bg-3), var(--bg-2)); color: var(--text-faint); opacity: 0.9; }
 .poster-scrim { position: absolute; inset: auto 0 0 0; height: 45%; background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent); pointer-events: none; }
+.iconact { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+@media (pointer: coarse) { .iconact { width: 40px; height: 40px; } }
 </style>

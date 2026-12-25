@@ -19,9 +19,8 @@
         </div>
       </div>
       <div v-if="!placed.length" class="tl-empty">
-        <b>The timeline is empty</b>
-        <span v-if="hasFootage">Your footage is ready. Generate a first draft on the Story tab, drag a moment here, or drop footage onto the timeline.</span>
-        <span v-else>Add footage on the Media tab, then generate a first draft on the Story tab.</span>
+        <span v-if="hasFootage">Drop a moment here, or generate a draft in Story →</span>
+        <span v-else>Add footage in Media to begin →</span>
       </div>
       <template v-else>
         <div class="track video" :style="{ height: TL.H.video + 'px' }">

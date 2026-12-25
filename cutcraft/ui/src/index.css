@@ -502,6 +502,9 @@
   #timeline .glass-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #timeline .glass-bar::-webkit-scrollbar { display: none; }
   #timeline { height: min(262px, 34dvh) !important; }
+  .home-tools { flex: 1 1 220px; }
+  .home-tools #homeSearch { flex: 1; min-width: 0; width: auto; }
+  .home-actions { margin-left: auto; }
   #timeline .track.video { height: 66px !important; }
   #transport { flex-wrap: nowrap; }
   .ticon-lbl { flex-direction: column; gap: 1px; padding-top: 4px; padding-bottom: 4px; }
