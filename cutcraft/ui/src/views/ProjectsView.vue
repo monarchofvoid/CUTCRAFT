@@ -61,6 +61,7 @@
           <button class="ghost sm" @click="showMore">Show more</button>
         </div>
         <div v-if="filtered.length === 0 && projects.length === 0" class="empty p-8 text-center mt-4">
+          <div class="flex justify-center mb-4"><HeroMark :size="96" /></div>
           <p style="color: var(--text-mute)">No projects yet. Create one and add your footage.</p>
           <button class="mark sm mt-4" @click="openCreate">Create project</button>
         </div>
@@ -93,6 +94,7 @@ import { useStore } from '../store';
 import { toast } from '../utils';
 import CutCraftMark from '../components/brand/CutCraftMark.vue';
 import ProjectCard from '../components/ProjectCard.vue';
+import HeroMark from '../components/HeroMark.vue';
 
 const store = useStore();
 const S = store;

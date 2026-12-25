@@ -101,6 +101,7 @@
               </div>
             </div>
             <div v-if="!S.loadingProject && !S.pd?.plan?.clips?.length" id="stageEmpty" class="absolute inset-0 flex flex-col items-center justify-center text-mute px-6 text-center">
+              <HeroMark :size="72" class="mb-4 opacity-80" />
               <span class="text-lg font-medium">The timeline is empty</span>
               <span v-if="hasFootage" class="small mt-2">Your footage is ready — generate a first draft on Story, drag a moment here, or drop footage onto the timeline. Output is {{ stageAspectLabel }} unless you change it in Style.</span>
               <span v-else class="small mt-2">Add footage on the Media tab, then generate a first draft on the Story tab. Output is {{ stageAspectLabel }} unless you change it in Style.</span>
@@ -300,6 +301,7 @@ import TreatmentPanel from '../components/TreatmentPanel.vue';
 import VersionsPanel from '../components/VersionsPanel.vue';
 import TimelineCanvas from '../components/TimelineCanvas.vue';
 import LoadingRibbon from '../components/LoadingRibbon.vue';
+import HeroMark from '../components/HeroMark.vue';
 import DirectView from './DirectView.vue';
 import QueueView from './QueueView.vue';
 
