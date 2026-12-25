@@ -74,8 +74,8 @@ onUnmounted(() => {
     repeating-linear-gradient(90deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 32px);
 }
 .boot.done { opacity: 0; pointer-events: none; }
-.boot-markwrap { position: relative; width: 112px; height: 112px; }
-.boot-mark { filter: drop-shadow(0.12em 0.16em 0 rgba(0,0,0,0.4)); overflow: visible; }
+.boot-markwrap { position: relative; width: min(112px, 34vw); height: min(112px, 34vw); }
+.boot-mark { width: 100%; height: 100%; filter: drop-shadow(0.12em 0.16em 0 rgba(0,0,0,0.4)); overflow: visible; }
 .boot-mark .blade { fill: var(--text); }
 .boot-mark .tape { fill: var(--you); }
 .boot.instant .piece, .boot.instant .ripple, .boot.instant .sweep, .boot.instant .boot-word span, .boot.instant .boot-tag { animation: none !important; opacity: 1 !important; transform: none !important; }

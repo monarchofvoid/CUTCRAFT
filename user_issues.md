@@ -210,6 +210,45 @@ because that's what makes it worth fixing.
 - Mobile: tab bar opens Media/Direct sheets, X and scrim close (scrim strip), 56px tab targets, toolbar scrolls horizontally; tablet drawers work.
 - No horizontal page overflow at 320/390/768/1280/2560; focus outlines visible (yellow, 1.6px).
 
+## Per-screen verification pass (2026-12-25, second round)
+
+Row-by-row matrix re-audit at 7 device profiles (TV 2560×1440, laptop 1440×900,
+laptop 1280×800, tablet portrait 768×1024, tablet landscape 1024×768, phone
+390×844, phone-small 360×740): splash, Projects, editor, panels/sheets, export
+dialog captured per size; DOM metrics measured (header height, stage/transport/
+timeline sizes, overflow). Previous pass had only sampled phone/tablet/TV editor
++ desktop — this pass separated every screen class.
+
+| Screen | Header | Stage | Transport | Overflow | Verdict |
+|---|---|---|---|---|---|
+| TV 2560 | 44px single row ✓ | 565×1005 ✓ | 44px ✓ | none ✓ | Excellent (unchanged from praised state) |
+| Laptop 1440 | 44px ✓ | 262×465 (panels open) ✓ | 44px ✓ | none ✓ | Good |
+| Laptop 1280 | 44px ✓ | 205×365 (was 183×325) | 44px single row (was wrapped 84px) | none ✓ | Fixed this pass (U26) |
+| Tablet 768P | 44px ✓ drawers | 331×589 ✓ | 44px ✓ | none ✓ | Good |
+| Tablet 1024L | 44px ✓ drawers | 187×333 (drawer mode, stage small when both panels closed→open) | 44px ✓ | **was +27px, fixed** (U25) | Good after fix |
+| Phone 390 | 48px mobile bar ✓ | 204×362 (was 160×284) | 64px one row ✓ | none ✓ | Proper app shell; stage still modest (U27) |
+| Phone 360 | ✓ | ✓ | ✓ | none ✓ | Passes |
+
+### U25. Horizontal overflow at exactly 1024px (tablet landscape) — found + fixed this pass
+- Header content (sys chips + Download MP4) exceeded 1024px width → page scroll-width 1051px.
+- Fix: sys chips + Download link + volume slider hide ≤1320px (secondary controls yield before wrapping/overflowing). Verified scrollW == innerW at 1024 after fix.
+
+### U26. Transport wrapped to two rows at 1280px, starving the stage — found + fixed this pass
+- Transport height 84px at 1280 (volume row wrapped), stage shrank to 183×325.
+- Fix: volume group hides ≤1320px → transport single row (44px), stage recovers to 205×365.
+- Tradeoff: volume slider unavailable at ≤1320px (system volume instead); returns at wider sizes.
+
+### U27. Phone preview still height-starved by fixed chrome — improved, partially open
+- Timeline was capped 300px/38dvh + 66px video track would help; applied 262px/34dvh + 66px video track + nowrap transport: stage grew 160→204px wide.
+- Remaining: portrait stage on a tall phone is still ~52% of width; CapCut-class apps give preview ~55–60% of height. Next lever if pursued: collapsible timeline (drag handle exists via #splitter — verify it works on touch) or auto-collapsing caption/sound tracks on phones.
+
+### Confirmed per screen this pass
+- Splash: renders at phone (mark scaled to 34vw) and desktop; auto-dismiss + skip verified.
+- Phone: tab bar opens Media/Direct sheets, scrim-strip close works, X close works, 56px tab targets.
+- Tablet: side drawers open/close at 768 and 1024; no overflow after U25 fix.
+- Laptop/TV: Direct tab + Export dialog open correctly; job chips float without layout shift.
+- Projects: 1-col phone (real thumbnails, Exported chip), 2-col tablet, 4-col laptop, 5-col TV.
+
 ## Suggested fix order for the next pass
 
 1. U1 (empty-project dead controls) — highest first-impression value, small precise fix.

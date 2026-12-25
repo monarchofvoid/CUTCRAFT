@@ -418,6 +418,12 @@
   }
 }
 
+/* <=1320px: header/transport lose secondary controls before they wrap or overflow */
+@media (max-width: 1320px) {
+  #sys, #dl { display: none !important; }
+  #transport .volwrap { display: none; }
+}
+
 /* touch-first sizing: bigger targets on coarse pointers (phones/tablets) */
 @media (pointer: coarse) {
   button { min-height: 40px; }
@@ -493,7 +499,9 @@
   #tPlay.play { min-width: 64px; min-height: 48px; font-size: 15px; }
   #timeline .glass-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #timeline .glass-bar::-webkit-scrollbar { display: none; }
-  #timeline { height: min(300px, 38dvh) !important; }
+  #timeline { height: min(262px, 34dvh) !important; }
+  #timeline .track.video { height: 66px !important; }
+  #transport { flex-wrap: nowrap; }
 
   .mobile-tabbar {
     display: flex; flex-shrink: 0; align-items: stretch;
