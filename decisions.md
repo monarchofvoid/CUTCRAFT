@@ -40,3 +40,10 @@ before moving on. Anything the owner later overrides should be appended here.
   Whisper on GPU 0 and puts Ollama on the *last* GPU (GPU 1 on Kaggle, GPU 0 on Colab).
 - **Local PC is the control:** every notebook/gateway change must keep
   `cutcraft doctor && cutcraft serve` + the 742-test suite green before commit.
+- **Remotion gating (P5.5, owner chose "adopt now"):** Remotion renders a
+  transparent VP9 overlay (alpha requires `--codec=vp9 --pixel-format=yuva420p
+  --image-format=png` and FFmpeg's `libvpx-vp9` decoder — the native VP9 decoder
+  drops WebM alpha). Default stays `CUTCRAFT_CAPTIONS=ass` so the local PC path
+  is byte-unchanged; the GPU notebook's NB5 cell opts into Remotion, and every
+  failure falls back to ASS automatically. Model default stays `qwen3:8b` until
+  the 4b plan model is benchmarked on the notebook (see above).

@@ -59,7 +59,7 @@ Accept (plan): hand-written timeline renders correctly — covered by render/QC 
 | P5.2 Rough cut (mistakes/repeats/silences) | done | fine_cutter + `test_fine_cutter_*` | Word-edge safe |
 | P5.3 Fine cut pacing/punch-ins/J-L cuts | deferred (J/L) | punch-ins done (`test_fine_cutter_jumpcuts`); J/L audio-lead cuts not implemented | See decisions.md |
 | P5.4 Audio cleanup/levels/ducking/loudness | done | dialogue chain, mixer, 2-pass loudnorm (`test_mix_mastering`) | Mixer crashes fixed `ebcf100` |
-| P5.5 Remotion captions + titles in safe areas | todo → in progress this pass | gated by `CUTCRAFT_CAPTIONS=remotion`, ASS fallback | Owner chose "adopt now" (decisions.md) |
+| P5.5 Remotion captions + titles in safe areas | done | `tests/test_remotion_captions.py` (props, gating, end-to-end render when deps present); alpha verified via libvpx decoder | Gated by `CUTCRAFT_CAPTIONS=remotion\|auto`; ASS automatic fallback; notebook NB5 opts in |
 | P5.6 Face-aware reframing + manual override | done | framer + inspector crop controls | YuNet or motion fallback |
 | P5.7 Basic colour correction + presets | done | colorist + looks (`test_phase3_colour`) | Frame-mean predictions, labelled |
 
@@ -135,5 +135,5 @@ Accept (plan): hand-written timeline renders correctly — covered by render/QC 
 | NB2 GPU auto-assignment (Whisper/Ollama on 1×T4 and 2×T4) | done | `assign_gpus(1)=(0,0)`, `(2)=(0,1)`; kaggle tests green | Serialised job runner makes single-GPU sharing safe |
 | NB3 UI build inside notebook (dist) with loud failure if Node missing | done | notebook cell 4 (npm ci/build guarded, apt fallback, explicit warning) | Verified locally that `npm run build` produces `dist/index.html` |
 | NB4 Secrets wiring (Gemini/OpenRouter/HF token from platform secret stores) | done | notebook cell 5 (Kaggle Secrets / Colab userdata, values never printed) | Cloud preset + fallback env set only when keys present |
-| NB5 Optional Remotion deps cell (skipped when captions=ass) | todo | — | Chromium download is the slow part |
+| NB5 Optional Remotion deps cell (skipped when captions=ass) | done | notebook cell 5b (npm ci guarded, sets env only on success) | First render downloads headless Chromium (~200 MB) |
 | NB6 Local-PC launch unchanged (doctor + suite + smoke) | todo | — | Control check before commit |

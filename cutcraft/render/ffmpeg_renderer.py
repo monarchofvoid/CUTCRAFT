@@ -602,8 +602,35 @@ def render(project: Project, plan: EditPlan | EditPlanV3, kind: str, on_progress
     if ass:
         (work / "captions.ass").write_text(ass, encoding="utf-8")
     measured, loud_mode, loud_error = measure_loudness(project, plan, spec, out_w, out_h)
-    inputs, graph, total_ms = build_graph(project, plan, spec, out_w, out_h, "captions.ass" if ass else None,
+    # Remotion captions/titles (P5.5): transparent overlay clip composited over [vout];
+    # any failure keeps the ASS path below untouched.
+    overlay_webm = None
+    captions_renderer = "ass"
+    try:
+        from ..config import get_settings
+
+        mode = get_settings().captions_renderer
+    except Exception:
+        mode = "ass"
+    if ass and mode in ("remotion", "auto"):
+        from . import remotion as remotion_mod
+
+        if mode == "remotion" or remotion_mod.available():
+            try:
+                overlay_webm = remotion_mod.render_overlay(project, plan, plan.profile.fps, out_w, out_h, work)
+            except Exception:
+                overlay_webm = None
+            if overlay_webm is not None:
+                captions_renderer = "remotion"
+    inputs, graph, total_ms = build_graph(project, plan, spec, out_w, out_h,
+                                          None if overlay_webm is not None else ("captions.ass" if ass else None),
                                           loudnorm=loud_mode, measured=measured)
+    map_v = "[vout]"
+    if overlay_webm is not None:
+        idx = inputs.count("-i")  # the overlay becomes the next input after the graph's own inputs
+        inputs = [*inputs, "-c:v", "libvpx-vp9", "-i", overlay_webm.name]  # libvpx keeps the WebM alpha (native vp9 decoder drops it)
+        graph = graph + f";[vout][{idx}:v]overlay=0:0:format=auto:shortest=1[vom]"
+        map_v = "[vom]"
     (work / "filter.txt").write_text(graph, encoding="utf-8")  # kept for debugging only; passed inline because -filter_complex_script was removed in FFmpeg 8
     lo = max(0, min(int(start_ms or 0), total_ms - 1))
     hi = total_ms if end_ms is None else max(lo + 1, min(int(end_ms), total_ms))
@@ -612,7 +639,7 @@ def render(project: Project, plan: EditPlan | EditPlanV3, kind: str, on_progress
     hw_enc = detect_hw_encoder()
     vcodec = ["-c:v", hw_enc] if hw_enc else ["-c:v", "libx264"]
     vquality = ["-qp", str(spec.crf)] if hw_enc else ["-crf", str(spec.crf)]
-    args = [*inputs, "-filter_complex", graph, "-map", "[vout]", "-map", "[aout]", "-ss", f"{lo / 1000:.3f}", "-t", f"{(hi - lo) / 1000:.3f}",
+    args = [*inputs, "-filter_complex", graph, "-map", map_v, "-map", "[aout]", "-ss", f"{lo / 1000:.3f}", "-t", f"{(hi - lo) / 1000:.3f}",
             *vcodec, "-preset", spec.preset, *vquality,
             "-pix_fmt", "yuv420p", *SDR_TAGS, "-r", str(plan.profile.fps), "-c:a", "aac", "-b:a", "192k", "-ar", str(plan.profile.audio_rate),
             "-movflags", "+faststart", "-y", str(tmp)]
@@ -624,7 +651,7 @@ def render(project: Project, plan: EditPlan | EditPlanV3, kind: str, on_progress
         raise
     tmp.replace(out)
     manifest = {"render_id": rid, "kind": spec.kind, "plan_revision": plan.revision, "path": project.rel(out), "sha256": sha256_file(out), "expected_ms": hi - lo, "start_ms": lo, "end_ms": hi, "full": lo == 0 and hi == total_ms, "width": out_w, "height": out_h,
-                "fps": plan.profile.fps, "captions": bool(ass), "seconds_to_render": round(time.time() - t0, 1), "created": time.time(), "graph": project.rel(work / "filter.txt"), "plan_hash": plan_hash(plan), "ffmpeg": ffmpeg_version(),
+                "fps": plan.profile.fps, "captions": bool(ass), "captions_renderer": captions_renderer, "seconds_to_render": round(time.time() - t0, 1), "created": time.time(), "graph": project.rel(work / "filter.txt"), "plan_hash": plan_hash(plan), "ffmpeg": ffmpeg_version(),
                 "loudness": {"mode": loud_mode, "target_lufs": plan.audio.loudness_lufs, "measured": measured, "error": loud_error}}
     atomic_write_json(outdir / f"{rid}.json".replace(f"{rid}.json", f"render_{rid}.json"), manifest)
     return manifest

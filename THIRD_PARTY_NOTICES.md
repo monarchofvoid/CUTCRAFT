@@ -28,6 +28,8 @@ and the upstream model licences; re-check at the exact version before any public
 | pytest | 9.2.0 | MIT | Dev only. |
 | Playwright | 1.66.0 | Apache-2.0 | UI tests only; Chromium downloaded separately by `playwright install`, not bundled. |
 | pyannote.audio | ≥3.1 (optional `diarise` extra) | MIT (code) | Optional diarisation (P3.4); only used when `CUTCRAFT_HF_TOKEN` is set. |
+| Remotion (`remotion`, `@remotion/cli`) | 4.x (`cutcraft/remotion/`) | Remotion licence — free for individuals and organisations up to 3 people; a company licence is required beyond that (see remotion.dev/licensing) | Caption/title overlay rendering (P5.5) behind `CUTCRAFT_CAPTIONS`; not bundled into distributed builds — installed on demand in notebooks. Headless Chromium is downloaded by Remotion at first render. |
+| React / React DOM | 18.3.x | MIT | Remotion compositions only. |
 | pyannote speaker-diarization models | gated HF downloads | CC-BY-4.0 (weights) | Not bundled; fetched at runtime from Hugging Face after the user accepts the model terms and supplies a token. Attribution: pyannote team / Hervé Bredin et al. |
 | setuptools | 82.0.0 | MIT | Build backend only. |
 
