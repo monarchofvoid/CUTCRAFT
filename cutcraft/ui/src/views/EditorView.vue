@@ -73,9 +73,11 @@
             <button class="ghost sm px-1 flex-shrink-0" title="Collapse library" aria-label="Collapse library" @click="toggleLeft"><ChevronLeft :size="15" /></button>
           </div>
           <div id="tabBody" class="flex-1 min-h-0 overflow-y-auto p-3">
-            <KeepAlive>
-              <component :is="currentTabComponent" />
-            </KeepAlive>
+            <Transition name="sheetfade" mode="out-in">
+              <KeepAlive>
+                <component :is="currentTabComponent" :key="S.tab" />
+              </KeepAlive>
+            </Transition>
           </div>
         </template>
       </aside>
@@ -203,13 +205,18 @@
       </section>
     </div>
 
-    <div v-if="mobileSheet" class="sheet-scrim" @click="closeSheets()"></div>
+    <div v-if="jobActive" class="mobile-jobpill" role="status">
+      <span class="jp-dot" aria-hidden="true"></span>
+      <span class="jp-txt">{{ jobPillText }}</span>
+      <button v-if="S.job?.id" class="jp-cancel" aria-label="Cancel job" @click="cancelCurrentJob"><X :size="14" /></button>
+    </div>
+    <div class="sheet-scrim" :class="{ show: !!mobileSheet }" @click="closeSheets()"></div>
     <nav class="mobile-tabbar" aria-label="Editor panels">
       <button class="tabbar-btn" :class="{ on: mobileSheet === 'left' && S.tab === 'media' }" @click="tabAction('media')"><FolderOpen :size="20" /><span>Media</span></button>
       <button class="tabbar-btn" :class="{ on: mobileSheet === 'left' && S.tab === 'transcript' }" @click="tabAction('transcript')"><FileText :size="20" /><span>Transcript</span></button>
       <button class="tabbar-btn" :class="{ on: mobileSheet === 'right' && S.ui.inspectorTab === 'direct' }" @click="tabAction('direct')"><MessageSquare :size="20" /><span>Direct</span></button>
       <button class="tabbar-btn" :class="{ on: mobileSheet === 'right' && S.ui.inspectorTab === 'inspector' }" @click="tabAction('inspector')"><SlidersHorizontal :size="20" /><span>Inspect</span></button>
-      <button class="tabbar-btn" :disabled="!S.project || S.isBusy" @click="startRender('preview')"><Clapperboard :size="20" /><span>Render</span></button>
+      <button class="tabbar-btn" :class="{ on: S.job?.kind === 'render' }" :disabled="!S.project || S.isBusy" @click="startRender('preview')"><Clapperboard :size="20" /><span>{{ S.job?.kind === 'render' ? 'Rendering' : 'Render' }}</span></button>
     </nav>
 
     <div id="dragTip"></div>
@@ -391,6 +398,11 @@ const jobActive = computed(() => !!S.job && ['render', 'analyze', 'generate', 'r
 const jobStage = computed(() => S.job ? `${S.job.kind}: ${S.job.stage || 'queued'}` : '');
 const jobProgress = computed(() => S.job ? Math.round((S.job.progress || 0) * 100) : 0);
 const jobSteps = computed(() => (S.job ? jobStageSteps(S.job.kind || '', S.job.stage || '') : []));
+const jobPillText = computed(() => {
+  const cur = jobSteps.value.find((s) => s.state === 'on');
+  const label = cur ? cur.label : (S.job?.stage || 'Working');
+  return `${label}…${jobElapsedLabel.value}`;
+});
 async function cancelCurrentJob() {
   const jid = (S.job as any)?.id;
   if (!jid) return;

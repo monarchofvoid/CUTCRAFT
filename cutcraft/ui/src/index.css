@@ -455,6 +455,12 @@
    Desktop/tablet (>=720px) are untouched by everything in this block. */
 .tb-mobile { display: none; }
 .mplabel { display: none; }
+.mobile-jobpill { display: none; }
+
+/* sheet tab-switch fade (left panel content) */
+.sheetfade-enter-active, .sheetfade-leave-active { transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+.sheetfade-enter-from { opacity: 0; transform: translateY(6px); }
+.sheetfade-leave-to { opacity: 0; transform: translateY(-4px); }
 /* desktop/tablet: wrapper is transparent — header children lay out exactly as before */
 .tb-desktop { display: contents; }
 .mobile-close { display: none !important; }
@@ -478,13 +484,53 @@
   .tb-mobile .iconbtn { width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   .drawer-toggle { display: none !important; }
 
-  /* panels become bottom sheets */
+  /* panels become bottom sheets: iOS-style spring curve, solid glass, grab handle */
   #left, #right {
     top: auto; bottom: 0; left: 0; right: 0;
     width: 100% !important; max-height: 76dvh;
-    border-radius: 16px 16px 0 0; border-top: 1px solid var(--line-strong);
+    border-radius: 20px 20px 0 0; border-top: 1px solid var(--line-strong);
     transform: translateY(105%);
+    transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1);
+    background: linear-gradient(180deg, rgba(34,34,44,0.97), rgba(17,17,22,0.98));
+    box-shadow: 0 -18px 50px rgba(0,0,0,0.55);
   }
+  #left::before, #right::before {
+    content: ""; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
+    width: 38px; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.35); z-index: 3;
+  }
+  #tabs, #rtabs { padding-top: 10px; }
+  #tabBody, #inspBody, #directBody, #queueBody, #treatmentBody, #versionsBody { overscroll-behavior: contain; }
+
+  /* press physics + readable disabled states on touch */
+  button { transition: transform 120ms var(--ease-out), background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+  button:active:not(:disabled) { transform: scale(0.97); }
+  button:disabled { opacity: 0.55; }
+  button.mark:disabled {
+    background: rgba(245,197,66,0.28); color: var(--text-mute); border-color: var(--line);
+    -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+  }
+
+  /* floating job status pill (jobActive) — explains grayed buttons while work runs */
+  .mobile-jobpill {
+    display: flex; position: fixed; top: calc(54px + env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%); z-index: 45; align-items: center; gap: 8px;
+    background: rgba(24,24,32,0.82); border: 1px solid rgba(98,199,217,0.45); border-radius: 999px;
+    padding: 7px 8px 7px 14px; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+    -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    animation: pillIn 280ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+  .mobile-jobpill .jp-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--agent); flex: none;
+    animation: jpPulse 1s ease-in-out infinite;
+  }
+  .mobile-jobpill .jp-cancel {
+    width: 28px; height: 28px; padding: 0; border-radius: 50%; display: inline-flex;
+    align-items: center; justify-content: center; color: #ffb3ab; background: rgba(255,107,94,0.14);
+    border: 1px solid rgba(255,107,94,0.4); min-height: 28px;
+  }
+  @keyframes pillIn { from { opacity: 0; transform: translate(-50%, -8px) scale(0.92); } }
+  @keyframes jpPulse { 50% { opacity: 0.35; } }
   #left { border-right: none; }
   #right { border-left: none; }
   body.ui-left-open #left, body.ui-right-open #right { transform: none; }
@@ -493,7 +539,9 @@
   .mobile-close { display: inline-flex !important; flex-shrink: 0; }
   .sheet-scrim {
     display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,0.52);
+    opacity: 0; pointer-events: none; transition: opacity 300ms ease-out;
   }
+  .sheet-scrim.show { opacity: 1; pointer-events: auto; }
 
   /* stage-first chrome */
   #stageWrap { padding: 0; }
