@@ -136,4 +136,4 @@ Accept (plan): hand-written timeline renders correctly — covered by render/QC 
 | NB3 UI build inside notebook (dist) with loud failure if Node missing | done | notebook cell 4 (npm ci/build guarded, apt fallback, explicit warning) | Verified locally that `npm run build` produces `dist/index.html` |
 | NB4 Secrets wiring (Gemini/OpenRouter/HF token from platform secret stores) | done | notebook cell 5 (Kaggle Secrets / Colab userdata, values never printed) | Cloud preset + fallback env set only when keys present |
 | NB5 Optional Remotion deps cell (skipped when captions=ass) | done | notebook cell 5b (npm ci guarded, sets env only on success) | First render downloads headless Chromium (~200 MB) |
-| NB6 Local-PC launch unchanged (doctor + suite + smoke) | todo | — | Control check before commit |
+| NB6 Local-PC launch unchanged (doctor + suite + smoke) | done | doctor green; full suite 757 passed + 2 determinism (2026-12-25); Vitest 43/43; Playwright smoke green | One real bug caught by the control: cache poisoning in the new LLM cache (fixed + regression test) and a Windows false-Colab detection (fixed) |
