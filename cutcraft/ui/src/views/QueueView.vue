@@ -16,6 +16,7 @@
           <button v-if="!RUN_TERMINAL.includes(snapshot.run.status)" class="ghost sm danger" @click="runControl('cancel')">Cancel</button>
         </div>
         <div v-if="snapshot.run.verdict" class="text-xs mb-2" style="color: var(--text-mute)">Verdict: {{ snapshot.run.verdict }}</div>
+        <div v-if="taskSummary" class="text-xs mb-2" style="color: var(--text-mute)">{{ taskSummary }}</div>
 
         <div v-if="snapshot.run.status === 'awaiting_user'" class="errbox text-xs mb-3" style="border-color: var(--warn); color: var(--warn); background: rgba(255,155,74,0.1)">
           <template v-if="awaitingTask">Waiting for your review. Approve or reject <b>{{ awaitingTask.label || awaitingTask.agent }}</b> to continue.</template>
@@ -23,6 +24,8 @@
           <template v-else>Waiting for you. Check the tasks below to continue.</template>
         </div>
 
+        <details class="space-y-2" :open="!RUN_TERMINAL.includes(snapshot.run.status)">
+          <summary class="text-xs cursor-pointer mb-2" style="color: var(--text-mute)">Tasks ({{ snapshot.tasks?.length || 0 }})</summary>
         <div class="space-y-2">
           <div v-for="t in snapshot.tasks" :key="t.task_id" class="p-2 border rounded text-xs" style="border-color: var(--line); background: var(--glass-inset)">
             <div class="flex items-center gap-2 flex-wrap">
@@ -45,6 +48,7 @@
           </div>
           <div v-if="!snapshot.tasks?.length" class="text-xs text-center py-3" style="color: var(--text-mute)">No tasks yet.</div>
         </div>
+        </details>
       </div>
 
       <div v-else class="text-xs text-center py-4" style="color: var(--text-mute)">No runs yet. Instruct the AI from Direct to start one.</div>
@@ -102,6 +106,17 @@ function taskBadge(status: string) {
 }
 // The engine parks the run at awaiting_user for two different reasons
 // (approval gate vs failed task); the snapshot has no `needs` field, so derive it (#10).
+const taskSummary = computed(() => {
+  const tasks = snapshot.value?.tasks || [];
+  if (!tasks.length) return '';
+  const count = (st: string) => tasks.filter((t: any) => t.status === st).length;
+  const parts = [`${tasks.length} tasks`];
+  const done = count('done'), failed = count('failed'), cancelled = count('cancelled');
+  if (done) parts.push(`${done} done`);
+  if (failed) parts.push(`${failed} failed`);
+  if (cancelled) parts.push(`${cancelled} cancelled`);
+  return parts.join(' · ');
+});
 const awaitingTask = computed(() => (snapshot.value?.tasks || []).find((t: any) => isAwaiting(t.status)));
 const failedTask = computed(() => (snapshot.value?.tasks || []).find((t: any) => t.status === 'failed'));
 

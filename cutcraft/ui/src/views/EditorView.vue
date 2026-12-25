@@ -64,7 +64,7 @@
       <aside id="left" aria-label="Library" class="glass flex-shrink-0 border-r border-line flex flex-col min-w-0 min-h-0 overflow-hidden" :style="{ width: leftCollapsed ? '40px' : 'var(--left-w)' }">
         <button v-if="leftCollapsed" class="ghost sm mx-auto mt-2 px-2" title="Expand library" aria-label="Expand library" @click="toggleLeft"><PanelLeftOpen :size="16" /></button>
         <template v-if="!leftCollapsed">
-          <div id="tabs" role="tablist" class="flex border-b border-line flex-shrink-0">
+          <div id="tabs" role="tablist" class="flex border-b border-line flex-shrink-0" @pointerdown="sheetDragStart($event, 'left')">
             <button v-for="[k, n] of tabs" :key="k" role="tab" :aria-selected="S.tab === k"
               class="flex-1 py-2.5 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
               :class="{ 'on': S.tab === k, 'text-ink': S.tab === k, 'text-mute': S.tab !== k }"
@@ -143,7 +143,7 @@
       <aside id="right" aria-label="Inspector and agents" class="glass flex-shrink-0 border-l border-line flex flex-col min-w-0 min-h-0 overflow-hidden" :style="{ width: rightCollapsed ? '40px' : 'var(--right-w)' }">
         <button v-if="rightCollapsed" class="ghost sm mx-auto mt-2 px-2" title="Expand inspector" aria-label="Expand inspector" @click="toggleRight"><PanelRightOpen :size="16" /></button>
         <template v-if="!rightCollapsed">
-        <div id="rtabs" role="tablist" class="flex border-b border-line flex-shrink-0 overflow-x-auto">
+        <div id="rtabs" role="tablist" class="flex border-b border-line flex-shrink-0 overflow-x-auto" @pointerdown="sheetDragStart($event, 'right')">
           <button v-for="[k, n] of rightTabs" :key="k" role="tab" :aria-selected="S.ui.inspectorTab === k"
             class="flex-1 py-2 px-1 text-xs font-medium border-b-2 border-transparent transition-colors whitespace-nowrap"
             :class="{ 'on': S.ui.inspectorTab === k, 'text-ink': S.ui.inspectorTab === k, 'text-mute': S.ui.inspectorTab !== k }"
@@ -252,7 +252,7 @@
           <div class="space-y-1">
             <div v-for="r in pastExports" :key="r.render_id" class="flex items-center gap-2 text-xs">
               <span>{{ r.kind }}</span>
-              <span style="color: var(--text-mute)">{{ r.width }}×{{ r.height }} · {{ fmtDate(r.created) }}</span>
+              <span style="color: var(--text-mute)">{{ r.width }}×{{ r.height }} · rev {{ r.plan_revision ?? '—' }} · {{ fmtDate(r.created) }}</span>
               <span class="grow"></span>
               <a class="ghostbtn" :href="`/media/${S.pid}/${r.path}`" download>MP4</a>
             </div>
@@ -527,13 +527,15 @@ const paletteInput = ref<HTMLInputElement | null>(null);
 
 const showExport = ref(false);
 const exportPreset = ref('final');
-const exportPresets = [
-  { id: 'final', label: 'Final — project spec', hint: 'Quality matched to the project profile' },
-  { id: 'shorts', label: 'Shorts (9:16)', hint: 'Vertical, high quality' },
-  { id: 'reels', label: 'Reels (9:16)', hint: 'Vertical, high quality' },
-  { id: 'tiktok', label: 'TikTok (9:16)', hint: 'Vertical, high quality' },
-  { id: 'long_form', label: 'Long form (16:9)', hint: 'Horizontal, high quality' },
-];
+const exportPresets = computed(() => {
+  const prof = (S.pd?.plan?.profile || S.project?.profile) as any;
+  const dims = prof?.width && prof?.height ? `${prof.width}×${prof.height}` : 'project size';
+  return [
+    { id: 'final', label: 'Final — project spec', hint: `Matched to your project profile (${dims})` },
+    { id: 'shorts', label: 'Vertical 9:16 — Shorts · Reels · TikTok', hint: `${dims} · high quality, same master for all three` },
+    { id: 'long_form', label: 'Long form (16:9)', hint: 'Horizontal, high quality' },
+  ];
+});
 const exportResult = ref<any>(null);
 
 const pastExports = computed(() =>
@@ -541,7 +543,8 @@ const pastExports = computed(() =>
 );
 function fmtDate(ts: number | null | undefined) {
   if (!ts) return '';
-  return new Date(ts * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const d = new Date(ts * 1000);
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 const shortcutRows: [string, string][] = [
@@ -751,6 +754,30 @@ function toggleDrawer(side: 'left' | 'right') {
     mobileSheet.value = null;
   }
 }
+/* Phone sheets: drag the tab header down to dismiss (threshold 90px, else snap back). */
+function sheetDragStart(e: PointerEvent, side: 'left' | 'right') {
+  if (window.innerWidth >= 720) return;
+  const el = document.getElementById(side);
+  if (!el) return;
+  const y0 = e.clientY;
+  let dy = 0;
+  let dragging = false;
+  const move = (ev: PointerEvent) => {
+    dy = Math.max(0, ev.clientY - y0);
+    if (dy > 8) {
+      dragging = true;
+      el.style.transform = `translateY(${dy}px)`;
+    }
+  };
+  const up = () => {
+    removeEventListener('pointermove', move);
+    el.style.transform = '';
+    if (dragging && dy > 90) closeSheets();
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up, { once: true });
+}
+
 function tabAction(which: string) {
   if (which === 'media' || which === 'transcript') {
     const wasActive = mobileSheet.value === 'left' && S.tab === which;

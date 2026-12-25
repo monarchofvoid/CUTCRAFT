@@ -91,13 +91,16 @@
         <span style="color: var(--text-mute)">{{ qa.checks_passed }} / {{ qa.checks_total }} checks</span>
       </div>
       <p v-if="qa.status === 'warn'" class="mt-1">Ready, with checks to look at below.</p>
-      <div v-if="Array.isArray(qa.details)" class="space-y-1 mt-2">
-        <div v-for="(c, i) in qa.details" :key="i" class="flex items-center gap-2 flex-wrap">
-          <span class="badge" :class="c.status === 'passed' || c.status === 'pass' ? 'ok' : c.status === 'warning' || c.status === 'warn' ? 'warn' : 'bad'">{{ c.status }}</span>
-          <span class="font-medium">{{ c.name }}</span>
-          <span style="color: var(--text-mute)">{{ c.details }}</span>
+      <details v-if="Array.isArray(qa.details)" class="mt-2" :open="qa.status !== 'pass'">
+        <summary class="cursor-pointer" style="color: var(--text-mute)">Check details ({{ qa.details.length }})</summary>
+        <div class="space-y-1 mt-2">
+          <div v-for="(c, i) in qa.details" :key="i" class="flex items-center gap-2 flex-wrap">
+            <span class="badge" :class="c.status === 'passed' || c.status === 'pass' ? 'ok' : c.status === 'warning' || c.status === 'warn' ? 'warn' : 'bad'">{{ c.status }}</span>
+            <span class="font-medium">{{ c.name }}</span>
+            <span style="color: var(--text-mute)">{{ c.details }}</span>
+          </div>
         </div>
-      </div>
+      </details>
       <details class="mt-2">
         <summary>Developer details</summary>
         <pre class="text-xs overflow-auto mt-1">{{ JSON.stringify(qa, null, 2) }}</pre>

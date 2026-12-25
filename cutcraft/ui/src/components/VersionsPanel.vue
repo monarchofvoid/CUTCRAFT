@@ -12,10 +12,11 @@
         <div>
           <div class="font-medium">Rev {{ v.rev }}</div>
           <div class="text-mute">{{ v.actor || 'user' }} · {{ v.duration_ms }} ms · {{ v.clips }} clips</div>
-          <div v-if="v.label" class="text-xs text-mute mt-0.5">{{ v.label }}</div>
+          <div v-if="v.label" class="text-xs text-mute mt-0.5">{{ humanizeLabel(v.label) }}</div>
         </div>
         <div class="flex gap-1">
-          <button class="ghost sm text-xs flex-1" @click="restore(v.rev)">Restore</button>
+          <button v-if="armedRev === v.rev" class="ghost sm danger text-xs flex-1" @click="restore(v.rev)">Confirm restore?</button>
+          <button v-else class="ghost sm text-xs flex-1" title="Creates a new revision from this checkpoint (undoable)" @click="armRestore(v.rev)">Restore</button>
           <button v-if="v.current" class="ghost sm text-xs" disabled>Current</button>
         </div>
       </div>
@@ -53,8 +54,22 @@ async function load() {
   }
 }
 
+const armedRev = ref<number | null>(null);
+let armTimer: ReturnType<typeof setTimeout> | undefined;
+function armRestore(rev: number) {
+  armedRev.value = rev;
+  if (armTimer) clearTimeout(armTimer);
+  armTimer = setTimeout(() => { armedRev.value = null; }, 3500);
+}
+function humanizeLabel(label: string): string {
+  return label
+    .replace(/clip_[0-9a-f]{6,}/g, 'a clip')
+    .replace(/(\S{26,})\.\w+/, (m) => m.slice(0, 24) + '…');
+}
+
 async function restore(rev: number) {
   if (!S.pid) return;
+  armedRev.value = null;
   loading.value = true;
   error.value = null;
   try {

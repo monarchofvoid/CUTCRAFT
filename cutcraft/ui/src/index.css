@@ -488,6 +488,7 @@
   #left { border-right: none; }
   #right { border-left: none; }
   body.ui-left-open #left, body.ui-right-open #right { transform: none; }
+  #tabs, #rtabs { touch-action: none; } /* sheet headers own the vertical drag */
   .resize-handle { display: none !important; }
   .mobile-close { display: inline-flex !important; flex-shrink: 0; }
   .sheet-scrim {
